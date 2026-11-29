@@ -19,8 +19,14 @@ interface TrashBinDao {
     @Query("SELECT * FROM trash_bin_table WHERE id = :id LIMIT 1")
     suspend fun getBlacklistedItem(id: String): TrashBinEntity?
 
+    @Query("SELECT * FROM trash_bin_table")
+    suspend fun getAll(): List<TrashBinEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertItem(item: TrashBinEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<TrashBinEntity>)
 
     @Query("DELETE FROM trash_bin_table WHERE id = :id")
     suspend fun deleteItem(id: String)

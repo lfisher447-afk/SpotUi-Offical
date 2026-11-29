@@ -14,6 +14,10 @@ interface AlbumDao {
     @Query("SELECT * FROM albums ORDER BY updatedAtEpochMs DESC")
     fun observeAll(): Flow<List<AlbumModel>>
 
+    /** Returns every persisted album. */
+    @Query("SELECT * FROM albums ORDER BY updatedAtEpochMs DESC")
+    suspend fun getAll(): List<AlbumModel>
+
     /** Streams the album identified by [albumId]. */
     @Query("SELECT * FROM albums WHERE id = :albumId LIMIT 1")
     fun observeById(albumId: String): Flow<AlbumModel?>

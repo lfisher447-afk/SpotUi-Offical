@@ -294,6 +294,7 @@ object LocalLoginWebServer {
                     }
                     "/api/ytmusic/cookie" -> {
                         val cookie = parsedJson?.optString("cookie").orEmpty().trim()
+                            .ifBlank { parsedJson?.optString("payload").orEmpty().trim() }
                         if (cookie.length < 16) {
                             HttpResponse(
                                 400,
@@ -317,6 +318,7 @@ object LocalLoginWebServer {
                     }
                     "/api/deezer/arl" -> {
                         val arl = parsedJson?.optString("arl").orEmpty().trim()
+                            .ifBlank { parsedJson?.optString("payload").orEmpty().trim() }
                         if (arl.length < 32) {
                             HttpResponse(
                                 400,
@@ -396,7 +398,7 @@ object LocalLoginWebServer {
                 </div>
 
                 <div class="card">
-                  <h2>1. Spotify Session (`sp_dc` or Cookie JSON)</h2>
+                  <h2>1. Spotify Session (<code>sp_dc</code> or Cookie JSON)</h2>
                   <div class="sub">Paste raw <code>sp_dc</code> value, header string (<code>sp_dc=...; sp_key=...</code>), or Cookie-Editor JSON array.</div>
                   <textarea id="spPayload" rows="3" placeholder="Paste sp_dc value or cookie JSON here..."></textarea>
                   <button class="primary" onclick="sendJson('/api/spotify/cookie',{payload:document.getElementById('spPayload').value},'spStatus')">Connect Spotify Session</button>
@@ -422,6 +424,12 @@ object LocalLoginWebServer {
 
               <script>
                 const CSRF = "$safeCsrf";
+                window.DomReady = {
+                  ready: function(fn) {
+                    if (document.readyState === "complete" || document.readyState === "interactive") fn();
+                    else document.addEventListener("DOMContentLoaded", fn, { once: true });
+                  }
+                };
                 async function sendJson(path, body, statusId) {
                   const el = document.getElementById(statusId);
                   el.className = "status";

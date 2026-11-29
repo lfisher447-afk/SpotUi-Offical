@@ -397,12 +397,12 @@ fun DownloadsScreen(navController: NavController) {
                             fontSize = 13.sp,
                         )
                         Text(
-                            text = "Source ${formatNovaAcBytes(progress?.sourceBytesProcessed ?: 0L)} / ${formatNovaAcBytes(progress?.sourceBytesPlanned ?: 0L)} · archive ${formatNovaAcBytes(progress?.archiveBytesWritten ?: 0L)} · ${formatNovaAcBytes(progress?.bytesPerSecond ?: 0L)}/s · ETA ${formatNovaAcDuration(progress?.etaMillis ?: 0L)} · ${formatNovaAcDuration(progress?.elapsedMillis ?: 0L)}",
+                            text = "Source ${formatNovaAcBytes(progress?.sourceBytesProcessed ?: 0L)} / ${formatNovaAcBytes(progress?.sourceBytesPlanned ?: 0L)} · archive ${formatNovaAcBytes(progress?.archiveBytesWritten ?: 0L)} · ${formatNovaAcBytes(progress?.bytesPerSecond ?: 0L)}/s (x${progress?.activeWorkerCount ?: 1}w) · ETA ${formatNovaAcDuration(progress?.etaMillis ?: 0L)}",
                             color = Color(0xFFB3B3B3),
                             fontSize = 11.sp,
                         )
                         Text(
-                            text = "Stage-first mode writes one fixed private archive with a reusable 256 KB buffer, then delivers and verifies it separately. A document-provider interruption cannot corrupt the staged archive.",
+                            text = "Multi-worker stage-first NovaAc pipeline (up to 16 MiB I/O & 4 MiB AEAD frames) prefetches & hashes tracks in parallel while delivering SAF safely.",
                             color = Color(0xFF8EE9C0),
                             fontSize = 11.sp,
                         )

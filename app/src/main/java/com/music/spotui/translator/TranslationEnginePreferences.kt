@@ -163,6 +163,15 @@ object TranslationEnginePreferences {
         }
     }
 
+    fun reloadFromPrefs(context: Context): TranslationConfigState {
+        synchronized(this) {
+            val loaded = load(context)
+            _state.value = loaded
+            hydrated = true
+            return loaded
+        }
+    }
+
     fun load(context: Context): TranslationConfigState {
         val p = prefs(context)
         return TranslationConfigState(

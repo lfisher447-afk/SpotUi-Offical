@@ -214,9 +214,93 @@ fun TranslationsSettingsSection(
                 if (captionState.captureActive) {
                     LinearProgressIndicator(
                         progress = { captionState.rmsLevel.coerceIn(0.05f, 1f) },
-                        color = Color(0xFF1DB954),
+                        color = if (captionState.speechBandActive) Color(0xFF1DB954) else Color(0xFF38BDF8),
                         trackColor = Color(0xFF10131A),
                         modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                    )
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val bandColor = if (captionState.speechBandActive) Color(0xFF66EE99) else Color(0xFF9EA8BC)
+                        Surface(
+                            color = if (captionState.speechBandActive) Color(0xFF143822) else Color(0xFF202636),
+                            shape = RoundedCornerShape(8.dp),
+                        ) {
+                            Text(
+                                text = if (captionState.speechBandActive) "VOICE BAND" else "NOISE FILTERED",
+                                color = bandColor,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        if (captionState.zcrHzEstimate > 0) {
+                            Surface(color = Color(0xFF202636), shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = "${captionState.zcrHzEstimate} Hz ZCR",
+                                    color = Color(0xFF8AB4F8),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                        if (captionState.latencyMs > 0L) {
+                            Surface(color = Color(0xFF202636), shape = RoundedCornerShape(8.dp)) {
+                                Text(
+                                    text = "${captionState.engineUsed.badge} · ${captionState.latencyMs}ms",
+                                    color = Color(0xFF8AB4F8),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text("Quick Tactical Presets", color = Color(0xFFD0D6E0), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilterChip(
+                        selected = config.autoHideSilenceMs <= 2800L && config.gamingLexiconEnabled && config.clickThroughLocked,
+                        onClick = {
+                            TranslationEnginePreferences.setEngineBackend(context, TranslationEngineBackend.HYBRID_CASCADE)
+                            TranslationEnginePreferences.setGamingLexiconEnabled(context, true)
+                            TranslationEnginePreferences.setClickThroughLocked(context, true)
+                            TranslationEnginePreferences.setAutoHideSilenceMs(context, 2_500L)
+                            TranslationEnginePreferences.setTeammateVoiceDuckingPct(context, 35)
+                            TranslationEnginePreferences.setInternalAgcEnabled(context, true)
+                        },
+                        label = { Text("Ultra-Fast FPS", fontSize = 11.sp) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("preset_fps_btn"),
+                    )
+                    FilterChip(
+                        selected = config.autoHideSilenceMs in 3000L..5500L && config.showDualLineCaption,
+                        onClick = {
+                            TranslationEnginePreferences.setEngineBackend(context, TranslationEngineBackend.HYBRID_CASCADE)
+                            TranslationEnginePreferences.setGamingLexiconEnabled(context, true)
+                            TranslationEnginePreferences.setShowDualLineCaption(context, true)
+                            TranslationEnginePreferences.setAutoHideSilenceMs(context, 4_000L)
+                            TranslationEnginePreferences.setTeammateVoiceDuckingPct(context, 20)
+                        },
+                        label = { Text("Balanced Squad", fontSize = 11.sp) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("preset_squad_btn"),
+                    )
+                    FilterChip(
+                        selected = config.autoHideSilenceMs >= 7000L,
+                        onClick = {
+                            TranslationEnginePreferences.setEngineBackend(context, TranslationEngineBackend.GOOGLE_GTX)
+                            TranslationEnginePreferences.setShowDualLineCaption(context, true)
+                            TranslationEnginePreferences.setAutoHideSilenceMs(context, 8_000L)
+                            TranslationEnginePreferences.setTeammateVoiceDuckingPct(context, 10)
+                        },
+                        label = { Text("Stream / VOD Subtitles", fontSize = 11.sp) },
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("preset_vod_btn"),
                     )
                 }
 
@@ -868,6 +952,89 @@ fun TranslationsSettingsSection(
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(10.dp),
                         )
+                    }
+                }
+            }
+        }
+
+        // 5. Recent Tactical Callouts Feed
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = Color(0xFF1A1A22),
+            border = BorderStroke(1.dp, Color(0xFF2D3140)),
+            modifier = Modifier.fillMaxWidth().testTag("translations_history_card"),
+        ) {
+            Column(
+                modifier = Modifier.padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Recent Tactical Callouts", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (captionState.recentCaptions.isEmpty()) "No callouts captured yet this session" else "${captionState.recentCaptions.size} callout(s) logged",
+                            color = Color(0xFF9EA8BC),
+                            fontSize = 11.sp,
+                        )
+                    }
+                    if (captionState.recentCaptions.isNotEmpty()) {
+                        TextButton(
+                            onClick = { GameVoiceTranslatorEngine.clearRecentHistory() },
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("translations_clear_history_btn"),
+                        ) {
+                            Text("Clear", color = AppPalette, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+                captionState.recentCaptions.take(8).forEach { entry ->
+                    Surface(
+                        color = Color(0xFF131620),
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, Color(0xFF252A38)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "${entry.detectedLangCode.uppercase(Locale.US)} → ${entry.targetLangCode.uppercase(Locale.US)} · ${entry.engineBadge}",
+                                    color = Color(0xFF8AB4F8),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "${entry.latencyMs}ms",
+                                    color = Color(0xFF81C784),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            if (entry.originalText.isNotBlank() && entry.originalText != entry.translatedText) {
+                                Text(
+                                    text = entry.originalText,
+                                    color = Color(0xFF9EA8BC),
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                text = entry.translatedText,
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }

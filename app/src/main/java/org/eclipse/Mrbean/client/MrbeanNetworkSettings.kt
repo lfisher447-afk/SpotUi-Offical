@@ -50,6 +50,10 @@ object MrbeanNetworkSettings {
         _settingsRevision.value = _settingsRevision.value + 1
     }
 
+    fun reloadFromPrefs() {
+        bumpRevision()
+    }
+
     fun snapshot(context: Context): Snapshot = Snapshot(
         enabled = isEnabled(context),
         candidateLimit = candidateLimit(context),

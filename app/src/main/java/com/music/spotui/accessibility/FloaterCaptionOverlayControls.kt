@@ -10,10 +10,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -120,98 +122,125 @@ internal fun ClickThroughLiveCaptionPill(
 ) {
     val cs = MaterialTheme.colorScheme
     val borderColor by animateColorAsState(
-        targetValue = if (captionState.rmsLevel > 0.08f) cs.primary else cs.outlineVariant,
+        targetValue = if (captionState.speechBandActive) Color(0xFF1DB954) else if (captionState.rmsLevel > 0.08f) cs.primary else cs.outlineVariant,
         label = "clickThroughCaptionBorder",
     )
 
-    Surface(
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xFF0C1018).copy(alpha = opacity.coerceIn(0.60f, 0.96f)),
-        border = BorderStroke(1.25.dp, borderColor.copy(alpha = 0.85f)),
-        shadowElevation = 10.dp,
-        modifier = Modifier
-            .width(widthDp.coerceIn(180f, 420f).dp)
-            .testTag("click_through_live_caption_pill"),
-    ) {
-        Column(
+    BoxWithConstraints {
+        val safeWidth = widthDp.coerceIn(180f, maxWidth.value.coerceAtLeast(220f) - 12f)
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = Color(0xFF0C1018).copy(alpha = opacity.coerceIn(0.60f, 0.96f)),
+            border = BorderStroke(1.25.dp, borderColor.copy(alpha = 0.88f)),
+            shadowElevation = 10.dp,
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .width(safeWidth.dp)
+                .testTag("click_through_live_caption_pill"),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1DB954)),
-                )
-                Text(
-                    text = "${captionState.detectedLangCode.uppercase(Locale.US)} → ${captionState.targetLangCode.uppercase(Locale.US)}",
-                    color = Color(0xFF81C784),
-                    fontSize = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Surface(
-                    color = Color(0xFF1F2838),
-                    shape = RoundedCornerShape(6.dp),
-                ) {
-                    Text(
-                        text = "${captionState.engineUsed.badge} · ${captionState.latencyMs}ms",
-                        color = Color(0xFF8AB4F8),
-                        fontSize = 8.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                    )
-                }
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = gameLabel ?: "PASS-THROUGH",
-                    color = Color(0xFF9EA8BC),
-                    fontSize = 8.5.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Click-through touch pass-through locked",
-                    tint = Color(0xFF9EA8BC),
-                    modifier = Modifier.size(11.dp),
-                )
-            }
-
-            if (showDualLine && captionState.originalText.isNotBlank()) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (captionState.speechBandActive) Color(0xFF1DB954) else Color(0xFF64748B)),
+                    )
+                    Text(
+                        text = "${captionState.detectedLangCode.uppercase(Locale.US)} → ${captionState.targetLangCode.uppercase(Locale.US)}",
+                        color = Color(0xFF81C784),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Surface(
+                        color = Color(0xFF1F2838),
+                        shape = RoundedCornerShape(6.dp),
+                    ) {
+                        Text(
+                            text = "${captionState.engineUsed.badge} · ${captionState.latencyMs}ms",
+                            color = Color(0xFF8AB4F8),
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                    if (captionState.zcrHzEstimate > 0) {
+                        Text(
+                            text = "${captionState.zcrHzEstimate}Hz",
+                            color = Color(0xFF94A3B8),
+                            fontSize = 8.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = gameLabel ?: "PASS-THROUGH",
+                        color = Color(0xFF9EA8BC),
+                        fontSize = 8.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Icon(
-                        imageVector = Icons.Rounded.RecordVoiceOver,
-                        contentDescription = null,
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = "Click-through touch pass-through locked",
                         tint = Color(0xFF9EA8BC),
                         modifier = Modifier.size(11.dp),
                     )
-                    Text(
-                        text = captionState.originalText,
-                        color = Color(0xFFB7C0D1),
-                        fontSize = (textSizeSp - 2.5f).coerceAtLeast(9.5f).sp,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                }
+
+                // Micro RMS energy bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1B2332)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(captionState.rmsLevel.coerceIn(0.04f, 1f))
+                            .height(2.dp)
+                            .background(if (captionState.speechBandActive) Color(0xFF1DB954) else Color(0xFF38BDF8)),
                     )
                 }
-            }
 
-            Text(
-                text = captionState.translatedText.ifBlank { captionState.statusMessage },
-                color = Color.White,
-                fontSize = textSizeSp.sp,
-                lineHeight = (textSizeSp + 4f).sp,
-                fontWeight = FontWeight.Bold,
-            )
+                if (showDualLine && captionState.originalText.isNotBlank()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.RecordVoiceOver,
+                            contentDescription = null,
+                            tint = Color(0xFF9EA8BC),
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = captionState.originalText,
+                            color = Color(0xFFB7C0D1),
+                            fontSize = (textSizeSp - 2.5f).coerceAtLeast(9.5f).sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+
+                Text(
+                    text = captionState.translatedText.ifBlank { captionState.statusMessage },
+                    color = Color.White,
+                    fontSize = textSizeSp.sp,
+                    lineHeight = (textSizeSp + 4f).sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
         }
     }
 }

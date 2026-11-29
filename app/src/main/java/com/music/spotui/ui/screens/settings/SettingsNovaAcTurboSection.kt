@@ -1,0 +1,324 @@
+package com.music.spotui.ui.screens.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.music.spotui.data.export.NovaAcExportManager
+import com.music.spotui.ui.theme.AppPalette
+import org.eclipse.Mrbean.client.MrbeanNovaAcController
+import kotlin.math.roundToInt
+
+private val workerPresets = listOf(0, 1, 2, 4, 8, 12, 16, 24, 32)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsNovaAcTurboSection(
+    snapshot: MrbeanNovaAcController.Snapshot,
+    summaryText: String,
+    recoveries: List<NovaAcExportManager.RecoveryArchiveInfo>,
+    recoveryStatus: String,
+    onSnapshotChanged: (MrbeanNovaAcController.Snapshot) -> Unit,
+    onDeliverRecoveryAgain: (String) -> Unit,
+    onPurgeRecovery: (String) -> Unit,
+    onRefreshRecoveries: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val effectiveWorkers = snapshot.effectiveWorkerCount(context)
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF151D22))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Icon(Icons.Rounded.Bolt, contentDescription = "NovaAc Multi-Worker Controller", tint = AppPalette, modifier = Modifier.size(20.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Uncapped Parallel NovaAc Engine", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    text = "Multi-worker track prefetch + SHA-256 pipeline feeding 16 MiB framed streaming AEAD I/O",
+                    color = Color(0xFF9FA9BC),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = snapshot.enabled,
+                onCheckedChange = { enabled ->
+                    MrbeanNovaAcController.setEnabled(context, enabled)
+                    onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                },
+                modifier = Modifier.testTag("novaac_enabled_switch"),
+                colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
+            )
+        }
+
+        if (snapshot.enabled) {
+            Text("Throughput Profile", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                MrbeanNovaAcController.Profile.entries.forEach { profile ->
+                    val selected = snapshot.profile == profile
+                    FilterChip(
+                        selected = selected,
+                        onClick = {
+                            MrbeanNovaAcController.setProfile(context, profile)
+                            onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                        },
+                        label = { Text(profile.label, fontSize = 11.5.sp) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AppPalette.copy(alpha = 0.22f),
+                            selectedLabelColor = Color.White,
+                        ),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("novaac_profile_${profile.name.lowercase()}"),
+                    )
+                }
+            }
+
+            Surface(
+                color = Color(0xFF10161C),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, AppPalette.copy(alpha = 0.28f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "${snapshot.profile.label}: ${snapshot.archiveBufferBytes / 1024} KiB payload · ${snapshot.deliveryBufferBytes / 1024} KiB delivery · ${snapshot.framePlaintextBytes / 1024} KiB AEAD frames · ${effectiveWorkers} active worker(s)${if (snapshot.zeroDeflateAudio) " · Zero-Deflate" else ""}",
+                    color = Color(0xFFB7C4CE),
+                    fontSize = 11.sp,
+                    modifier = Modifier.padding(10.dp),
+                )
+            }
+
+            // Worker Count Configuration (0 = Auto, 1..32 Manual Parallel Workers)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Parallel Export Workers", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        text = if (snapshot.configuredWorkerCount == 0) {
+                            "Auto ($effectiveWorkers concurrent track prefetch + hashing workers)"
+                        } else {
+                            "${snapshot.configuredWorkerCount} manual worker(s) concurrent"
+                        },
+                        color = AppPalette,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            Slider(
+                value = snapshot.configuredWorkerCount.toFloat(),
+                onValueChange = { raw ->
+                    MrbeanNovaAcController.setWorkerCount(context, raw.roundToInt())
+                    onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                },
+                valueRange = 0f..MrbeanNovaAcController.MAX_WORKERS.toFloat(),
+                steps = MrbeanNovaAcController.MAX_WORKERS - 1,
+                modifier = Modifier.testTag("novaac_worker_slider"),
+                colors = SliderDefaults.colors(activeTrackColor = AppPalette, thumbColor = AppPalette),
+            )
+
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                workerPresets.forEach { preset ->
+                    val isSelected = snapshot.configuredWorkerCount == preset
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = {
+                            MrbeanNovaAcController.setWorkerCount(context, preset)
+                            onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                        },
+                        label = {
+                            Text(if (preset == 0) "Auto ($effectiveWorkers)" else "${preset}w", fontSize = 11.sp)
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("novaac_workers_${preset}"),
+                    )
+                }
+            }
+
+            // Uncapped Speed Mode Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        val next = !snapshot.uncappedSpeedMode
+                        MrbeanNovaAcController.setUncappedSpeedMode(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Uncapped Export Speed Mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Removes throttling caps, allocates 16 MiB pipeline buffers & boosts worker parallelism", color = Color(0xFF9FA9BC), fontSize = 11.sp)
+                }
+                Switch(
+                    checked = snapshot.uncappedSpeedMode,
+                    onCheckedChange = { next ->
+                        MrbeanNovaAcController.setUncappedSpeedMode(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                    modifier = Modifier.testTag("novaac_uncapped_switch"),
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
+                )
+            }
+
+            // Skip Post-Readback Verification Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        val next = !snapshot.skipPostReadbackVerify
+                        MrbeanNovaAcController.setSkipPostReadbackVerify(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Skip Redundant Readback Verification", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Trusts inline AEAD encryption & cuts disk read I/O in half for ultra-fast bulk exports", color = Color(0xFF9FA9BC), fontSize = 11.sp)
+                }
+                Switch(
+                    checked = snapshot.skipPostReadbackVerify,
+                    onCheckedChange = { next ->
+                        MrbeanNovaAcController.setSkipPostReadbackVerify(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                    modifier = Modifier.testTag("novaac_skip_verify_switch"),
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
+                )
+            }
+
+            // Keep Recovery Copies Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        val next = !snapshot.keepRecoveryCopies
+                        MrbeanNovaAcController.setKeepRecoveryCopies(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Retain verified recovery copies", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Keep the private staged archive after delivery so it can be redelivered without re-exporting", color = Color(0xFF9FA9BC), fontSize = 11.sp)
+                }
+                Switch(
+                    checked = snapshot.keepRecoveryCopies,
+                    onCheckedChange = { keep ->
+                        MrbeanNovaAcController.setKeepRecoveryCopies(context, keep)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                    modifier = Modifier.testTag("novaac_recovery_switch"),
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
+                )
+            }
+        }
+
+        Text("Last NovaAc MrBean record", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(summaryText, color = Color(0xFFB7C4CE), fontSize = 11.sp)
+        Text("Retained recovery archives: ${recoveries.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        if (recoveries.isEmpty()) {
+            Text(
+                "No verified staged archives are currently retained. Enable recovery retention before export to preserve a redelivery copy after success.",
+                color = Color(0xFF9FA9BC),
+                fontSize = 11.sp,
+            )
+        } else {
+            recoveries.take(3).forEach { recovery ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF10161C))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(recovery.collectionName.ifBlank { "Unnamed NovaAc archive" }, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "${recovery.archiveBytes / (1024 * 1024)} MiB · ID ${recovery.id.take(8)}${if (recovery.lastFailure.isNotBlank()) " · ${recovery.lastFailure}" else ""}",
+                        color = Color(0xFF9FA9BC),
+                        fontSize = 10.sp,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { onDeliverRecoveryAgain(recovery.id) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Deliver again", color = AppPalette, fontSize = 11.sp) }
+                        TextButton(
+                            onClick = { onPurgeRecovery(recovery.id) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                        ) { Text("Purge", color = Color(0xFFFFB4AB), fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
+        if (recoveryStatus.isNotBlank()) {
+            Text(recoveryStatus, color = Color(0xFFB7C4CE), fontSize = 11.sp)
+        }
+        TextButton(
+            onClick = onRefreshRecoveries,
+            modifier = Modifier.heightIn(min = 48.dp),
+        ) {
+            Text("Refresh archive diagnostics", color = AppPalette)
+        }
+    }
+}

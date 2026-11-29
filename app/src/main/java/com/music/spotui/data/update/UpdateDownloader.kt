@@ -98,11 +98,15 @@ object UpdateDownloader {
             val progressFraction: Float,
             val speedBytesPerSec: Long,
             val etaSeconds: Long?,
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data class Verifying(
             val version: String,
             val fileName: String,
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data class Completed(
@@ -117,6 +121,8 @@ object UpdateDownloader {
             val signatureMismatch: Boolean = false,
             val downgradeBlocked: Boolean = false,
             val compatWarning: String = "",
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data class Installing(
@@ -125,11 +131,15 @@ object UpdateDownloader {
             val progressFraction: Float,
             val statusMessage: String,
             val sessionId: Int = -1,
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data class Installed(
             val version: String,
             val fileName: String,
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data class Failed(
@@ -137,9 +147,21 @@ object UpdateDownloader {
             val reason: String,
             val canRetry: Boolean = true,
             val fallbackCompleted: DownloadState.Completed? = null,
+            val buildNumber: Long = 0L,
+            val fingerprint: String = "",
         ) : DownloadState()
 
         data object Cancelled : DownloadState()
+    }
+
+    internal fun DownloadState.identityKey(): String = when (this) {
+        is DownloadState.Downloading -> fingerprint.ifBlank { version }
+        is DownloadState.Verifying -> fingerprint.ifBlank { version }
+        is DownloadState.Completed -> fingerprint.ifBlank { version }
+        is DownloadState.Installing -> fingerprint.ifBlank { version }
+        is DownloadState.Installed -> fingerprint.ifBlank { version }
+        is DownloadState.Failed -> fingerprint.ifBlank { version }
+        DownloadState.Idle, DownloadState.Cancelled -> ""
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -207,14 +229,15 @@ object UpdateDownloader {
         force: Boolean = false,
     ) {
         val appCtx = context.applicationContext
+        val targetFingerprint = info.fingerprint.ifBlank { info.version }
         val current = _state.value
-        if (!force) {
+        if (!force && current.identityKey() == targetFingerprint) {
             when (current) {
-                is DownloadState.Downloading if current.version == info.version -> return
-                is DownloadState.Verifying if current.version == info.version -> return
-                is DownloadState.Completed if current.version == info.version -> return
-                is DownloadState.Installing if current.version == info.version -> return
-                is DownloadState.Installed if current.version == info.version -> return
+                is DownloadState.Downloading,
+                is DownloadState.Verifying,
+                is DownloadState.Completed,
+                is DownloadState.Installing,
+                is DownloadState.Installed -> return
                 else -> Unit
             }
         }
@@ -225,12 +248,12 @@ object UpdateDownloader {
             .replace(Regex("""[^\w.\-]"""), "_")
             .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
 
-        DevConsoleManager.logInfo(TAG, "Starting turbo HTTP/2 in-app APK download for v${info.version} ($resolvedName)")
+        DevConsoleManager.logInfo(TAG, "Starting turbo HTTP/2 in-app APK download for v${info.version} (b${info.buildNumber}, $resolvedName)")
         AutoUpdaterLogger.log(
             appCtx,
             stage = "Download",
             severity = AutoUpdaterLogger.Severity.INFO,
-            message = "Starting download for v${info.version} ($resolvedName)",
+            message = "Starting download for v${info.version} (build ${info.buildNumber}, $resolvedName)",
             details = "size=${formatBytes(info.apkSizeBytes)} shaHint=${info.expectedSha256.take(12).ifBlank { "none" }}",
         )
 
@@ -245,6 +268,8 @@ object UpdateDownloader {
                     progressFraction = if (info.apkSizeBytes > 0L) 0f else -1f,
                     speedBytesPerSec = 0L,
                     etaSeconds = null,
+                    buildNumber = info.buildNumber,
+                    fingerprint = targetFingerprint,
                 )
                 postProgressNotification(
                     appCtx,
@@ -295,6 +320,8 @@ object UpdateDownloader {
                             progressFraction = fraction,
                             speedBytesPerSec = instantSpeed,
                             etaSeconds = etaSec,
+                            buildNumber = info.buildNumber,
+                            fingerprint = targetFingerprint,
                         )
                         postProgressNotification(
                             appCtx,
@@ -315,7 +342,12 @@ object UpdateDownloader {
                     throw IllegalStateException("Downloaded APK is unexpectedly small ($actualBytes bytes)")
                 }
 
-                _state.value = DownloadState.Verifying(version = info.version, fileName = resolvedName)
+                _state.value = DownloadState.Verifying(
+                    version = info.version,
+                    fileName = resolvedName,
+                    buildNumber = info.buildNumber,
+                    fingerprint = targetFingerprint,
+                )
 
                 // Verify APK ZIP magic header (`PK`) and compute full SHA-256 digest
                 val computedSha256 = verifyApkAndComputeSha256(stagingFile)
@@ -403,6 +435,8 @@ object UpdateDownloader {
                     signatureMismatch = compat.signatureMismatch,
                     downgradeBlocked = compat.downgradeBlocked,
                     compatWarning = compat.reason,
+                    buildNumber = info.buildNumber,
+                    fingerprint = targetFingerprint,
                 )
                 lastCompleted = completed
                 _state.value = completed
@@ -433,7 +467,12 @@ object UpdateDownloader {
                     severity = AutoUpdaterLogger.Severity.ERROR,
                     message = "Download failed for v${info.version}: $msg",
                 )
-                _state.value = DownloadState.Failed(version = info.version, reason = msg)
+                _state.value = DownloadState.Failed(
+                    version = info.version,
+                    reason = msg,
+                    buildNumber = info.buildNumber,
+                    fingerprint = targetFingerprint,
+                )
             }
         }
     }
@@ -659,7 +698,8 @@ object UpdateDownloader {
         lastCompleted = completed
 
         val currentState = _state.value
-        if (currentState is DownloadState.Installing && currentState.version == completed.version) {
+        val targetFp = completed.fingerprint.ifBlank { completed.version }
+        if (currentState is DownloadState.Installing && currentState.identityKey() == targetFp) {
             return InstallLaunchResult.Launched
         }
         if (activeInstallJob?.isActive == true) {
@@ -706,7 +746,7 @@ object UpdateDownloader {
             appCtx,
             stage = "PackageInstaller",
             severity = AutoUpdaterLogger.Severity.INFO,
-            message = "Starting in-place PackageInstaller session for v${completed.version}",
+            message = "Starting in-place PackageInstaller session for v${completed.version} (b${completed.buildNumber})",
         )
 
         _pendingConfirmIntent.value = null
@@ -715,6 +755,8 @@ object UpdateDownloader {
             fileName = completed.fileName,
             progressFraction = 0.02f,
             statusMessage = "Creating Android PackageInstaller session…",
+            buildNumber = completed.buildNumber,
+            fingerprint = targetFp,
         )
 
         activeInstallJob = scope.launch {
@@ -758,7 +800,7 @@ object UpdateDownloader {
                         if (id != sessionId) return
                         val mapped = (0.50f + progress.coerceIn(0f, 1f) * 0.48f).coerceIn(0f, 0.98f)
                         val cur = _state.value
-                        if (cur is DownloadState.Installing && cur.version == completed.version) {
+                        if (cur is DownloadState.Installing && cur.identityKey() == targetFp) {
                             _state.value = cur.copy(
                                 progressFraction = mapped,
                                 statusMessage = if (progress < 0.9f) {
@@ -804,6 +846,8 @@ object UpdateDownloader {
                                     progressFraction = (streamPct * 0.50f).coerceIn(0.02f, 0.50f),
                                     statusMessage = "Streaming APK into PackageInstaller session (${(streamPct * 100).toInt()}%)…",
                                     sessionId = sessionId,
+                                    buildNumber = completed.buildNumber,
+                                    fingerprint = targetFp,
                                 )
                             }
                         }
@@ -814,6 +858,8 @@ object UpdateDownloader {
                 val callbackIntent = Intent(appCtx, UpdateInstallReceiver::class.java).apply {
                     putExtra(UpdateInstallReceiver.EXTRA_UPDATE_VERSION, completed.version)
                     putExtra(UpdateInstallReceiver.EXTRA_UPDATE_FILENAME, completed.fileName)
+                    putExtra(UpdateInstallReceiver.EXTRA_UPDATE_BUILD_NUMBER, completed.buildNumber)
+                    putExtra(UpdateInstallReceiver.EXTRA_UPDATE_FINGERPRINT, targetFp)
                 }
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
@@ -831,6 +877,8 @@ object UpdateDownloader {
                     progressFraction = 0.65f,
                     statusMessage = "Committing Android PackageInstaller session…",
                     sessionId = sessionId,
+                    buildNumber = completed.buildNumber,
+                    fingerprint = targetFp,
                 )
 
                 DevConsoleManager.logInfo(TAG, "Committed PackageInstaller session #$sessionId for v${completed.version}")
@@ -861,6 +909,8 @@ object UpdateDownloader {
                     reason = "PackageInstaller error: $msg",
                     canRetry = true,
                     fallbackCompleted = completed,
+                    buildNumber = completed.buildNumber,
+                    fingerprint = targetFp,
                 )
             }
         }
@@ -873,16 +923,22 @@ object UpdateDownloader {
         sessionId: Int,
         version: String,
         fileName: String,
+        buildNumber: Long = 0L,
+        fingerprint: String = "",
         confirmIntent: Intent?,
     ) {
         val resolvedVersion = version.ifBlank { lastCompleted?.version.orEmpty() }
         val resolvedName = fileName.ifBlank { lastCompleted?.fileName.orEmpty() }
+        val resolvedBuild = if (buildNumber > 0L) buildNumber else lastCompleted?.buildNumber ?: 0L
+        val resolvedFp = fingerprint.ifBlank { lastCompleted?.fingerprint.orEmpty() }
         _state.value = DownloadState.Installing(
             version = resolvedVersion,
             fileName = resolvedName,
             progressFraction = 0.85f,
             statusMessage = "Confirm update in Android Package Installer…",
             sessionId = sessionId,
+            buildNumber = resolvedBuild,
+            fingerprint = resolvedFp,
         )
         AutoUpdaterLogger.log(
             context,
@@ -891,8 +947,6 @@ object UpdateDownloader {
             message = "Awaiting user confirmation for session #$sessionId (v$resolvedVersion)",
         )
         if (confirmIntent != null) {
-            // Hand off to foreground Compose UI first so Android 14-17 Background Activity Launch
-            // restrictions never drop startActivity() called from a BroadcastReceiver context.
             _pendingConfirmIntent.value = confirmIntent
             Handler(Looper.getMainLooper()).postDelayed({
                 val unconsumed = consumePendingConfirmIntent() ?: return@postDelayed
@@ -914,6 +968,8 @@ object UpdateDownloader {
                         reason = err.message ?: "Unable to display Android PackageInstaller confirmation prompt",
                         canRetry = true,
                         fallbackCompleted = fallback,
+                        buildNumber = resolvedBuild,
+                        fingerprint = resolvedFp,
                     )
                 }
             }, 650L)
@@ -925,6 +981,8 @@ object UpdateDownloader {
         sessionId: Int,
         version: String,
         fileName: String,
+        buildNumber: Long = 0L,
+        fingerprint: String = "",
     ) {
         val appCtx = context.applicationContext
         _pendingConfirmIntent.value = null
@@ -932,6 +990,8 @@ object UpdateDownloader {
         activeSessionId = -1
         val resolvedVersion = version.ifBlank { lastCompleted?.version.orEmpty() }
         val resolvedName = fileName.ifBlank { lastCompleted?.fileName.orEmpty() }
+        val resolvedBuild = if (buildNumber > 0L) buildNumber else lastCompleted?.buildNumber ?: 0L
+        val resolvedFp = fingerprint.ifBlank { lastCompleted?.fingerprint.orEmpty() }
         DevConsoleManager.logInfo(TAG, "PackageInstaller succeeded for v$resolvedVersion (session #$sessionId)")
         AutoUpdaterLogger.log(
             appCtx,
@@ -943,7 +1003,12 @@ object UpdateDownloader {
             lastCompleted?.installFilePath?.let { File(it).delete() }
         }
         cancelProgressNotification(appCtx)
-        _state.value = DownloadState.Installed(version = resolvedVersion, fileName = resolvedName)
+        _state.value = DownloadState.Installed(
+            version = resolvedVersion,
+            fileName = resolvedName,
+            buildNumber = resolvedBuild,
+            fingerprint = resolvedFp,
+        )
     }
 
     internal fun onPackageInstallerFailure(
@@ -951,6 +1016,8 @@ object UpdateDownloader {
         sessionId: Int,
         version: String,
         fileName: String,
+        buildNumber: Long = 0L,
+        fingerprint: String = "",
         status: Int,
         rawMessage: String,
         otherPackageName: String = "",
@@ -963,6 +1030,8 @@ object UpdateDownloader {
             if (sessionId >= 0) appCtx.packageManager.packageInstaller.abandonSession(sessionId)
         }
         val resolvedVersion = version.ifBlank { lastCompleted?.version.orEmpty() }
+        val resolvedBuild = if (buildNumber > 0L) buildNumber else lastCompleted?.buildNumber ?: 0L
+        val resolvedFp = fingerprint.ifBlank { lastCompleted?.fingerprint.orEmpty() }
         val otherSuffix = if (otherPackageName.isNotBlank()) " (conflict with $otherPackageName)" else ""
         val humanReason = when (status) {
             PackageInstaller.STATUS_FAILURE_ABORTED -> "Installation cancelled by user."
@@ -1002,6 +1071,8 @@ object UpdateDownloader {
             reason = humanReason,
             canRetry = true,
             fallbackCompleted = flaggedCompleted,
+            buildNumber = resolvedBuild,
+            fingerprint = resolvedFp,
         )
     }
 

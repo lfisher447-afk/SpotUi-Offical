@@ -7,14 +7,21 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Dedicated MrBean control plane for NovaAc archival work. This is intentionally
  * separate from MrBean media playback networking: it governs only local archive
- * staging, framed encryption throughput, SAF delivery, and recovery telemetry.
+ * staging, multi-worker prefetching, framed encryption throughput, SAF delivery,
+ * and recovery telemetry.
  */
 object MrbeanNovaAcController {
     private const val PREFS = "mrbean_novaac_controller"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_PROFILE = "profile"
     private const val KEY_KEEP_RECOVERY = "keep_recovery"
+    private const val KEY_WORKER_COUNT = "worker_count"
+    private const val KEY_UNCAPPED_SPEED = "uncapped_speed_mode"
+    private const val KEY_SKIP_READBACK_VERIFY = "skip_post_readback_verify"
     private const val KEY_LAST_SUMMARY = "last_summary"
+
+    const val MIN_WORKERS = 1
+    const val MAX_WORKERS = 32
 
     enum class Profile(
         val archiveBufferBytes: Int,
@@ -23,20 +30,56 @@ object MrbeanNovaAcController {
         val zeroDeflateAudio: Boolean,
         val label: String,
     ) {
-        FAST(4 * 1024 * 1024, 4 * 1024 * 1024, 2 * 1024 * 1024, true, "Fast"),
-        BALANCED(1 * 1024 * 1024, 1 * 1024 * 1024, 512 * 1024, false, "Balanced"),
-        RESILIENT(256 * 1024, 512 * 1024, 64 * 1024, false, "Resilient"),
+        LIGHTNING(16 * 1024 * 1024, 16 * 1024 * 1024, 4 * 1024 * 1024, true, "Lightning (Uncapped)"),
+        FAST(8 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024, true, "Fast"),
+        BALANCED(2 * 1024 * 1024, 2 * 1024 * 1024, 1 * 1024 * 1024, false, "Balanced"),
+        RESILIENT(512 * 1024, 512 * 1024, 128 * 1024, false, "Resilient"),
     }
 
     data class Snapshot(
         val enabled: Boolean,
         val profile: Profile,
         val keepRecoveryCopies: Boolean,
+        val configuredWorkerCount: Int = 0, // 0 = Auto (cores-scaled 4..16)
+        val uncappedSpeedMode: Boolean = false,
+        val skipPostReadbackVerify: Boolean = false,
     ) {
-        val archiveBufferBytes: Int get() = if (enabled) profile.archiveBufferBytes else 1 * 1024 * 1024
-        val deliveryBufferBytes: Int get() = if (enabled) profile.deliveryBufferBytes else 1 * 1024 * 1024
-        val framePlaintextBytes: Int get() = if (enabled) profile.framePlaintextBytes else 512 * 1024
-        val zeroDeflateAudio: Boolean get() = enabled && profile.zeroDeflateAudio
+        val archiveBufferBytes: Int
+            get() = when {
+                uncappedSpeedMode -> Profile.LIGHTNING.archiveBufferBytes
+                enabled -> profile.archiveBufferBytes
+                else -> 1 * 1024 * 1024
+            }
+
+        val deliveryBufferBytes: Int
+            get() = when {
+                uncappedSpeedMode -> Profile.LIGHTNING.deliveryBufferBytes
+                enabled -> profile.deliveryBufferBytes
+                else -> 1 * 1024 * 1024
+            }
+
+        val framePlaintextBytes: Int
+            get() = when {
+                uncappedSpeedMode -> Profile.LIGHTNING.framePlaintextBytes
+                enabled -> profile.framePlaintextBytes
+                else -> 512 * 1024
+            }
+
+        val zeroDeflateAudio: Boolean
+            get() = uncappedSpeedMode || (enabled && profile.zeroDeflateAudio)
+
+        val effectiveWorkerCount: Int
+            get() {
+                if (configuredWorkerCount in MIN_WORKERS..MAX_WORKERS) {
+                    return configuredWorkerCount
+                }
+                val cpuCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
+                return if (uncappedSpeedMode || profile == Profile.LIGHTNING) {
+                    (cpuCount * 2).coerceIn(6, 16)
+                } else {
+                    cpuCount.coerceIn(4, 12)
+                }
+            }
     }
 
     data class OperationRecord(
@@ -51,6 +94,7 @@ object MrbeanNovaAcController {
         val etaMillis: Long,
         val includedCount: Int,
         val skippedCount: Int,
+        val workerCount: Int = 1,
         val terminalMessage: String = "",
         val failureCode: String? = null,
     )
@@ -61,12 +105,16 @@ object MrbeanNovaAcController {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     fun snapshot(context: Context): Snapshot {
-        val raw = prefs(context).getString(KEY_PROFILE, Profile.BALANCED.name)
-        val profile = runCatching { Profile.valueOf(raw.orEmpty()) }.getOrDefault(Profile.BALANCED)
+        val p = prefs(context)
+        val raw = p.getString(KEY_PROFILE, Profile.FAST.name)
+        val profile = runCatching { Profile.valueOf(raw.orEmpty()) }.getOrDefault(Profile.FAST)
         return Snapshot(
-            enabled = prefs(context).getBoolean(KEY_ENABLED, true),
+            enabled = p.getBoolean(KEY_ENABLED, true),
             profile = profile,
-            keepRecoveryCopies = prefs(context).getBoolean(KEY_KEEP_RECOVERY, true),
+            keepRecoveryCopies = p.getBoolean(KEY_KEEP_RECOVERY, true),
+            configuredWorkerCount = p.getInt(KEY_WORKER_COUNT, 0).coerceIn(0, MAX_WORKERS),
+            uncappedSpeedMode = p.getBoolean(KEY_UNCAPPED_SPEED, false),
+            skipPostReadbackVerify = p.getBoolean(KEY_SKIP_READBACK_VERIFY, false),
         )
     }
 
@@ -79,16 +127,27 @@ object MrbeanNovaAcController {
     fun setKeepRecoveryCopies(context: Context, keep: Boolean) =
         prefs(context).edit().putBoolean(KEY_KEEP_RECOVERY, keep).apply()
 
+    fun setWorkerCount(context: Context, count: Int) =
+        prefs(context).edit().putInt(KEY_WORKER_COUNT, count.coerceIn(0, MAX_WORKERS)).apply()
+
+    fun setUncappedSpeedMode(context: Context, uncapped: Boolean) =
+        prefs(context).edit().putBoolean(KEY_UNCAPPED_SPEED, uncapped).apply()
+
+    fun setSkipPostReadbackVerify(context: Context, skip: Boolean) =
+        prefs(context).edit().putBoolean(KEY_SKIP_READBACK_VERIFY, skip).apply()
+
     fun archiveBufferBytes(context: Context): Int = snapshot(context).archiveBufferBytes
 
     fun deliveryBufferBytes(context: Context): Int = snapshot(context).deliveryBufferBytes
 
+    fun effectiveWorkerCount(context: Context): Int = snapshot(context).effectiveWorkerCount
+
     fun start(context: Context, operationId: String, collectionName: String): OperationRecord {
-        val profile = snapshot(context).profile
+        val snap = snapshot(context)
         return OperationRecord(
             operationId = operationId,
             collectionName = collectionName,
-            profile = profile,
+            profile = snap.profile,
             startedAtMillis = System.currentTimeMillis(),
             stage = NovaAcExportManager.ExportStage.PLANNING,
             sourceBytes = 0L,
@@ -97,6 +156,7 @@ object MrbeanNovaAcController {
             etaMillis = 0L,
             includedCount = 0,
             skippedCount = 0,
+            workerCount = snap.effectiveWorkerCount,
         ).also { active[operationId] = it }
     }
 
@@ -110,6 +170,7 @@ object MrbeanNovaAcController {
             etaMillis = progress.etaMillis,
             includedCount = progress.includedAudioTrackCount,
             skippedCount = progress.skippedAudioTrackCount,
+            workerCount = progress.activeWorkerCount.coerceAtLeast(1),
             terminalMessage = progress.message,
             failureCode = progress.failureCode,
         )
@@ -125,10 +186,11 @@ object MrbeanNovaAcController {
 
     fun activeRecord(operationId: String): OperationRecord? = active[operationId]
 
-    fun lastSummary(context: Context): String = prefs(context).getString(KEY_LAST_SUMMARY, "No NovaAc MrBean operation recorded yet.").orEmpty()
+    fun lastSummary(context: Context): String =
+        prefs(context).getString(KEY_LAST_SUMMARY, "No NovaAc MrBean operation recorded yet.").orEmpty()
 
     private fun summary(record: OperationRecord): String = buildString {
-        append(record.profile.label).append(" NovaAc · ")
+        append(record.profile.label).append(" NovaAc (x").append(record.workerCount).append("w) · ")
         append(record.stage.name).append(" · ")
         append(record.sourceBytes).append(" source bytes · ")
         append(record.archiveBytes).append(" archive bytes · ")

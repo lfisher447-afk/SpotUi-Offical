@@ -15,6 +15,10 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY updatedAtEpochMs DESC")
     fun observeAll(): Flow<List<DownloadModel>>
 
+    /** Returns every persisted download state. */
+    @Query("SELECT * FROM downloads ORDER BY updatedAtEpochMs DESC")
+    suspend fun getAll(): List<DownloadModel>
+
     /** Streams every download currently in [state]. */
     @Query("SELECT * FROM downloads WHERE state = :state ORDER BY updatedAtEpochMs DESC")
     fun observeByState(state: DownloadState): Flow<List<DownloadModel>>
@@ -30,6 +34,10 @@ interface DownloadDao {
     /** Inserts or replaces [download]. */
     @Upsert
     suspend fun upsert(download: DownloadModel)
+
+    /** Inserts or replaces every download state in [downloads]. */
+    @Upsert
+    suspend fun upsertAll(downloads: List<DownloadModel>)
 
     /** Removes the persisted state for [trackId]. */
     @Query("DELETE FROM downloads WHERE trackId = :trackId")

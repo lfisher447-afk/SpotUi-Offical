@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.webkit.WebSettings
 import android.widget.Toast
 import androidx.browser.customtabs.CustomTabColorSchemeParams
 import androidx.browser.customtabs.CustomTabsIntent
@@ -23,7 +24,10 @@ enum class LoginUaProfile {
 
 fun resolveLoginUserAgent(context: Context, profile: LoginUaProfile): String {
     return when (profile) {
-        LoginUaProfile.SYSTEM_DEFAULT -> System.getProperty("http.agent") ?: "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36"
+        LoginUaProfile.SYSTEM_DEFAULT -> runCatching {
+            WebSettings.getDefaultUserAgent(context)
+        }.getOrNull()?.takeIf { it.contains("AppleWebKit", ignoreCase = true) }
+            ?: "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         LoginUaProfile.MOBILE_CHROME -> "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
         LoginUaProfile.DESKTOP_CHROME -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
     }

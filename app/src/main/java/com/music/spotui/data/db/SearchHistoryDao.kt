@@ -14,9 +14,17 @@ interface SearchHistoryDao {
     @Query("SELECT * FROM search_history ORDER BY lastSearchedAtEpochMs DESC LIMIT :limit")
     fun observeRecent(limit: Int): Flow<List<SearchHistoryModel>>
 
+    /** Returns every search-history record. */
+    @Query("SELECT * FROM search_history ORDER BY lastSearchedAtEpochMs DESC")
+    suspend fun getAll(): List<SearchHistoryModel>
+
     /** Inserts or updates one search-history item. */
     @Upsert
     suspend fun upsert(item: SearchHistoryModel)
+
+    /** Inserts or updates multiple search-history items. */
+    @Upsert
+    suspend fun upsertAll(items: List<SearchHistoryModel>)
 
     /** Removes every persisted search query. */
     @Query("DELETE FROM search_history")

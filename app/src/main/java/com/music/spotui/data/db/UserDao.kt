@@ -18,9 +18,17 @@ interface UserDao {
     @Query("SELECT * FROM users WHERE id = :userId LIMIT 1")
     suspend fun getById(userId: String): UserModel?
 
+    /** Returns all cached user profiles. */
+    @Query("SELECT * FROM users")
+    suspend fun getAll(): List<UserModel>
+
     /** Inserts or replaces [user]. */
     @Upsert
     suspend fun upsert(user: UserModel)
+
+    /** Inserts or replaces multiple user profiles. */
+    @Upsert
+    suspend fun upsertAll(users: List<UserModel>)
 
     /** Removes the profile identified by [userId]. */
     @Query("DELETE FROM users WHERE id = :userId")

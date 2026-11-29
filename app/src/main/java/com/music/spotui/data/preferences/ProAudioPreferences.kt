@@ -162,6 +162,16 @@ object ProAudioPreferences {
         }
     }
 
+    fun reloadFromPrefs(context: Context): ProAudioConfigState {
+        synchronized(this) {
+            val loaded = load(context)
+            _state.value = loaded
+            hydrated = true
+            signalDspSettingsChanged()
+            return loaded
+        }
+    }
+
     private fun load(context: Context): ProAudioConfigState {
         val p = prefs(context)
         return ProAudioConfigState(

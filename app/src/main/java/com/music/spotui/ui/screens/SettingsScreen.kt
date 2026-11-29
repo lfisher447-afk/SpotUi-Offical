@@ -68,13 +68,17 @@ import com.music.spotui.data.preferences.setCellularLosslessTimeout
 import com.music.spotui.data.preferences.setDownloadLosslessTimeout
 import com.music.spotui.data.preferences.setWifiLosslessTimeout
 import com.music.spotui.util.BackupHelper
+import com.music.spotui.ui.screens.settings.SettingsBackupExportSection
+import com.music.spotui.ui.screens.settings.SettingsNovaAcTurboSection
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.TextButton
@@ -225,15 +229,11 @@ private enum class SettingsSideTab(
     val icon: ImageVector,
     val searchKeywords: List<String> = emptyList(),
 ) {
-    STYLE("Style", "Expressive Style & UI", "Themes, SongPlay shapes, tactile chimes & AI", "M3E", Icons.Rounded.Palette, listOf("theme", "noel", "prism", "color", "sound", "chime", "icon", "font", "ui", "gemini")),
+    STYLE("Style", "Expressive Style & UI", "Themes, SongPlay shapes, tactile chimes, typography & AI", "M3E", Icons.Rounded.Palette, listOf("theme", "noel", "prism", "color", "sound", "chime", "icon", "font", "ui", "gemini")),
     AUDIO("Audio", "3D Studio & Quality", "7-Band EQ, Advanced 8D Audio, SpotFlac & Crossfade", "8D", Icons.Rounded.GraphicEq, listOf("eq", "8d", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify")),
-    FLOATER("Floater", "Floater & Overlay", "In-app volume, snap-edge, haptics & Live Caption overlay", "A11Y", Icons.Rounded.PictureInPictureAlt, listOf("floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
-    TRANSLATIONS("Translate", "Game Voice & Translations", "Internal game audio capture, Vosk offline ASR, ML Kit & 7 engines", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture")),
-    MODULES("Modules", "17 Library Modules", "Toggle & verify Spotify, InnerTube, yt-dlp, Lyrics & Shazam", "17", Icons.Rounded.Extension, listOf("module", "yt-dlp", "ffmpeg", "innertube", "newpipe", "shazam", "lyrics", "spotify", "library")),
-    TURBO("Turbo", "MrBean & Storage", "8x HTTP/2 slices, connection pool & NovaAc cache", "8x", Icons.Rounded.Bolt, listOf("mrbean", "download", "cache", "novaac", "storage", "slice", "chunk", "pool")),
-    NETWORK("Network", "DNS, Auth & Sync", "DoH resolver, PoToken, proxy pool & YTM sync", "DoH", Icons.Rounded.Public, listOf("dns", "doh", "proxy", "potoken", "youtube", "cookie", "sync", "oauth", "explicit")),
-    SYSTEM("System", "System, Updates & Account", "Permissions, battery guard, v2.5.7 updater & backup", "OS", Icons.Rounded.Tune, listOf("update", "updater", "backup", "restore", "battery", "permission", "roadmap", "patch")),
-    LOGS("Logs", "Logger & Telemetry", "2000-entry 8-channel developer diagnostics console", "LOG", Icons.Rounded.Terminal, listOf("log", "console", "health", "diagnostic", "telemetry", "bluetooth", "fault")),
+    TRANSLATE("Translate", "Game Audio & Floater", "Internal game audio capture, Vosk ASR, 7 engines & Floater overlay", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture", "floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
+    TURBO("Turbo", "NovaAc, MrBean & Net", "Uncapped NovaAc workers, 8x HTTP/2 slices, DoH, YTM & Cache", "MAX", Icons.Rounded.Bolt, listOf("mrbean", "download", "cache", "novaac", "worker", "lightning", "uncapped", "storage", "slice", "chunk", "pool", "dns", "doh", "proxy", "potoken", "youtube", "cookie", "sync", "oauth", "explicit")),
+    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Logs", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic")),
     ALL("All", "All SpotUI Settings", "Full scrollable configuration dashboard", "ALL", Icons.Rounded.Apps, emptyList());
 }
 
@@ -246,11 +246,11 @@ private data class SettingsQuickTopic(
 private val settingsQuickTopics = listOf(
     SettingsQuickTopic("Advanced 8D Audio", "8d spatial holographic binaural eq offload harmonic", SettingsSideTab.AUDIO),
     SettingsQuickTopic("SpotFlac Verify", "spotflac lossless verify mirror deezer qobuz", SettingsSideTab.AUDIO),
-    SettingsQuickTopic("Game Translator", "game voice translator vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATIONS),
-    SettingsQuickTopic("Floater Overlay", "floater accessibility volume resize haptic", SettingsSideTab.FLOATER),
-    SettingsQuickTopic("yt-dlp & Modules", "ytdlp ffmpeg innertube newpipe modules", SettingsSideTab.MODULES),
-    SettingsQuickTopic("MrBean 8x Turbo", "mrbean cache storage novaac download speed", SettingsSideTab.TURBO),
-    SettingsQuickTopic("Updater v2.5.7", "update apk patch notes backup permissions", SettingsSideTab.SYSTEM),
+    SettingsQuickTopic("Game Translator", "game voice translator vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATE),
+    SettingsQuickTopic("Floater Overlay", "floater accessibility volume resize haptic", SettingsSideTab.TRANSLATE),
+    SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export", SettingsSideTab.TURBO),
+    SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM),
+    SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -488,23 +488,22 @@ fun SettingsScreen(navController: NavController) {
                 themeSectionExpanded = true
             }
             SettingsSideTab.AUDIO -> audioSectionExpanded = true
-            SettingsSideTab.FLOATER -> {
+            SettingsSideTab.TRANSLATE -> {
                 oneUiSectionExpanded = true
                 accessibilitySectionExpanded = true
             }
-            SettingsSideTab.TRANSLATIONS -> Unit
-            SettingsSideTab.MODULES -> moduleLibsExpanded = true
             SettingsSideTab.TURBO -> {
                 mrbeanSectionExpanded = true
                 novaAcMrbeanSectionExpanded = true
                 storageSectionExpanded = true
-            }
-            SettingsSideTab.NETWORK -> {
                 networkSessionSectionExpanded = true
                 explicitSectionExpanded = true
             }
-            SettingsSideTab.SYSTEM -> permissionsSectionExpanded = true
-            SettingsSideTab.LOGS -> diagnosticsSectionExpanded = true
+            SettingsSideTab.SYSTEM -> {
+                permissionsSectionExpanded = true
+                moduleLibsExpanded = true
+                diagnosticsSectionExpanded = true
+            }
             SettingsSideTab.ALL -> Unit
         }
     }
@@ -729,112 +728,180 @@ fun SettingsScreen(navController: NavController) {
         ) {
             val isExpandedScreen = maxWidth >= 840.dp
             val isMediumScreen = maxWidth >= 600.dp
-            val adaptiveRailWidth = when {
-                isExpandedScreen -> 116.dp
-                isMediumScreen -> 96.dp
-                else -> 78.dp
-            }
+            val adaptiveRailWidth = if (isExpandedScreen) 120.dp else 98.dp
             val layoutTierLabel = when {
                 isExpandedScreen -> "Expanded Studio"
-                isMediumScreen -> "Medium Pane"
-                else -> "Compact Handheld"
+                isMediumScreen -> "Tablet Rail"
+                else -> "Phone Full-Width"
             }
 
-            Row(modifier = Modifier.fillMaxSize()) {
-            // Material 3 Expressive Adaptive Vertical Side-Tab Rail Switcher
-            Column(
-                modifier = Modifier
-                    .width(adaptiveRailWidth)
-                    .fillMaxHeight()
-                    .background(Color(0xFF0C0F16))
-                    .verticalScroll(railScrollState)
-                    .padding(horizontal = 6.dp, vertical = 10.dp)
-                    .padding(bottom = 140.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                SettingsSideTab.entries.forEach { tab ->
-                    val selected = activeSideTab == tab
-                    Column(
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (!isMediumScreen) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                if (selected) {
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            AppPalette.copy(alpha = 0.28f),
-                                            AppPalette.copy(alpha = 0.12f),
-                                        )
+                            .background(Color(0xFF0C0F16))
+                            .horizontalScroll(railScrollState)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        SettingsSideTab.entries.forEach { tab ->
+                            val selected = activeSideTab == tab
+                            Row(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        if (selected) {
+                                            Brush.horizontalGradient(
+                                                listOf(AppPalette.copy(alpha = 0.28f), AppPalette.copy(alpha = 0.12f)),
+                                            )
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color(0xFF141824), Color(0xFF11141E)))
+                                        },
                                     )
-                                } else {
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFF141824), Color(0xFF11141E))
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) AppPalette.copy(alpha = 0.85f) else Color(0xFF202636),
+                                        shape = RoundedCornerShape(16.dp),
+                                    )
+                                    .clickable {
+                                        UiSoundEngine.playTapChime(context)
+                                        activeSideTab = tab
+                                    }
+                                    .testTag("settings_side_tab_${tab.name.lowercase()}")
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.title,
+                                    tint = if (selected) AppPalette else Color(0xFFB5BECE),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = tab.shortLabel,
+                                    color = if (selected) Color.White else Color(0xFF9EA8BA),
+                                    fontSize = 12.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (selected) AppPalette else Color(0xFF1C2232))
+                                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                                ) {
+                                    Text(
+                                        text = tab.badge,
+                                        color = if (selected) Color.Black else Color(0xFF8C97AD),
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
                                     )
                                 }
-                            )
-                            .border(
-                                width = if (selected) 1.5.dp else 1.dp,
-                                color = if (selected) AppPalette.copy(alpha = 0.78f) else Color(0xFF202636),
-                                shape = RoundedCornerShape(18.dp),
-                            )
-                            .clickable {
-                                UiSoundEngine.playTapChime(context)
-                                activeSideTab = tab
                             }
-                            .testTag("settings_side_tab_${tab.name.lowercase()}")
-                            .padding(vertical = 10.dp, horizontal = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) AppPalette else Color(0xFF1C2232))
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        ) {
-                            Text(
-                                text = tab.badge,
-                                color = if (selected) Color.Black else Color(0xFF8C97AD),
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                            )
                         }
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.title,
-                            tint = if (selected) AppPalette else Color(0xFFB5BECE),
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = tab.shortLabel,
-                            color = if (selected) Color.White else Color(0xFF9EA8BA),
-                            fontSize = 10.sp,
-                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
+                    }
+                    HorizontalDivider(thickness = 1.dp, color = Color(0xFF1E2433))
+                }
+
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    if (isMediumScreen) {
+                        Column(
+                            modifier = Modifier
+                                .width(adaptiveRailWidth)
+                                .fillMaxHeight()
+                                .background(Color(0xFF0C0F16))
+                                .verticalScroll(railScrollState)
+                                .padding(horizontal = 6.dp, vertical = 10.dp)
+                                .padding(bottom = 140.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            SettingsSideTab.entries.forEach { tab ->
+                                val selected = activeSideTab == tab
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(
+                                            if (selected) {
+                                                Brush.verticalGradient(
+                                                    listOf(
+                                                        AppPalette.copy(alpha = 0.28f),
+                                                        AppPalette.copy(alpha = 0.12f),
+                                                    ),
+                                                )
+                                            } else {
+                                                Brush.verticalGradient(
+                                                    listOf(Color(0xFF141824), Color(0xFF11141E)),
+                                                )
+                                            },
+                                        )
+                                        .border(
+                                            width = if (selected) 1.5.dp else 1.dp,
+                                            color = if (selected) AppPalette.copy(alpha = 0.78f) else Color(0xFF202636),
+                                            shape = RoundedCornerShape(18.dp),
+                                        )
+                                        .clickable {
+                                            UiSoundEngine.playTapChime(context)
+                                            activeSideTab = tab
+                                        }
+                                        .testTag("settings_side_tab_${tab.name.lowercase()}")
+                                        .padding(vertical = 10.dp, horizontal = 4.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (selected) AppPalette else Color(0xFF1C2232))
+                                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                                    ) {
+                                        Text(
+                                            text = tab.badge,
+                                            color = if (selected) Color.Black else Color(0xFF8C97AD),
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.ExtraBold,
+                                        )
+                                    }
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.title,
+                                        tint = if (selected) AppPalette else Color(0xFFB5BECE),
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    Text(
+                                        text = tab.shortLabel,
+                                        color = if (selected) Color.White else Color(0xFF9EA8BA),
+                                        fontSize = 10.5.sp,
+                                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
+                            }
+                        }
+
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight(),
+                            thickness = 1.dp,
+                            color = Color(0xFF1E2433),
                         )
                     }
-                }
-            }
 
-            VerticalDivider(
-                modifier = Modifier.fillMaxHeight(),
-                thickness = 1.dp,
-                color = Color(0xFF1E2433),
-            )
-
-            // Material 3 Expressive Side-Tab Detail Content Pane
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .verticalScroll(rightPaneScrollState)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-                    // Clear bottom navigation + mini player
-                    .padding(bottom = 200.dp),
-            ) {
+                    // Material 3 Expressive Detail Content Pane (100% width on phones, responsive max width on tablets)
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            .verticalScroll(rightPaneScrollState)
+                            .padding(horizontal = if (isExpandedScreen) 24.dp else 14.dp, vertical = 10.dp)
+                            .padding(bottom = 200.dp),
+                    ) {
                 // Expressive Category Hero Card
                 Box(
                     modifier = Modifier
@@ -994,12 +1061,12 @@ fun SettingsScreen(navController: NavController) {
                         TelemetryStatusPill(
                             label = if (accessibilityMiniPlayerEnabled) "Floater: Ready" else "Floater: Off",
                             active = accessibilityMiniPlayerEnabled,
-                            onClick = { activeSideTab = SettingsSideTab.FLOATER },
+                            onClick = { activeSideTab = SettingsSideTab.TRANSLATE },
                         )
                         TelemetryStatusPill(
                             label = if (hasMicTranslatorPerm && translatorSpeechReady) "Translator: Ready" else "Translator: Setup",
                             active = hasMicTranslatorPerm && translatorSpeechReady,
-                            onClick = { activeSideTab = SettingsSideTab.TRANSLATIONS },
+                            onClick = { activeSideTab = SettingsSideTab.TRANSLATE },
                         )
                         TelemetryStatusPill(
                             label = layoutTierLabel,
@@ -1221,7 +1288,7 @@ fun SettingsScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.MODULES)) {
+            if (showTab(SettingsSideTab.SYSTEM)) {
             SectionTitle("SpotUI 17 Engine & Library Modules")
             CollapsibleSettingsSection(
                 title = "Engine & Library Modules (17 Modules)",
@@ -1234,7 +1301,7 @@ fun SettingsScreen(navController: NavController) {
 
             Spacer(Modifier.height(16.dp))
             }
-            if (showTab(SettingsSideTab.STYLE, SettingsSideTab.FLOATER)) {
+            if (showTab(SettingsSideTab.STYLE, SettingsSideTab.TRANSLATE)) {
             SectionTitle("System, One UI & Accessibility Floater")
             CollapsibleSettingsSection(
                 title = "One UI & Android 16 System Integration",
@@ -1614,34 +1681,18 @@ fun SettingsScreen(navController: NavController) {
                                     Text("Tune EQ & 3D", color = AppPalette, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                        }
-                    }
-
-                    if (showTab(SettingsSideTab.FLOATER)) {
-                        Spacer(Modifier.height(14.dp))
-                        Button(
-                            onClick = { activeSideTab = SettingsSideTab.TRANSLATIONS },
-                            colors = ButtonDefaults.buttonColors(containerColor = AppPalette.copy(alpha = 0.16f), contentColor = AppPalette),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("floater_open_translations_tab_btn"),
-                        ) {
-                            Icon(Icons.Rounded.Translate, contentDescription = "Open Translations Studio tab", modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Open Dedicated Game Voice & Translations Studio", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        }
-                    }
                 }
             }
 
             Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.TRANSLATIONS)) {
+            if (showTab(SettingsSideTab.TRANSLATE)) {
                 TranslationsSettingsSection()
                 Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.NETWORK)) {
+            if (showTab(SettingsSideTab.TURBO)) {
             CollapsibleSettingsSection(
                 title = "Explicit Content & Playback Protection",
                 subtitle = "Manage explicit music, 'E' badges, and YouTube age-verification bypass",
@@ -1778,7 +1829,7 @@ fun SettingsScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.NETWORK)) {
+            if (showTab(SettingsSideTab.TURBO)) {
             CollapsibleSettingsSection(
                 title = "Network, DNS & InnerTube Session",
                 subtitle = "DnsOverHttps, proxy rotation, PoToken, and playback auth telemetry",
@@ -2392,98 +2443,27 @@ fun SettingsScreen(navController: NavController) {
 
             CollapsibleSettingsSection(
                 title = "MrBean NovaAc Archive Controller",
-                subtitle = "Adaptive framed archive I/O, recovery, verification, and live diagnostics",
+                subtitle = "Uncapped multi-worker pipeline, Lightning 16 MiB I/O, recovery & diagnostics",
                 expanded = novaAcMrbeanSectionExpanded,
                 onExpandedChange = { novaAcMrbeanSectionExpanded = it },
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF151D22)).padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Dedicated NovaAc controller", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("Controls only staged archive work; it does not alter music playback networking.", color = Color(0xFF9FA9BC), fontSize = 11.sp)
-                        }
-                        Switch(
-                            checked = novaAcMrbeanSnapshot.enabled,
-                            onCheckedChange = { enabled ->
-                                org.eclipse.Mrbean.client.MrbeanNovaAcController.setEnabled(context, enabled)
-                                novaAcMrbeanSnapshot = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)
-                            },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
-                        )
-                    }
-                    if (novaAcMrbeanSnapshot.enabled) {
-                        Text("Archive profile", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            org.eclipse.Mrbean.client.MrbeanNovaAcController.Profile.entries.forEach { profile ->
-                                TextButton(
-                                    modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        org.eclipse.Mrbean.client.MrbeanNovaAcController.setProfile(context, profile)
-                                        novaAcMrbeanSnapshot = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)
-                                    },
-                                ) {
-                                    Text(
-                                        profile.label,
-                                        color = if (novaAcMrbeanSnapshot.profile == profile) AppPalette else Color(0xFFBBC4D4),
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            }
-                        }
-                        Text(
-                            "${novaAcMrbeanSnapshot.profile.label}: ${novaAcMrbeanSnapshot.archiveBufferBytes / 1024} KiB payload I/O · ${novaAcMrbeanSnapshot.deliveryBufferBytes / 1024} KiB delivery I/O · ${novaAcMrbeanSnapshot.framePlaintextBytes / 1024} KiB AEAD frames${if (novaAcMrbeanSnapshot.zeroDeflateAudio) " · Zero-Deflate Multi-MB/s" else ""}",
-                            color = Color(0xFFB7C4CE), fontSize = 11.sp,
-                        )
-                        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("Retain verified recovery copies", color = Color.White, fontSize = 13.sp)
-                                Text("Keep the private staged archive after a verified delivery so it can be inspected or delivered again.", color = Color(0xFF9FA9BC), fontSize = 11.sp)
-                            }
-                            Switch(
-                                checked = novaAcMrbeanSnapshot.keepRecoveryCopies,
-                                onCheckedChange = { keep ->
-                                    org.eclipse.Mrbean.client.MrbeanNovaAcController.setKeepRecoveryCopies(context, keep)
-                                    novaAcMrbeanSnapshot = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)
-                                },
-                                colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
-                            )
-                        }
-                    }
-                    Text("Last NovaAc MrBean record", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text(novaAcMrbeanSummary, color = Color(0xFFB7C4CE), fontSize = 11.sp)
-                    Text("Retained recovery archives: ${novaAcRecoveries.size}", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    if (novaAcRecoveries.isEmpty()) {
-                        Text("No verified staged archives are currently retained. Enable recovery retention before export to preserve a redelivery copy after success.", color = Color(0xFF9FA9BC), fontSize = 11.sp)
-                    } else {
-                        novaAcRecoveries.take(3).forEach { recovery ->
-                            Column(
-                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF10161C)).padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Text(recovery.collectionName.ifBlank { "Unnamed NovaAc archive" }, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                                Text("${recovery.archiveBytes / (1024 * 1024)} MiB · ID ${recovery.id.take(8)}${if (recovery.lastFailure.isNotBlank()) " · ${recovery.lastFailure}" else ""}", color = Color(0xFF9FA9BC), fontSize = 10.sp)
-                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    TextButton(onClick = {
-                                        pendingNovaAcRecoveryId = recovery.id
-                                        novaAcRecoveryDeliveryLauncher.launch("Spotui_NovaAc_recovery_${recovery.id.take(8)}.novaac")
-                                    }) { Text("Deliver again", color = AppPalette, fontSize = 11.sp) }
-                                    TextButton(onClick = {
-                                        val removed = NovaAcExportManager.purgeRecoveryArchive(context, recovery.id)
-                                        novaAcRecoveryStatus = if (removed) "Removed retained recovery ${recovery.id.take(8)}." else "Unable to remove recovery ${recovery.id.take(8)}."
-                                        refreshNovaAcRecoveries()
-                                    }) { Text("Purge", color = Color(0xFFFFB4AB), fontSize = 11.sp) }
-                                }
-                            }
-                        }
-                    }
-                    if (novaAcRecoveryStatus.isNotBlank()) Text(novaAcRecoveryStatus, color = Color(0xFFB7C4CE), fontSize = 11.sp)
-                    TextButton(onClick = {
+                SettingsNovaAcTurboSection(
+                    snapshot = novaAcMrbeanSnapshot,
+                    summaryText = novaAcMrbeanSummary,
+                    recoveries = novaAcRecoveries,
+                    recoveryStatus = novaAcRecoveryStatus,
+                    onSnapshotChanged = { updated -> novaAcMrbeanSnapshot = updated },
+                    onDeliverRecoveryAgain = { recoveryId ->
+                        pendingNovaAcRecoveryId = recoveryId
+                        novaAcRecoveryDeliveryLauncher.launch("Spotui_NovaAc_recovery_${recoveryId.take(8)}.novaac")
+                    },
+                    onPurgeRecovery = { recoveryId ->
+                        val removed = NovaAcExportManager.purgeRecoveryArchive(context, recoveryId)
+                        novaAcRecoveryStatus = if (removed) "Removed retained recovery ${recoveryId.take(8)}." else "Unable to remove recovery ${recoveryId.take(8)}."
                         refreshNovaAcRecoveries()
-                    }) { Text("Refresh archive diagnostics", color = AppPalette) }
-                }
+                    },
+                    onRefreshRecoveries = { refreshNovaAcRecoveries() },
+                )
             }
 
             Spacer(Modifier.height(16.dp))
@@ -2582,7 +2562,7 @@ fun SettingsScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.LOGS)) {
+            if (showTab(SettingsSideTab.SYSTEM)) {
             CollapsibleSettingsSection(
                 title = "Diagnostics & Telemetry Hub",
                 subtitle = "Launch, warning, error, Floater, DSP, Network & Auth records (2000-entry buffer)",
@@ -2839,7 +2819,7 @@ fun SettingsScreen(navController: NavController) {
             Spacer(Modifier.height(16.dp))
             }
 
-            if (showTab(SettingsSideTab.FLOATER)) {
+            if (showTab(SettingsSideTab.TRANSLATE)) {
             CollapsibleSettingsSection(
                 title = "Accessibility",
                 subtitle = "Visual readability, motion comfort, touch targets, and audio access",
@@ -2958,7 +2938,7 @@ fun SettingsScreen(navController: NavController) {
 
             }
 
-            if (showTab(SettingsSideTab.NETWORK)) {
+            if (showTab(SettingsSideTab.TURBO)) {
             Spacer(Modifier.height(12.dp))
             SectionTitle("Link handling")
             Row(
@@ -3340,7 +3320,7 @@ fun SettingsScreen(navController: NavController) {
             }
             }
 
-            if (showTab(SettingsSideTab.AUDIO, SettingsSideTab.LOGS)) {
+            if (showTab(SettingsSideTab.AUDIO, SettingsSideTab.SYSTEM)) {
             Spacer(Modifier.height(10.dp))
             PlaybackAndToolsSection(
                 onOpenDeveloperConsole = {
@@ -3520,16 +3500,17 @@ fun SettingsScreen(navController: NavController) {
                                 when (val result = UpdateChecker.checkManual(context)) {
                                     is UpdateChecker.ManualCheckResult.UpdateAvailable -> {
                                         manualUpdateInfo = result.info
+                                        val buildTag = if (result.info.buildNumber > 0L) " (build ${result.info.buildNumber})" else ""
                                         if (autoDownloadUpdates) {
-                                            manualUpdateStatus = "Found v${result.info.version} — downloading in-app…"
+                                            manualUpdateStatus = "Found v${result.info.version}$buildTag — downloading in-app…"
                                             UpdateDownloader.startDownload(context, result.info)
                                         } else {
-                                            manualUpdateStatus = "New version v${result.info.version} available on GitHub!"
+                                            manualUpdateStatus = "Update v${result.info.version}$buildTag available on GitHub!"
                                         }
                                     }
                                     is UpdateChecker.ManualCheckResult.UpToDate -> {
                                         manualUpdateInfo = null
-                                        manualUpdateStatus = "You are up to date (v${result.installedVersion})."
+                                        manualUpdateStatus = "You are up to date (v${result.installedVersion} · build ${BuildConfig.VERSION_CODE})."
                                     }
                                     is UpdateChecker.ManualCheckResult.Failed -> {
                                         manualUpdateInfo = null
@@ -4053,136 +4034,59 @@ fun SettingsScreen(navController: NavController) {
                 Column(modifier = Modifier.fillMaxWidth()) {
             if (showTab(SettingsSideTab.SYSTEM)) {
             Spacer(Modifier.height(12.dp))
-            SectionTitle("Backup & Restore")
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isBackingUp) {
-                            if (backupDirUri.isNullOrBlank()) {
-                                dirPickerLauncher.launch(null)
-                            } else {
-                                isBackingUp = true
-                                scope.launch {
-                                    val (success, message) = BackupHelper.performManualBackup(context)
-                                    isBackingUp = false
-                                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
-                                }
-                            }
-                        }
-                        .background(Color(0xFF1A1A20))
-                        .padding(horizontal = 12.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Back Up Now", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            when {
-                                isBackingUp -> "Creating backup in background…"
-                                backupDirUri.isNullOrBlank() -> "Tap to choose folder & back up"
-                                else -> "Folder: $folderName"
-                            },
-                            color = if (backupDirUri.isNullOrBlank()) Color(0xFFFFB74D) else Color(0xFFB3B3B3),
-                            fontSize = 12.sp,
-                            maxLines = 1,
-                        )
+            SectionTitle("Backup Everything & Settings Export")
+            SettingsBackupExportSection(
+                backupDirUri = backupDirUri,
+                folderName = folderName,
+                isAutoBackup = isAutoBackup,
+                isBackingUp = isBackingUp,
+                isRestoring = isRestoring,
+                onPickBackupFolder = { dirPickerLauncher.launch(null) },
+                onRunManualBackup = {
+                    isBackingUp = true
+                    scope.launch {
+                        val (_, message) = BackupHelper.performManualBackup(context)
+                        isBackingUp = false
+                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                     }
-                    if (isBackingUp) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = AppPalette,
-                            strokeWidth = 2.dp,
-                        )
+                },
+                onPickRestoreFile = { restoreFileLauncher.launch(arrayOf("application/json", "*/*")) },
+                onToggleAutoBackup = { enabled ->
+                    if (enabled && backupDirUri.isNullOrBlank()) {
+                        dirPickerLauncher.launch(null)
                     } else {
-                        Icon(
-                            imageVector = Icons.Filled.Save,
-                            contentDescription = "Back Up Now",
-                            tint = AppPalette,
-                            modifier = Modifier.size(22.dp)
-                        )
+                        isAutoBackup = enabled
+                        BackupPref.setAutoBackupEnabled(context, enabled)
+                        if (enabled) {
+                            scope.launch { BackupHelper.performAutoBackup(context) }
+                        }
                     }
-                }
-
-                if (!backupDirUri.isNullOrBlank()) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF1A1A20))
-                            .clickable(enabled = !isBackingUp) { dirPickerLauncher.launch(null) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Folder,
-                            contentDescription = "Change Backup Folder",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .clickable(enabled = !isRestoring) {
-                        restoreFileLauncher.launch(arrayOf("application/json", "*/*"))
-                    }
-                    .background(Color(0xFF1A1A20))
-                    .padding(horizontal = 12.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Restore from File", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        if (isRestoring) "Restoring backup in background…" else "Import playlists and settings from a Spotui backup file",
-                        color = Color(0xFFB3B3B3),
-                        fontSize = 12.sp,
-                    )
-                }
-                if (isRestoring) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = AppPalette,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Filled.FolderOpen,
-                        contentDescription = "Restore",
-                        tint = Color.White,
-                        modifier = Modifier.size(22.dp)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            SettingsSwitchRow(
-                title = "Automatic backup",
-                subtitle = if (backupDirUri.isNullOrBlank()) "Automatically backs up settings and playlists when app opens" else "Auto-backup saved to $folderName",
-                checked = isAutoBackup,
-            ) { enabled ->
-                if (enabled && backupDirUri.isNullOrBlank()) {
-                    dirPickerLauncher.launch(null)
-                } else {
-                    isAutoBackup = enabled
-                    BackupPref.setAutoBackupEnabled(context, enabled)
-                    if (enabled) {
-                        scope.launch { BackupHelper.performAutoBackup(context) }
-                    }
-                }
-            }
-
+                },
+                onSettingsOrBackupRestored = {
+                    wifiQ = getWifiQuality(context)
+                    cellQ = getCellularQuality(context)
+                    dlQ = getDownloadQuality(context)
+                    crossfadeMs = getCrossfadeMs(context).toFloat()
+                    videoFallback = isVideoFallbackEnabled(context)
+                    autoPlay = isAutoPlayEnabled(context)
+                    updateRepoUrl = getUpdateRepoUrl(context)
+                    backupDirUri = BackupPref.getDirectoryUri(context)
+                    isAutoBackup = BackupPref.isAutoBackupEnabled(context)
+                    playbackSpeed = getPlaybackSpeedPref(context)
+                    playbackPitch = getPlaybackPitchPref(context)
+                    skipSilence = isSkipSilenceEnabled(context)
+                    novaAcMrbeanSnapshot = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)
+                    activeThemePreset = com.music.spotui.ui.theme.ThemePreferences.preset(context)
+                    accessibilityHighContrast = com.music.spotui.ui.theme.ThemePreferences.highContrast(context)
+                    accessibilityTextScale = com.music.spotui.ui.theme.ThemePreferences.textScale(context)
+                    accessibilityReduceMotion = com.music.spotui.ui.theme.ThemePreferences.reduceMotion(context)
+                    accessibilityTouchTargets = com.music.spotui.ui.theme.ThemePreferences.minimumTouchTarget(context)
+                    accessibilityMonoAudio = com.music.spotui.ui.theme.ThemePreferences.monoAudio(context)
+                    accessibilityBalance = com.music.spotui.ui.theme.ThemePreferences.audioBalance(context)
+                    SongPlayer.refreshPlaybackTuning(context)
+                    SongPlayer.refreshAudioEffects(context)
+                },
+            )
             }
 
             if (showTab(SettingsSideTab.STYLE)) {
@@ -4245,7 +4149,7 @@ fun SettingsScreen(navController: NavController) {
 
             }
 
-            if (showTab(SettingsSideTab.LOGS)) {
+            if (showTab(SettingsSideTab.SYSTEM)) {
             Spacer(Modifier.height(12.dp))
             SectionTitle("Developer Options & Diagnostics")
             Row(
@@ -4312,6 +4216,8 @@ fun SettingsScreen(navController: NavController) {
             )
             }
             Spacer(Modifier.height(40.dp))
+            }
+            }
             }
         }
 

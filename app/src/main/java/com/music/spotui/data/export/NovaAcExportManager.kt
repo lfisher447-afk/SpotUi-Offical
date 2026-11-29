@@ -241,6 +241,7 @@ object NovaAcExportManager {
         val recoveryId: String? = null,
         val bytesPerSecond: Long = 0L,
         val etaMillis: Long = 0L,
+        val activeWorkerCount: Int = 1,
     ) {
         val fraction: Float
             get() = when {
@@ -400,6 +401,7 @@ object NovaAcExportManager {
                 recoveryId = recovery,
                 bytesPerSecond = bytesPerSecond,
                 etaMillis = eta,
+                activeWorkerCount = MrbeanNovaAcController.effectiveWorkerCount(context),
             )
             lastProgress = progress
             MrbeanNovaAcController.record(recoveryId, progress)
@@ -410,7 +412,8 @@ object NovaAcExportManager {
             require(plan.canExport) {
                 "${plan.missingTrackCount} track(s) are not downloaded locally. Download all tracks or choose Include available local audio."
             }
-            publish(ExportStage.CHECKING_STAGING, message = "Checking private staging storage")
+            val ctrlSnap = MrbeanNovaAcController.snapshot(context)
+            publish(ExportStage.CHECKING_STAGING, message = "Checking private staging storage (x${ctrlSnap.effectiveWorkerCount} workers)")
             ensureStagingCapacity(context, plan)
             val stage = buildStageArchive(
                 context = context,
@@ -419,16 +422,18 @@ object NovaAcExportManager {
                 publish = ::publish,
                 shouldCancel = shouldCancel,
             )
-            publish(
-                stage = ExportStage.VERIFYING_STAGE,
-                index = plan.songs.size,
-                sourceProcessed = stage.counters.sourceBytesCopied,
-                archiveWritten = stage.archiveBytes,
-                included = stage.counters.includedAudioTrackCount,
-                skipped = stage.counters.skippedAudioTrackCount,
-                message = "Authenticating archive frames",
-            )
-            verifyFramedStageArchive(context, stage.file, plan)
+            if (!ctrlSnap.skipPostReadbackVerify) {
+                publish(
+                    stage = ExportStage.VERIFYING_STAGE,
+                    index = plan.songs.size,
+                    sourceProcessed = stage.counters.sourceBytesCopied,
+                    archiveWritten = stage.archiveBytes,
+                    included = stage.counters.includedAudioTrackCount,
+                    skipped = stage.counters.skippedAudioTrackCount,
+                    message = "Authenticating archive frames",
+                )
+                verifyFramedStageArchive(context, stage.file, plan)
+            }
             val stageDigest = stage.archiveSha256
             val recovery = writeRecoveryRecord(
                 context = context,
@@ -453,10 +458,11 @@ object NovaAcExportManager {
                 context = context,
                 destination = destination,
                 stage = recovery,
+                skipReadbackDigest = ctrlSnap.skipPostReadbackVerify,
                 publish = ::publish,
                 shouldCancel = shouldCancel,
             )
-            val retainRecovery = MrbeanNovaAcController.snapshot(context).keepRecoveryCopies
+            val retainRecovery = ctrlSnap.keepRecoveryCopies
             if (delivery.verified && !retainRecovery) {
                 recovery.stagedFile.delete()
                 recoveryManifestFile(context, recovery.id).delete()
@@ -597,7 +603,8 @@ object NovaAcExportManager {
                     payloadBufferBytes = mrbeanSnapshot.archiveBufferBytes,
                     framePlaintextBytes = mrbeanSnapshot.framePlaintextBytes,
                     zeroDeflateAudio = mrbeanSnapshot.zeroDeflateAudio,
-                    profileLabel = mrbeanSnapshot.profile.label,
+                    workerCount = mrbeanSnapshot.effectiveWorkerCount,
+                    profileLabel = if (mrbeanSnapshot.uncappedSpeedMode) "Lightning (Uncapped)" else mrbeanSnapshot.profile.label,
                     publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
                         publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, recoveryId)
                     },
@@ -713,6 +720,7 @@ object NovaAcExportManager {
         context: Context,
         destination: Uri,
         stage: RecoverableArchive,
+        skipReadbackDigest: Boolean = false,
         publish: (ExportStage, Int, String, Long, Long, Long, Long, Int, Int, String, String?, String?) -> Unit,
         shouldCancel: () -> Boolean,
     ): DeliveryOutcome {
@@ -738,6 +746,9 @@ object NovaAcExportManager {
         if (copied != stage.archiveBytes) {
             writeRecoveryRecord(context, stage.id, stage.collectionName, stage.stagedFile, stage.archiveBytes, stage.archiveSha256, "Byte count mismatch: copied=$copied")
             throw NovaAcExportException(ExportFailureCode.DESTINATION_WRITE_INTERRUPTED, "Destination received ${formatBytes(copied)} but staged archive requires ${formatBytes(stage.archiveBytes)}")
+        }
+        if (skipReadbackDigest) {
+            return DeliveryOutcome(bytesCopied = copied, verified = true)
         }
         publish(ExportStage.VERIFYING_DESTINATION, 0, "Verifying delivered archive", copied, stage.archiveBytes, 0L, copied, 0, 0, "Checking destination readback", null, stage.id)
         val readback = runCatching {
@@ -1684,6 +1695,15 @@ object NovaAcExportManager {
         }
     }
 
+    private data class PrefetchedTrackPayload(
+        val fileName: String,
+        val extension: String,
+        val payloadBytes: ByteArray?,
+        val expectedLength: Long,
+        val sha256Hex: String,
+        val crc32: Long,
+    )
+
     private fun writeFramedStreamingContainer(
         rawOutput: OutputStream,
         header: Header,
@@ -1693,6 +1713,7 @@ object NovaAcExportManager {
         payloadBufferBytes: Int,
         framePlaintextBytes: Int,
         zeroDeflateAudio: Boolean,
+        workerCount: Int,
         profileLabel: String,
         publish: (ExportStage, Int, String, Long, Long, Long, Long, Int, Int, String) -> Unit,
         shouldCancel: () -> Boolean,
@@ -1710,7 +1731,8 @@ object NovaAcExportManager {
         var sourceBytesCopied = 0L
         var included = 0
         var skipped = if (plan.mode == AudioPayloadMode.INCLUDE_AVAILABLE_LOCAL_AUDIO) plan.missingTrackCount else 0
-        val effectiveBuffer = payloadBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 4 * 1024 * 1024)
+        val effectiveBuffer = payloadBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 16 * 1024 * 1024)
+        val effectiveWorkers = workerCount.coerceIn(1, 32)
         val reusablePayloadBuffer = ByteArray(effectiveBuffer)
         publish(
             ExportStage.WRITING_METADATA,
@@ -1722,47 +1744,167 @@ object NovaAcExportManager {
             countingOutput.bytesWritten,
             included,
             skipped,
-            "MrBean $profileLabel profile · ${formatBytes(framePlaintextBytes.toLong())} frames",
+            "MrBean $profileLabel · x${effectiveWorkers} workers · ${formatBytes(framePlaintextBytes.toLong())} frames",
         )
-        FramedCipherOutputStream(countingOutput, encryptionKey, baseNonce, headerBytes, framePlaintextBytes).use { frameOutput ->
-            val gzipStream: GZIPOutputStream = if (zeroDeflateAudio) {
-                NoDeflateGzipOutputStream(frameOutput, effectiveBuffer.coerceAtMost(1024 * 1024))
-            } else {
-                GZIPOutputStream(frameOutput, effectiveBuffer.coerceAtMost(1024 * 1024))
-            }
-            gzipStream.use { gzipOutput ->
-                DataOutputStream(gzipOutput).use { out ->
-                    out.writeByte(OP_META_NAME.toInt())
-                    out.writeUTF(plan.collectionName)
-                    out.writeByte(OP_META_SOURCE.toInt())
-                    out.writeUTF(plan.sourceType)
-                    out.writeByte(OP_META_TIMESTAMP.toInt())
-                    out.writeUTF(header.createdAt)
-                    plan.songs.zip(plan.coverage).forEachIndexed { zeroIndex, (song, coverage) ->
-                        if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
-                        val outcome = writeStreamingTrack(
-                            out = out,
-                            song = song,
-                            localPath = if (plan.mode == AudioPayloadMode.METADATA_ONLY) null else coverage.path,
-                            trackIndex = zeroIndex + 1,
-                            totalTrackCount = plan.songs.size,
-                            sourceBytesAlreadyCopied = sourceBytesCopied,
-                            archiveBytesWritten = { countingOutput.bytesWritten },
-                            publish = publish,
-                            shouldCancel = shouldCancel,
-                            reusableBuffer = reusablePayloadBuffer,
-                            singlePassStreaming = true,
-                        )
-                        sourceBytesCopied += outcome.sourceBytesCopied
-                        if (outcome.includedPayload) included++
-                        if (outcome.skippedPayload) skipped++
+
+        val parallelExecutor = if (effectiveWorkers > 1 &&
+            plan.mode != AudioPayloadMode.METADATA_ONLY &&
+            plan.songs.size > 1
+        ) {
+            java.util.concurrent.Executors.newFixedThreadPool(effectiveWorkers)
+        } else null
+
+        try {
+            val paired = plan.songs.zip(plan.coverage)
+            val futures = arrayOfNulls<java.util.concurrent.Future<PrefetchedTrackPayload?>>(paired.size)
+            val inflightBudget = java.util.concurrent.Semaphore(64 * 1024 * 1024)
+            val maxRamTrackBytes = 20L * 1024L * 1024L
+
+            fun submitPrefetch(idx: Int) {
+                val exec = parallelExecutor ?: return
+                if (idx !in paired.indices || futures[idx] != null) return
+                val (_, cov) = paired[idx]
+                val path = cov.path ?: return
+                val file = File(path)
+                if (!file.isFile || file.length() <= 0L || file.length() > maxRamTrackBytes) return
+                val lenInt = file.length().toInt().coerceAtLeast(1)
+                if (!inflightBudget.tryAcquire(lenInt)) return
+                futures[idx] = exec.submit<PrefetchedTrackPayload?> {
+                    if (shouldCancel()) {
+                        inflightBudget.release(lenInt)
+                        return@submit null
                     }
-                    out.writeByte(OP_ARCHIVE_END.toInt())
-                    out.flush()
+                    runCatching {
+                        val raw = file.readBytes()
+                        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(raw)
+                            .joinToString("") { "%02x".format(it) }
+                        val crc = CRC32().apply { update(raw) }.value
+                        PrefetchedTrackPayload(
+                            fileName = file.name,
+                            extension = safeAudioExtension(file.extension),
+                            payloadBytes = raw,
+                            expectedLength = raw.size.toLong(),
+                            sha256Hex = sha,
+                            crc32 = crc,
+                        )
+                    }.getOrElse {
+                        inflightBudget.release(lenInt)
+                        null
+                    }
                 }
             }
+
+            // Prime lookahead queue across workers
+            val lookaheadWindow = (effectiveWorkers * 2).coerceIn(2, 24)
+            if (parallelExecutor != null) {
+                for (i in 0 until minOf(lookaheadWindow, paired.size)) {
+                    submitPrefetch(i)
+                }
+            }
+
+            FramedCipherOutputStream(countingOutput, encryptionKey, baseNonce, headerBytes, framePlaintextBytes).use { frameOutput ->
+                val gzipStream: GZIPOutputStream = if (zeroDeflateAudio) {
+                    NoDeflateGzipOutputStream(frameOutput, effectiveBuffer.coerceAtMost(2 * 1024 * 1024))
+                } else {
+                    GZIPOutputStream(frameOutput, effectiveBuffer.coerceAtMost(2 * 1024 * 1024))
+                }
+                gzipStream.use { gzipOutput ->
+                    DataOutputStream(gzipOutput).use { out ->
+                        out.writeByte(OP_META_NAME.toInt())
+                        out.writeUTF(plan.collectionName)
+                        out.writeByte(OP_META_SOURCE.toInt())
+                        out.writeUTF(plan.sourceType)
+                        out.writeByte(OP_META_TIMESTAMP.toInt())
+                        out.writeUTF(header.createdAt)
+                        paired.forEachIndexed { zeroIndex, (song, coverage) ->
+                            if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
+                            if (parallelExecutor != null) {
+                                submitPrefetch(zeroIndex + lookaheadWindow)
+                            }
+                            val prefetchedFuture = futures[zeroIndex]
+                            val prefetched = prefetchedFuture?.let { fut ->
+                                runCatching { fut.get() }.getOrNull()
+                            }
+                            if (prefetched?.payloadBytes != null) {
+                                val bytes = prefetched.payloadBytes
+                                try {
+                                    writeTrackHeaderMetadata(out, song)
+                                    out.writeByte(OP_AUDIO_CONTAINER.toInt())
+                                    out.writeUTF(prefetched.extension)
+                                    out.writeByte(OP_AUDIO_FILE_NAME.toInt())
+                                    out.writeUTF(prefetched.fileName)
+                                    out.writeByte(OP_AUDIO_SHA256.toInt())
+                                    out.writeUTF(prefetched.sha256Hex)
+                                    out.writeByte(OP_AUDIO_PAYLOAD.toInt())
+                                    out.writeLong(prefetched.crc32)
+                                    writeVarLong(out, prefetched.expectedLength)
+                                    out.write(bytes)
+                                    out.writeByte(OP_TRACK_END.toInt())
+                                    sourceBytesCopied += prefetched.expectedLength
+                                    included++
+                                    publish(
+                                        ExportStage.COPYING_PAYLOAD,
+                                        zeroIndex + 1,
+                                        song.title,
+                                        prefetched.expectedLength,
+                                        prefetched.expectedLength,
+                                        sourceBytesCopied,
+                                        countingOutput.bytesWritten,
+                                        included,
+                                        skipped,
+                                        "Parallel worker payload (${effectiveWorkers}x)",
+                                    )
+                                } finally {
+                                    inflightBudget.release(bytes.size.coerceAtLeast(1))
+                                }
+                            } else {
+                                val outcome = writeStreamingTrack(
+                                    out = out,
+                                    song = song,
+                                    localPath = if (plan.mode == AudioPayloadMode.METADATA_ONLY) null else coverage.path,
+                                    trackIndex = zeroIndex + 1,
+                                    totalTrackCount = plan.songs.size,
+                                    sourceBytesAlreadyCopied = sourceBytesCopied,
+                                    archiveBytesWritten = { countingOutput.bytesWritten },
+                                    publish = publish,
+                                    shouldCancel = shouldCancel,
+                                    reusableBuffer = reusablePayloadBuffer,
+                                    singlePassStreaming = true,
+                                )
+                                sourceBytesCopied += outcome.sourceBytesCopied
+                                if (outcome.includedPayload) included++
+                                if (outcome.skippedPayload) skipped++
+                            }
+                        }
+                        out.writeByte(OP_ARCHIVE_END.toInt())
+                        out.flush()
+                    }
+                }
+            }
+            return StreamingCounters(countingOutput.bytesWritten, sourceBytesCopied, included, skipped)
+        } finally {
+            parallelExecutor?.shutdownNow()
         }
-        return StreamingCounters(countingOutput.bytesWritten, sourceBytesCopied, included, skipped)
+    }
+
+    private fun writeTrackHeaderMetadata(out: DataOutputStream, song: SongsModel) {
+        out.writeByte(OP_TRACK_BEGIN.toInt())
+        out.writeByte(OP_TRACK_STABLE_ID.toInt())
+        out.writeUTF(song.spotifyTrackId.ifBlank { "local:${song.id}" })
+        out.writeByte(OP_TRACK_TITLE.toInt())
+        out.writeUTF(song.title)
+        out.writeByte(OP_TRACK_ARTIST.toInt())
+        out.writeUTF(song.singer)
+        out.writeByte(OP_TRACK_ALBUM.toInt())
+        out.writeUTF(song.album)
+        out.writeByte(OP_TRACK_ARTWORK.toInt())
+        out.writeUTF(song.coverUri)
+        out.writeByte(OP_TRACK_DURATION.toInt())
+        writeVarInt(out, song.durationMs.coerceAtLeast(0))
+        out.writeByte(OP_TRACK_EXPLICIT.toInt())
+        out.writeBoolean(song.explicit)
+        out.writeByte(OP_TRACK_ARTIST_IDS.toInt())
+        out.writeUTF(song.artistIds)
     }
 
     private fun writeStreamingContainer(

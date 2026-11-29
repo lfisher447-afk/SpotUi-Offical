@@ -73,6 +73,16 @@ object EqualizerProfileStore {
         }
     }
 
+    fun reloadFromPrefs(context: Context): List<CustomEqSlot> {
+        synchronized(this) {
+            val loaded = decode(prefs(context).getString(KEY_CUSTOM_SLOTS, null))
+            _customSlots.value = loaded
+            hydrated = true
+            com.music.spotui.data.preferences.signalDspSettingsChanged()
+            return loaded
+        }
+    }
+
     fun saveCustomSlot(
         context: Context,
         name: String,

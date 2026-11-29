@@ -14,6 +14,10 @@ interface PlaylistDao {
     @Query("SELECT * FROM playlists ORDER BY isPinned DESC, updatedAtEpochMs DESC")
     fun observeAll(): Flow<List<PlaylistModel>>
 
+    /** Returns every persisted playlist. */
+    @Query("SELECT * FROM playlists ORDER BY isPinned DESC, updatedAtEpochMs DESC")
+    suspend fun getAll(): List<PlaylistModel>
+
     /** Streams the playlist identified by [playlistId]. */
     @Query("SELECT * FROM playlists WHERE id = :playlistId LIMIT 1")
     fun observeById(playlistId: String): Flow<PlaylistModel?>

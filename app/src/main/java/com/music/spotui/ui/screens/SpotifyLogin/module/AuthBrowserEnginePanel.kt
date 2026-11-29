@@ -6,9 +6,11 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.Message
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -56,6 +58,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -92,6 +95,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.metrolist.spotify.SpotifyAuth
+import com.music.spotui.ui.screens.SpotifyLogin.helper.AuthBrowserWebLibs
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_BACKGROUND_DARK
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_CARD_DARK
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_SPOTIFY_GREEN
@@ -108,7 +112,7 @@ internal data class AuthBrowserTab(
     val id: String = UUID.randomUUID().toString().take(8),
     val url: String = SpotifyAuth.LOGIN_URL,
     val title: String = "Spotify Sign In",
-    val uaProfile: LoginUaProfile = LoginUaProfile.DESKTOP_CHROME,
+    val uaProfile: LoginUaProfile = LoginUaProfile.SYSTEM_DEFAULT,
     val incognito: Boolean = false,
     val reloadNonce: Int = 0,
 )
@@ -158,10 +162,15 @@ internal fun AuthBrowserEnginePanel(
     var showBookmarksDialog by remember { mutableStateOf(false) }
     var showHistoryDialog by remember { mutableStateOf(false) }
     var showInspectorDialog by remember { mutableStateOf(false) }
+    var showWebStudioDialog by remember { mutableStateOf(false) }
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var desktopZoomScale by remember { mutableIntStateOf(100) }
     val consoleLogs = remember { mutableStateListOf<String>() }
+
+    LaunchedEffect(tabs.size) {
+        AuthWebStudioEngine.updateTabCount(tabs.size)
+    }
 
     var spDcDetected by remember { mutableStateOf(false) }
     var spKeyDetected by remember { mutableStateOf(false) }
@@ -517,6 +526,17 @@ internal fun AuthBrowserEnginePanel(
                     modifier = Modifier.size(18.dp),
                 )
             }
+            IconButton(
+                onClick = { showWebStudioDialog = true },
+                modifier = Modifier.size(48.dp).testTag("browser_web_studio_button"),
+            ) {
+                Icon(
+                    Icons.Default.Terminal,
+                    contentDescription = "Open Web Studio Engine",
+                    tint = Color(0xFF9EB9FF),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
 
             LoginUaProfile.entries.forEach { profile ->
                 val label = when (profile) {
@@ -675,16 +695,21 @@ internal fun AuthBrowserEnginePanel(
                                     )
                                     webViews[activeTab.id] = this
                                     cookieManager.setAcceptThirdPartyCookies(this, true)
-                                    setBackgroundColor(android.graphics.Color.BLACK)
+                                    setBackgroundColor(android.graphics.Color.parseColor("#111521"))
+                                    setLayerType(View.LAYER_TYPE_HARDWARE, null)
+                                    isFocusable = true
+                                    isFocusableInTouchMode = true
+                                    addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
                                     settings.apply {
                                         javaScriptEnabled = true
                                         domStorageEnabled = true
+                                        @Suppress("DEPRECATION")
                                         databaseEnabled = true
                                         loadWithOverviewMode = true
                                         useWideViewPort = true
                                         builtInZoomControls = true
                                         displayZoomControls = false
-                                        mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                         javaScriptCanOpenWindowsAutomatically = true
                                         setSupportMultipleWindows(true)
                                         cacheMode = if (activeTab.incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
@@ -716,11 +741,33 @@ internal fun AuthBrowserEnginePanel(
                                                 navigateTo(extraUrl, openInNewTab = true)
                                                 return false
                                             }
+                                            val transport = resultMsg?.obj as? WebView.WebViewTransport
+                                            if (transport != null) {
+                                                val popupBridge = WebView(ctx)
+                                                popupBridge.webViewClient = object : WebViewClient() {
+                                                    override fun shouldOverrideUrlLoading(
+                                                        v: WebView?,
+                                                        req: WebResourceRequest?,
+                                                    ): Boolean {
+                                                        val popupUrl = req?.url?.toString().orEmpty()
+                                                        if (popupUrl.startsWith("http://") || popupUrl.startsWith("https://")) {
+                                                            navigateTo(popupUrl, openInNewTab = true)
+                                                        }
+                                                        runCatching { popupBridge.destroy() }
+                                                        return true
+                                                    }
+                                                }
+                                                transport.webView = popupBridge
+                                                resultMsg.sendToTarget()
+                                                return true
+                                            }
                                             return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
                                         }
 
                                         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
-                                            appendLog("[${m.messageLevel()}] ${m.message()}")
+                                            val msg = "[${m.messageLevel()}] ${m.message()}"
+                                            appendLog(msg)
+                                            AuthWebStudioEngine.appendConsole(msg)
                                             return true
                                         }
                                     }
@@ -730,10 +777,10 @@ internal fun AuthBrowserEnginePanel(
                                             request: WebResourceRequest?,
                                         ): Boolean {
                                             val target = request?.url?.toString().orEmpty()
-                                            if (target.startsWith("http://") || target.startsWith("https://")) {
-                                                return false
+                                            if (!target.startsWith("http://") && !target.startsWith("https://")) {
+                                                return true
                                             }
-                                            return true
+                                            return !AuthWebStudioEngine.shouldAllowUrl(target)
                                         }
 
                                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -742,6 +789,7 @@ internal fun AuthBrowserEnginePanel(
                                             if (!url.isNullOrBlank()) {
                                                 addressText = url
                                                 updateActiveTab { it.copy(url = url) }
+                                                AuthWebStudioEngine.shouldAllowUrl(url)
                                             }
                                             canGoBack = view?.canGoBack() == true
                                             canGoForward = view?.canGoForward() == true
@@ -757,6 +805,9 @@ internal fun AuthBrowserEnginePanel(
                                             if (!activeTab.incognito) {
                                                 history = LoginBrowserBookmarkStore.recordHistory(ctx, finalUrl, title)
                                             }
+                                            AuthWebStudioEngine.recordSslCertificate(finalUrl, view?.certificate)
+                                            view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
+                                            cookieManager.flush()
                                             canGoBack = view?.canGoBack() == true
                                             canGoForward = view?.canGoForward() == true
                                         }
@@ -773,7 +824,19 @@ internal fun AuthBrowserEnginePanel(
                                                 appendLog("Error: $pageErrorMessage")
                                             }
                                         }
+
+                                        override fun onRenderProcessGone(
+                                            view: WebView?,
+                                            detail: RenderProcessGoneDetail?,
+                                        ): Boolean {
+                                            appendLog("Renderer crashed/reclaimed — recovering tab safely")
+                                            AuthWebStudioEngine.appendConsole("[BrowserController] Recovered crashed WebView renderer")
+                                            updateActiveTab { it.copy(reloadNonce = it.reloadNonce + 1) }
+                                            return true
+                                        }
                                     }
+                                    onResume()
+                                    resumeTimers()
                                     loadUrl(activeTab.url)
                                 }
                                 addView(wv)
@@ -783,6 +846,12 @@ internal fun AuthBrowserEnginePanel(
                                 pageErrorMessage = "WebView unavailable on device. Use Local URL or Chrome Tab."
                                 Timber.w(failure, "AuthBrowserEnginePanel WebView failed")
                             }
+                        }
+                    },
+                    update = { container ->
+                        (container.getChildAt(0) as? WebView)?.apply {
+                            onResume()
+                            resumeTimers()
                         }
                     },
                     onRelease = { container ->
@@ -902,6 +971,15 @@ internal fun AuthBrowserEnginePanel(
             },
             onClearCookies = { clearAllBrowserData() },
             onDismiss = { showInspectorDialog = false },
+        )
+    }
+
+    if (showWebStudioDialog) {
+        AuthWebStudioModal(
+            context = context,
+            activeUrl = activeTab.url,
+            activeWebView = activeWebView,
+            onDismiss = { showWebStudioDialog = false },
         )
     }
 }

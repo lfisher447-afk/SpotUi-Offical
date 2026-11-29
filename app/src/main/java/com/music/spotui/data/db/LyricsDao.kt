@@ -18,9 +18,17 @@ interface LyricsDao {
     @Query("SELECT * FROM lyrics WHERE trackId = :trackId LIMIT 1")
     suspend fun getByTrackId(trackId: String): LyricsModel?
 
+    /** Returns every cached lyrics entry. */
+    @Query("SELECT * FROM lyrics")
+    suspend fun getAll(): List<LyricsModel>
+
     /** Inserts or replaces [lyrics]. */
     @Upsert
     suspend fun upsert(lyrics: LyricsModel)
+
+    /** Inserts or replaces every value in [entries]. */
+    @Upsert
+    suspend fun upsertAll(entries: List<LyricsModel>)
 
     /** Removes cached lyrics for [trackId]. */
     @Query("DELETE FROM lyrics WHERE trackId = :trackId")

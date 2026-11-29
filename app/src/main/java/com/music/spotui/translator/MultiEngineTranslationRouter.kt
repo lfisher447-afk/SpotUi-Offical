@@ -68,7 +68,7 @@ object MultiEngineTranslationRouter {
         if (sourceHint != "auto" && sourceHint.isNotBlank()) {
             return sourceHint.lowercase(Locale.US)
         }
-        GamingCalloutLexicon.lookupExact(clean, "auto")?.let { return it.detectedLangCode }
+        GamingCalloutLexicon.lookupSmart(clean, "auto")?.let { return it.detectedLangCode }
         return TranslationApi.detectLanguage(clean, confidenceThreshold = threshold)
     }
 
@@ -196,7 +196,7 @@ object MultiEngineTranslationRouter {
         TranslationEngineBackend.HYBRID_CASCADE -> null
         TranslationEngineBackend.GAMING_LEXICON -> {
             if (targetLang != "en") null
-            else GamingCalloutLexicon.lookupExact(text, sourceLang)?.englishMeaning
+            else GamingCalloutLexicon.lookupSmart(text, sourceLang)?.englishMeaning
         }
         TranslationEngineBackend.MLKIT_OFFLINE -> {
             val (_, translated) = TranslationApi.translatePhrase(text, sourceLang, targetLang)

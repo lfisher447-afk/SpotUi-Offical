@@ -49,6 +49,8 @@ object UpdateChecker {
         val releaseTitle: String = "",
         val remoteSigningKeyId: String = "",
         val remoteSigningSource: String = "",
+        val buildNumber: Long = 0L,
+        val updatedAtIso: String = "",
         val changelogSections: ReleaseChangelog = ReleaseChangelog(),
     )
 
@@ -138,17 +140,20 @@ object UpdateChecker {
                 return@withContext null
             }
 
-            if (!isNewer(info.version, BuildConfig.VERSION_NAME)) {
+            val installedVer = BuildConfig.VERSION_NAME
+            val installedBuild = BuildConfig.VERSION_CODE.toLong()
+            if (!isUpdateAvailable(info.version, info.buildNumber, installedVer, installedBuild)) {
                 AutoUpdaterLogger.log(
                     appCtx,
                     stage = "BackgroundCheck",
                     severity = AutoUpdaterLogger.Severity.SUCCESS,
-                    message = "SpotUI is up to date (installed v${BuildConfig.VERSION_NAME}, latest v${info.version})",
+                    message = "SpotUI is up to date (installed v$installedVer b$installedBuild, latest v${info.version} b${info.buildNumber})",
                 )
                 _latestAvailable.value = null
                 return@withContext null
             }
 
+            val buildTag = if (info.buildNumber > 0L) " b${info.buildNumber}" else ""
             val eval = UpdateDownloader.evaluateRemoteSigningCompatibility(appCtx, info)
             if (eval.status == UpdateDownloader.RemoteSigningCompatibility.MISMATCH ||
                 eval.status == UpdateDownloader.RemoteSigningCompatibility.EPHEMERAL_RISK
@@ -157,7 +162,7 @@ object UpdateChecker {
                     appCtx,
                     stage = "SigningPreFlight",
                     severity = AutoUpdaterLogger.Severity.CONFLICT,
-                    message = "Update v${info.version} uses a different signing key (${eval.remoteShortId.ifBlank { "ephemeral" }}… vs installed ${eval.installedShortId.ifBlank { "unknown" }}…)",
+                    message = "Update v${info.version}$buildTag uses a different signing key (${eval.remoteShortId.ifBlank { "ephemeral" }}… vs installed ${eval.installedShortId.ifBlank { "unknown" }}…)",
                     details = eval.summary,
                 )
             } else {
@@ -165,7 +170,7 @@ object UpdateChecker {
                     appCtx,
                     stage = "BackgroundCheck",
                     severity = AutoUpdaterLogger.Severity.SUCCESS,
-                    message = "Update v${info.version} available (${info.apkFileName.ifBlank { "release" }})",
+                    message = "Update v${info.version}$buildTag available (${info.apkFileName.ifBlank { "release" }})",
                     details = eval.summary,
                 )
             }
@@ -220,9 +225,15 @@ object UpdateChecker {
                 )
                 ManualCheckResult.UpToDate(BuildConfig.VERSION_NAME)
             }
-            isNewer(info.version, BuildConfig.VERSION_NAME) -> {
+            isUpdateAvailable(
+                remoteVersion = info.version,
+                remoteBuildNumber = info.buildNumber,
+                installedVersion = BuildConfig.VERSION_NAME,
+                installedBuildNumber = BuildConfig.VERSION_CODE.toLong(),
+            ) -> {
                 _latestAvailable.value = info
                 val eval = UpdateDownloader.evaluateRemoteSigningCompatibility(appCtx, info)
+                val buildTag = if (info.buildNumber > 0L) " (build ${info.buildNumber})" else ""
                 AutoUpdaterLogger.log(
                     appCtx,
                     stage = "ManualCheck",
@@ -231,7 +242,7 @@ object UpdateChecker {
                     } else {
                         AutoUpdaterLogger.Severity.SUCCESS
                     },
-                    message = "Found v${info.version} (${info.apkFileName.ifBlank { "APK asset" }})",
+                    message = "Found v${info.version}$buildTag (${info.apkFileName.ifBlank { "APK asset" }})",
                     details = eval.summary,
                 )
                 ManualCheckResult.UpdateAvailable(info)
@@ -242,7 +253,7 @@ object UpdateChecker {
                     appCtx,
                     stage = "ManualCheck",
                     severity = AutoUpdaterLogger.Severity.SUCCESS,
-                    message = "Already on latest version v${BuildConfig.VERSION_NAME} (remote v${info.version})",
+                    message = "Already on latest build v${BuildConfig.VERSION_NAME} b${BuildConfig.VERSION_CODE} (remote v${info.version} b${info.buildNumber})",
                 )
                 ManualCheckResult.UpToDate(BuildConfig.VERSION_NAME)
             }
@@ -478,16 +489,19 @@ object UpdateChecker {
                 link.contains("pre", ignoreCase = true)
             val pageUrl = link.ifBlank { "$repoUrl/releases/latest" }
             val (sigId, sigSrc) = extractSigningMetadata(cleanBody)
+            val buildNum = extractBuildNumber("$entryTitle\n$cleanBody")
             UpdateInfo(
                 version = version,
                 downloadUrl = pageUrl,
-                fingerprint = "$version:$updated",
+                fingerprint = "$version:b$buildNum:$updated",
                 releaseBody = cleanBody,
                 isPrerelease = isPrerelease,
                 releasePageUrl = pageUrl,
                 releaseTitle = entryTitle,
                 remoteSigningKeyId = sigId,
                 remoteSigningSource = sigSrc,
+                buildNumber = buildNum,
+                updatedAtIso = updated,
                 changelogSections = parseReleaseChangelog(cleanBody),
             )
         }.getOrNull()
@@ -500,6 +514,7 @@ object UpdateChecker {
         val releaseTitle = json.optString("name", tag).trim()
         val releaseBody = json.optString("body", "")
         val htmlUrl = json.optString("html_url", releasesPage).ifBlank { releasesPage }
+        val updatedAt = json.optString("updated_at").ifBlank { json.optString("published_at") }
         val assets = json.optJSONArray("assets")
         val apkMeta = selectBestApkAsset(assets)
         val inlineSha = Regex("""SHA-?256[^A-Fa-f0-9\r\n]{0,16}([A-Fa-f0-9]{64})""", RegexOption.IGNORE_CASE)
@@ -510,11 +525,12 @@ object UpdateChecker {
             else -> inlineSha
         }
         val (sigId, sigSrc) = extractSigningMetadata(releaseBody)
+        val buildNum = extractBuildNumber("$releaseTitle\n${apkMeta?.name.orEmpty()}\n$releaseBody")
         val isPrerelease = json.optBoolean("prerelease", false)
         return UpdateInfo(
             version = version,
             downloadUrl = apkMeta?.url ?: htmlUrl,
-            fingerprint = "${json.optLong("id")}:${json.optString("updated_at")}:$version",
+            fingerprint = "${json.optLong("id")}:$updatedAt:$version:b$buildNum",
             releaseBody = releaseBody,
             isPrerelease = isPrerelease,
             apkFileName = apkMeta?.name.orEmpty(),
@@ -525,6 +541,8 @@ object UpdateChecker {
             releaseTitle = releaseTitle,
             remoteSigningKeyId = sigId,
             remoteSigningSource = sigSrc,
+            buildNumber = buildNum,
+            updatedAtIso = updatedAt,
             changelogSections = parseReleaseChangelog(releaseBody),
         )
     }
@@ -617,6 +635,47 @@ object UpdateChecker {
 
     private fun extractVersion(text: String): String? =
         Regex("""\d+(?:\.\d+)+""").find(text)?.value
+
+    internal fun extractBuildNumber(text: String): Long {
+        if (text.isBlank()) return 0L
+        val patterns = listOf(
+            Regex("""Build\s*Number[\s*_`=:|-]*(\d{4,15})""", RegexOption.IGNORE_CASE),
+            Regex("""versionCode[\s*_`=:|-]*(\d{4,15})""", RegexOption.IGNORE_CASE),
+            Regex("""\bbuild[\s#_-]*(\d{6,15})\b""", RegexOption.IGNORE_CASE),
+        )
+        for (pattern in patterns) {
+            val found = pattern.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()
+            if (found != null && found > 0L) return found
+        }
+        return 0L
+    }
+
+    internal fun isSameVersion(remote: String, installed: String): Boolean {
+        val rBase = remote.split('-', '+').first().split('.').map { it.toIntOrNull() ?: 0 }
+        val iBase = installed.split('-', '+').first().split('.').map { it.toIntOrNull() ?: 0 }
+        val maxLen = maxOf(rBase.size, iBase.size)
+        for (n in 0 until maxLen) {
+            if (rBase.getOrElse(n) { 0 } != iBase.getOrElse(n) { 0 }) return false
+        }
+        return true
+    }
+
+    internal fun isUpdateAvailable(
+        remoteVersion: String,
+        remoteBuildNumber: Long,
+        installedVersion: String,
+        installedBuildNumber: Long = BuildConfig.VERSION_CODE.toLong(),
+    ): Boolean {
+        if (isNewer(remoteVersion, installedVersion)) return true
+        if (isSameVersion(remoteVersion, installedVersion) &&
+            remoteBuildNumber > 0L &&
+            installedBuildNumber > 0L &&
+            remoteBuildNumber > installedBuildNumber
+        ) {
+            return true
+        }
+        return false
+    }
 
     internal fun isNewer(remote: String, installed: String): Boolean {
         if (remote == installed) return false

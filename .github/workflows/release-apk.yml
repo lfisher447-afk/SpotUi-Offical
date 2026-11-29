@@ -191,6 +191,7 @@ jobs:
             echo "### Download & Integrity"
             echo "- **APK:** \`${APK_NAME}\` (${APK_SIZE})"
             echo "- **APK SHA-256:** \`${SHA256_HASH}\`"
+            echo "- **Build Number:** \`${VERSION_CODE}\`"
             echo "- **Signing Key ID:** \`${APK_CERT_SHORT}…\` (\`${SIGNING_SOURCE}\`)"
             if [ "$SIGNING_SOURCE" = "ephemeral" ]; then
               echo ""

@@ -18,6 +18,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
         val otherPackage = intent.getStringExtra(PackageInstaller.EXTRA_OTHER_PACKAGE_NAME).orEmpty()
         val version = intent.getStringExtra(EXTRA_UPDATE_VERSION).orEmpty()
         val fileName = intent.getStringExtra(EXTRA_UPDATE_FILENAME).orEmpty()
+        val buildNumber = intent.getLongExtra(EXTRA_UPDATE_BUILD_NUMBER, 0L)
+        val fingerprint = intent.getStringExtra(EXTRA_UPDATE_FINGERPRINT).orEmpty()
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
 
         when (status) {
@@ -32,6 +34,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     sessionId = sessionId,
                     version = version,
                     fileName = fileName,
+                    buildNumber = buildNumber,
+                    fingerprint = fingerprint,
                     confirmIntent = confirmIntent,
                 )
             }
@@ -42,6 +46,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     sessionId = sessionId,
                     version = version,
                     fileName = fileName,
+                    buildNumber = buildNumber,
+                    fingerprint = fingerprint,
                 )
             }
 
@@ -51,6 +57,8 @@ class UpdateInstallReceiver : BroadcastReceiver() {
                     sessionId = sessionId,
                     version = version,
                     fileName = fileName,
+                    buildNumber = buildNumber,
+                    fingerprint = fingerprint,
                     status = status,
                     rawMessage = message,
                     otherPackageName = otherPackage,
@@ -62,5 +70,7 @@ class UpdateInstallReceiver : BroadcastReceiver() {
     companion object {
         const val EXTRA_UPDATE_VERSION = "spotui_update_version"
         const val EXTRA_UPDATE_FILENAME = "spotui_update_filename"
+        const val EXTRA_UPDATE_BUILD_NUMBER = "spotui_update_build_number"
+        const val EXTRA_UPDATE_FINGERPRINT = "spotui_update_fingerprint"
     }
 }

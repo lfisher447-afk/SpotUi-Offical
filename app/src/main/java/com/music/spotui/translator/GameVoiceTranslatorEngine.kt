@@ -38,6 +38,16 @@ import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.sqrt
 
+data class CaptionHistoryEntry(
+    val originalText: String,
+    val translatedText: String,
+    val detectedLangCode: String,
+    val targetLangCode: String,
+    val engineBadge: String,
+    val latencyMs: Long,
+    val timestampMs: Long,
+)
+
 data class CaptionState(
     val originalText: String = "",
     val translatedText: String = "",
@@ -49,6 +59,9 @@ data class CaptionState(
     val captureModeLabel: String = "Idle",
     val voskReady: Boolean = false,
     val rmsLevel: Float = 0f,
+    val speechBandActive: Boolean = false,
+    val zcrHzEstimate: Int = 0,
+    val recentCaptions: List<CaptionHistoryEntry> = emptyList(),
     val captionVisible: Boolean = false,
     val lastSpeechAtMs: Long = 0L,
     val statusMessage: String = "Ready · Internal Game Audio",
@@ -67,8 +80,10 @@ data class CaptionState(
 object GameVoiceTranslatorEngine {
     private const val TAG = "GameVoiceTranslator"
     private const val SAMPLE_RATE_HZ = 16_000
-    private const val PARTIAL_DEBOUNCE_MS = 380L
+    private const val PARTIAL_DEBOUNCE_MS = 320L
     private const val TEAMMATE_DUCK_HOLD_MS = 1_500L
+    private const val SPEECH_HANGOVER_MS = 420L
+    private const val MAX_RECENT_CAPTIONS = 20
 
     private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -179,6 +194,7 @@ object GameVoiceTranslatorEngine {
             },
         )
 
+        com.music.spotui.di.PlaybackAutomationManager.ensureStarted(app)
         ensureSilenceWatchdog(app)
 
         captureJob = engineScope.launch {
@@ -271,7 +287,7 @@ object GameVoiceTranslatorEngine {
                     continue
                 }
 
-                // Compute normalized RMS of game/voice audio
+                // Compute normalized RMS + Zero-Crossing Rate (ZCR) speech-band energy
                 var sumSq = 0.0
                 for (i in 0 until count) {
                     val s = readShorts[i] / 32768.0
@@ -279,18 +295,19 @@ object GameVoiceTranslatorEngine {
                 }
                 val rms = sqrt(sumSq / count.coerceAtLeast(1)).toFloat().coerceIn(0f, 1f)
                 val now = System.currentTimeMillis()
-                val aboveGate = rms >= liveConfig.noiseGateLevel
+                val (isSpeechFrame, zcrHz) = isSpeechLikeFrame(readShorts, count, rms, liveConfig.noiseGateLevel)
 
-                if (aboveGate) {
+                if (isSpeechFrame) {
                     lastVoiceEnergyAtMs = now
                     if (!_teammateSpeaking.value) _teammateSpeaking.value = true
                 } else if (_teammateSpeaking.value && now - lastVoiceEnergyAtMs >= TEAMMATE_DUCK_HOLD_MS) {
                     _teammateSpeaking.value = false
                 }
+                val aboveGate = isSpeechFrame || (now - lastVoiceEnergyAtMs <= SPEECH_HANGOVER_MS && rms >= liveConfig.noiseGateLevel * 0.55f)
 
                 // Soft AGC gain so quiet teammates come through cleanly without clipping
                 if (liveConfig.internalAgcEnabled && aboveGate && rms > 0.004f) {
-                    val desiredGain = (0.14f / rms).coerceIn(0.75f, 4.5f)
+                    val desiredGain = (0.15f / rms).coerceIn(0.75f, 4.8f)
                     agcGain = agcGain * 0.85f + desiredGain * 0.15f
                 } else if (!aboveGate) {
                     agcGain = agcGain * 0.92f + 1.0f * 0.08f
@@ -308,7 +325,11 @@ object GameVoiceTranslatorEngine {
                 val pcmBytes = byteBuf.array()
                 val pcmByteCount = count * 2
 
-                _captionState.value = _captionState.value.copy(rmsLevel = (rms * 3.5f).coerceIn(0f, 1f))
+                _captionState.value = _captionState.value.copy(
+                    rmsLevel = (rms * 3.5f).coerceIn(0f, 1f),
+                    speechBandActive = aboveGate,
+                    zcrHzEstimate = zcrHz,
+                )
                 GameTranslatorEngine.updateExternalRms((rms * 3.5f).coerceIn(0f, 1f))
 
                 val rec = voskRecognizer
@@ -424,13 +445,34 @@ object GameVoiceTranslatorEngine {
             targetLang = targetLang,
         )
         val now = System.currentTimeMillis()
-        _captionState.value = _captionState.value.copy(
+        val prevState = _captionState.value
+        val updatedHistory = if (isFinal && routed.translatedText.isNotBlank()) {
+            val entry = CaptionHistoryEntry(
+                originalText = routed.originalText,
+                translatedText = routed.translatedText,
+                detectedLangCode = routed.detectedSourceLang,
+                targetLangCode = routed.targetLang,
+                engineBadge = routed.engineUsed.badge,
+                latencyMs = routed.latencyMs,
+                timestampMs = now,
+            )
+            val head = prevState.recentCaptions.firstOrNull()
+            if (head != null && head.originalText.equals(entry.originalText, ignoreCase = true) && now - head.timestampMs < 2_500L) {
+                prevState.recentCaptions
+            } else {
+                (listOf(entry) + prevState.recentCaptions).take(MAX_RECENT_CAPTIONS)
+            }
+        } else {
+            prevState.recentCaptions
+        }
+        _captionState.value = prevState.copy(
             originalText = routed.originalText,
             translatedText = routed.translatedText,
             detectedLangCode = routed.detectedSourceLang,
             targetLangCode = routed.targetLang,
             engineUsed = routed.engineUsed,
             latencyMs = routed.latencyMs,
+            recentCaptions = updatedHistory,
             captionVisible = true,
             lastSpeechAtMs = now,
             statusMessage = "${routed.engineUsed.badge} · ${routed.detectedSourceLang.uppercase(Locale.US)} → ${routed.targetLang.uppercase(Locale.US)} (${routed.latencyMs}ms)",
@@ -444,6 +486,32 @@ object GameVoiceTranslatorEngine {
             statusHint = "${routed.engineUsed.badge} · ${routed.detectedSourceLang.uppercase(Locale.US)} → ${routed.targetLang.uppercase(Locale.US)}",
             recordHistory = isFinal,
         )
+    }
+
+    internal fun isSpeechLikeFrame(
+        samples: ShortArray,
+        count: Int,
+        rms: Float,
+        noiseGateLevel: Float,
+    ): Pair<Boolean, Int> {
+        if (count <= 1 || rms < noiseGateLevel) return false to 0
+        var crossings = 0
+        var prevSign = samples[0] >= 0
+        for (i in 1 until count) {
+            val sign = samples[i] >= 0
+            if (sign != prevSign) {
+                crossings++
+                prevSign = sign
+            }
+        }
+        val zcrHz = ((crossings.toLong() * SAMPLE_RATE_HZ) / (2L * count)).toInt()
+        val inSpeechBand = zcrHz in 140..3_800
+        val highEnergySpeech = rms >= noiseGateLevel * 2.5f && zcrHz in 90..4_500
+        return (inSpeechBand || highEnergySpeech) to zcrHz
+    }
+
+    fun clearRecentHistory() {
+        _captionState.value = _captionState.value.copy(recentCaptions = emptyList())
     }
 
     private fun ensureSilenceWatchdog(context: Context) {

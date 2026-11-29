@@ -119,6 +119,7 @@ import com.music.spotui.data.preferences.isAutoDownloadUpdatesEnabled
 import com.music.spotui.data.update.AutoUpdaterLogger
 import com.music.spotui.data.update.UpdateChecker
 import com.music.spotui.data.update.UpdateDownloader
+import com.music.spotui.data.update.UpdateDownloader.identityKey
 import kotlinx.coroutines.launch
 
 private enum class UpdateModalTab(val label: String) {
@@ -142,8 +143,8 @@ fun UpdatePrompt() {
 
     var dismissedFingerprint by remember { mutableStateOf<String?>(null) }
     var activeTab by remember { mutableStateOf(UpdateModalTab.WHATS_NEW) }
-    var autoTriggeredVersion by remember { mutableStateOf<String?>(null) }
-    var autoOpenedInstallerVersion by remember { mutableStateOf<String?>(null) }
+    var autoTriggeredFingerprint by remember { mutableStateOf<String?>(null) }
+    var autoOpenedInstallerFingerprint by remember { mutableStateOf<String?>(null) }
     var installPermissionNeeded by remember { mutableStateOf(false) }
     var installerErrorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -259,41 +260,42 @@ fun UpdatePrompt() {
     }
 
     val info = latestAvailable?.takeIf { it.fingerprint != dismissedFingerprint } ?: return
+    val infoKey = info.fingerprint.ifBlank { info.version }
 
-    LaunchedEffect(info.version) {
+    LaunchedEffect(infoKey) {
         val canAutoDownload = isAutoDownloadUpdatesEnabled(context) &&
             (info.downloadUrl.endsWith(".apk", ignoreCase = true) ||
                 info.downloadUrl.contains("/releases/", ignoreCase = true))
         val signingEval = UpdateDownloader.evaluateRemoteSigningCompatibility(context, info)
         if (canAutoDownload &&
-            autoTriggeredVersion != info.version &&
+            autoTriggeredFingerprint != infoKey &&
             signingEval.status != UpdateDownloader.RemoteSigningCompatibility.MISMATCH
         ) {
-            autoTriggeredVersion = info.version
+            autoTriggeredFingerprint = infoKey
             UpdateDownloader.startDownload(context, info)
         }
     }
 
-    LaunchedEffect(downloadState) {
+    LaunchedEffect(downloadState, infoKey) {
         val st = downloadState
         if (st is UpdateDownloader.DownloadState.Completed &&
-            st.version == info.version &&
+            st.identityKey() == infoKey &&
             !st.signatureMismatch &&
             !st.downgradeBlocked &&
-            autoOpenedInstallerVersion != info.version
+            autoOpenedInstallerFingerprint != infoKey
         ) {
-            autoOpenedInstallerVersion = info.version
+            autoOpenedInstallerFingerprint = infoKey
             triggerPackageInstaller(st)
         }
     }
 
     val activeDownloadForVersion = when (val st = downloadState) {
-        is UpdateDownloader.DownloadState.Downloading -> st.version == info.version
-        is UpdateDownloader.DownloadState.Verifying -> st.version == info.version
-        is UpdateDownloader.DownloadState.Completed -> st.version == info.version
-        is UpdateDownloader.DownloadState.Installing -> st.version == info.version
-        is UpdateDownloader.DownloadState.Installed -> st.version == info.version
-        is UpdateDownloader.DownloadState.Failed -> st.version == info.version
+        is UpdateDownloader.DownloadState.Downloading,
+        is UpdateDownloader.DownloadState.Verifying,
+        is UpdateDownloader.DownloadState.Completed,
+        is UpdateDownloader.DownloadState.Installing,
+        is UpdateDownloader.DownloadState.Installed,
+        is UpdateDownloader.DownloadState.Failed -> st.identityKey() == infoKey
         else -> false
     }
 
@@ -380,8 +382,13 @@ fun UpdatePrompt() {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
+                            val buildDiffLabel = if (info.buildNumber > 0L) {
+                                "v${BuildConfig.VERSION_NAME} (b${BuildConfig.VERSION_CODE}) → v${info.version} (b${info.buildNumber})"
+                            } else {
+                                "v${BuildConfig.VERSION_NAME} → v${info.version}"
+                            }
                             StatusPill(
-                                text = "v${BuildConfig.VERSION_NAME} → v${info.version}",
+                                text = buildDiffLabel,
                                 containerColor = Color(0xFF1DB954).copy(alpha = 0.18f),
                                 contentColor = Color(0xFF56E38B),
                             )
@@ -584,7 +591,7 @@ fun UpdatePrompt() {
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         when (val st = downloadState) {
-                            is UpdateDownloader.DownloadState.Completed if st.version == info.version -> {
+                            is UpdateDownloader.DownloadState.Completed if st.identityKey() == infoKey -> {
                                 if (st.signatureMismatch || st.downgradeBlocked) {
                                     OutlinedButton(
                                         onClick = { UpdateDownloader.openDownloadsFolder(context) },
@@ -649,7 +656,7 @@ fun UpdatePrompt() {
                                 }
                             }
 
-                            is UpdateDownloader.DownloadState.Downloading if st.version == info.version -> {
+                            is UpdateDownloader.DownloadState.Downloading if st.identityKey() == infoKey -> {
                                 OutlinedButton(
                                     onClick = {
                                         com.music.spotui.audio.UiSoundEngine.playTapChime(context)
@@ -665,7 +672,7 @@ fun UpdatePrompt() {
                                 }
                             }
 
-                            is UpdateDownloader.DownloadState.Verifying if st.version == info.version -> {
+                            is UpdateDownloader.DownloadState.Verifying if st.identityKey() == infoKey -> {
                                 Button(
                                     onClick = {},
                                     enabled = false,
@@ -678,7 +685,7 @@ fun UpdatePrompt() {
                                 }
                             }
 
-                            is UpdateDownloader.DownloadState.Installing if st.version == info.version -> {
+                            is UpdateDownloader.DownloadState.Installing if st.identityKey() == infoKey -> {
                                 val readyFallback = UpdateDownloader.peekLatestCompleted()
                                 if (readyFallback != null && !readyFallback.signatureMismatch && !readyFallback.downgradeBlocked) {
                                     OutlinedButton(
@@ -703,7 +710,7 @@ fun UpdatePrompt() {
                                 }
                             }
 
-                            is UpdateDownloader.DownloadState.Installed if st.version == info.version -> {
+                            is UpdateDownloader.DownloadState.Installed if st.identityKey() == infoKey -> {
                                 Button(
                                     onClick = { dismissedFingerprint = info.fingerprint },
                                     colors = ButtonDefaults.buttonColors(

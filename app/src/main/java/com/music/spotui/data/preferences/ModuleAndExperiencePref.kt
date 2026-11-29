@@ -191,6 +191,10 @@ object ExperiencePreferences {
         _experienceRevision.value = _experienceRevision.value + 1
     }
 
+    fun reloadFromPrefs() {
+        bumpRevision()
+    }
+
     fun getPlayerUiStyle(context: Context): PlayerUiStyle {
         val raw = prefs(context).getString(KEY_PLAYER_UI_STYLE, PlayerUiStyle.NEW_EXPRESSIVE.key)
         return PlayerUiStyle.entries.firstOrNull { it.key == raw } ?: PlayerUiStyle.NEW_EXPRESSIVE
@@ -300,6 +304,10 @@ object ModuleLibsConfig {
 
     private fun bump() {
         _moduleRevision.value = _moduleRevision.value + 1
+    }
+
+    fun reloadFromPrefs() {
+        bump()
     }
 
     fun isModuleEnabled(context: Context, module: SpotuiModuleId): Boolean =

@@ -14,6 +14,10 @@ interface TrackDao {
     @Query("SELECT * FROM tracks ORDER BY updatedAtEpochMs DESC")
     fun observeAll(): Flow<List<TrackModel>>
 
+    /** Returns every saved track. */
+    @Query("SELECT * FROM tracks ORDER BY updatedAtEpochMs DESC")
+    suspend fun getAll(): List<TrackModel>
+
     /** Streams the track with [trackId], or null when it is absent. */
     @Query("SELECT * FROM tracks WHERE id = :trackId LIMIT 1")
     fun observeById(trackId: String): Flow<TrackModel?>

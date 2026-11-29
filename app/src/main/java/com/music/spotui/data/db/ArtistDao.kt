@@ -14,6 +14,10 @@ interface ArtistDao {
     @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE ASC")
     fun observeAll(): Flow<List<ArtistModel>>
 
+    /** Returns every persisted artist. */
+    @Query("SELECT * FROM artists ORDER BY name COLLATE NOCASE ASC")
+    suspend fun getAll(): List<ArtistModel>
+
     /** Streams the artist identified by [artistId]. */
     @Query("SELECT * FROM artists WHERE id = :artistId LIMIT 1")
     fun observeById(artistId: String): Flow<ArtistModel?>
