@@ -47,7 +47,7 @@ private val workerPresets = listOf(0, 1, 2, 4, 8, 12, 16, 24, 32)
 fun SettingsNovaAcTurboSection(
     snapshot: MrbeanNovaAcController.Snapshot,
     summaryText: String,
-    recoveries: List<NovaAcExportManager.RecoveryArchiveInfo>,
+    recoveries: List<NovaAcExportManager.RecoverableArchive>,
     recoveryStatus: String,
     onSnapshotChanged: (MrbeanNovaAcController.Snapshot) -> Unit,
     onDeliverRecoveryAgain: (String) -> Unit,
@@ -56,7 +56,7 @@ fun SettingsNovaAcTurboSection(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val effectiveWorkers = snapshot.effectiveWorkerCount(context)
+    val effectiveWorkers = snapshot.effectiveWorkerCount
 
     Column(
         modifier = modifier

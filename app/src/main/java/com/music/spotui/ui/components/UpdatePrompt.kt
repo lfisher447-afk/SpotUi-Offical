@@ -771,7 +771,7 @@ fun UpdatePrompt() {
                                     Button(
                                         onClick = {
                                             com.music.spotui.audio.UiSoundEngine.playTapChime(context)
-                                            autoOpenedInstallerVersion = null
+                                            autoOpenedInstallerFingerprint = null
                                             if (fallback != null) {
                                                 if (!UpdateDownloader.canRequestPackageInstalls(context)) {
                                                     unknownSourcesLauncher.launch(

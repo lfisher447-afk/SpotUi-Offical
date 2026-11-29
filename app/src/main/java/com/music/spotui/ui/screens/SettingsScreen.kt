@@ -4357,6 +4357,7 @@ fun SettingsScreen(navController: NavController) {
         }
     }
 }
+}
 
 @Composable
 private fun TelemetryStatusPill(
