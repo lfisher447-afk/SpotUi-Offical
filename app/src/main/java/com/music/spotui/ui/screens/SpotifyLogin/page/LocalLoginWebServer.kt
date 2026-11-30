@@ -1,6 +1,7 @@
 package com.music.spotui.ui.screens.SpotifyLogin.page
 
 import com.music.spotui.ui.screens.SpotifyLogin.helper.parseSpotifyCookiesFromText
+import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
 import com.music.spotui.util.DevConsoleManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -279,6 +280,7 @@ object LocalLoginWebServer {
                                 """{"ok":false,"error":"Could not find a valid sp_dc cookie value."}""",
                             )
                         } else {
+                            AuthWebStudioEngine.appendConsole("[LocalPortal] Captured Spotify sp_dc session")
                             onSubmission(LocalLoginSubmission.SpotifyCookie(spDc, spKey))
                             _state.value = _state.value.copy(
                                 lastEvent = "Spotify session received from local portal",
@@ -303,6 +305,7 @@ object LocalLoginWebServer {
                                 """{"ok":false,"error":"Paste the full YouTube Music Cookie header."}""",
                             )
                         } else {
+                            AuthWebStudioEngine.appendConsole("[LocalPortal] Captured YouTube Music cookie header")
                             onSubmission(LocalLoginSubmission.YouTubeCookie(cookie))
                             _state.value = _state.value.copy(
                                 lastEvent = "YouTube Music cookie received",
@@ -327,6 +330,7 @@ object LocalLoginWebServer {
                                 """{"ok":false,"error":"Deezer ARL cookie appears too short."}""",
                             )
                         } else {
+                            AuthWebStudioEngine.appendConsole("[LocalPortal] Captured Deezer ARL token")
                             onSubmission(LocalLoginSubmission.DeezerArl(arl))
                             _state.value = _state.value.copy(
                                 lastEvent = "Deezer ARL received",

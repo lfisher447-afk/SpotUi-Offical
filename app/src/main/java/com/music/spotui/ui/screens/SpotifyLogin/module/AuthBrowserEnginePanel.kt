@@ -4,18 +4,13 @@ package com.music.spotui.ui.screens.SpotifyLogin.module
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Bitmap
 import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
-import android.webkit.WebStorage
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -102,12 +97,8 @@ import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_SPOTIFY_GREEN
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_TEXT_SECONDARY
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LoginBrowserBookmarkStore
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LoginUaProfile
-import com.music.spotui.ui.screens.SpotifyLogin.helper.resolveLoginUserAgent
-import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
 import com.music.spotui.ui.screens.SpotifyLogin.page.DeezerLoginActivity
-import com.music.spotui.ui.screens.SpotifyLogin.webview.AdBlockerWebViewClient
-import com.music.spotui.ui.screens.SpotifyLogin.webview.PlayerBridge
-import com.music.spotui.ui.screens.SpotifyLogin.webview.WebAssetsKit
+import com.music.spotui.ui.screens.SpotifyLogin.webview.LoginWebViewClient
 import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 import kotlinx.coroutines.delay
 import timber.log.Timber
@@ -222,13 +213,7 @@ internal fun AuthBrowserEnginePanel(
     }
 
     fun clearAllBrowserData() {
-        runCatching {
-            CookieManager.getInstance().removeAllCookies(null)
-            CookieManager.getInstance().flush()
-            WebStorage.getInstance().deleteAllData()
-            activeWebView?.clearCache(true)
-            activeWebView?.clearHistory()
-        }
+        WebViewKit.clearAllSessionData(activeWebView)
         spDcDetected = false
         spKeyDetected = false
         ytmDetected = false
@@ -691,9 +676,8 @@ internal fun AuthBrowserEnginePanel(
                     factory = { ctx ->
                         FrameLayout(ctx).apply {
                             try {
-                                val cookieManager = CookieManager.getInstance()
                                 AuthWebStudioEngine.initAdBlocker(ctx)
-                                val wv = WebViewKit.createWebView(
+                                val wv = WebViewKit.createLoginWebView(
                                     context = ctx,
                                     uaProfile = activeTab.uaProfile,
                                     incognito = activeTab.incognito,
@@ -702,7 +686,6 @@ internal fun AuthBrowserEnginePanel(
                                     webViews[activeTab.id] = this
                                     setBackgroundColor(android.graphics.Color.parseColor("#111521"))
                                     addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
-                                    addJavascriptInterface(PlayerBridge(), PlayerBridge.CASTER_INTERFACE_NAME)
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             loadingProgress = newProgress / 100f
@@ -758,18 +741,17 @@ internal fun AuthBrowserEnginePanel(
                                             return true
                                         }
                                     }
-                                    webViewClient = AdBlockerWebViewClient(
-                                        enableAdBlocking = true,
-                                        enableStreamSniffing = true,
-                                        onPageStartedCallback = { url ->
+                                    webViewClient = LoginWebViewClient(
+                                        enableTrackerBlocking = true,
+                                        onPageStartedCallback = { view, url ->
                                             isLoadingPage = true
                                             hasPageError = false
                                             if (!url.isNullOrBlank()) {
                                                 addressText = url
                                                 updateActiveTab { it.copy(url = url) }
                                             }
-                                            canGoBack = this.canGoBack()
-                                            canGoForward = this.canGoForward()
+                                            canGoBack = view?.canGoBack() == true
+                                            canGoForward = view?.canGoForward() == true
                                         },
                                         onPageFinishedCallback = { view, url ->
                                             isLoadingPage = false
@@ -782,10 +764,7 @@ internal fun AuthBrowserEnginePanel(
                                                 history = LoginBrowserBookmarkStore.recordHistory(ctx, finalUrl, title)
                                             }
                                             view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
-                                            if (!AdvancedAdBlocker.isAuthSafeUrl(finalUrl)) {
-                                                view?.evaluateJavascript(WebAssetsKit.loadContentJs(ctx), null)
-                                            }
-                                            cookieManager.flush()
+                                            WebViewKit.flushCookies()
                                             canGoBack = view?.canGoBack() == true
                                             canGoForward = view?.canGoForward() == true
                                         },

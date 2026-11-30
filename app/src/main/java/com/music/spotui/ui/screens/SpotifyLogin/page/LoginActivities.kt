@@ -2,7 +2,6 @@ package com.music.spotui.ui.screens.SpotifyLogin.page
 
 import android.annotation.SuppressLint
 import android.app.Activity
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Message
@@ -10,11 +9,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
-import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -26,8 +22,7 @@ import com.music.spotui.data.preferences.setDeezerArl
 import com.music.spotui.data.preferences.setYoutubeCookie
 import com.music.spotui.ui.screens.SpotifyLogin.helper.AuthBrowserWebLibs
 import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
-import com.music.spotui.ui.screens.SpotifyLogin.webview.AdBlockerWebViewClient
-import com.music.spotui.ui.screens.SpotifyLogin.webview.PlayerBridge
+import com.music.spotui.ui.screens.SpotifyLogin.webview.LoginWebViewClient
 import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 
 /**
@@ -117,11 +112,10 @@ internal fun buildConfiguredLoginWebViewHost(
 
     fun createWebView(): WebView {
         AuthWebStudioEngine.initAdBlocker(activity)
-        val wv = WebViewKit.createWebView(context = activity).apply {
+        val wv = WebViewKit.createLoginWebView(context = activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setBackgroundColor(Color.parseColor("#111521"))
             addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
-            addJavascriptInterface(PlayerBridge(), PlayerBridge.CASTER_INTERFACE_NAME)
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
@@ -159,17 +153,16 @@ internal fun buildConfiguredLoginWebViewHost(
                     return false
                 }
             }
-            webViewClient = AdBlockerWebViewClient(
-                enableAdBlocking = true,
-                enableStreamSniffing = true,
-                onPageStartedCallback = {
+            webViewClient = LoginWebViewClient(
+                enableTrackerBlocking = true,
+                onPageStartedCallback = { _, _ ->
                     progressBar.visibility = View.VISIBLE
                 },
                 onPageFinishedCallback = { view, url ->
                     progressBar.visibility = View.GONE
                     val finalUrl = url ?: initialUrl
                     view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
-                    cookieManager.flush()
+                    WebViewKit.flushCookies()
                     val cookies = runCatching { cookieManager.getCookie(finalUrl) }.getOrNull().orEmpty()
                     onCookiesUpdated(finalUrl, cookies)
                 },

@@ -70,7 +70,9 @@ import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_BACKGROUND_DARK
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_CARD_DARK
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_SPOTIFY_GREEN
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_TEXT_SECONDARY
+import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LoginBrowserBookmarkStore
+import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 
 @Composable
 internal fun BrowserBookmarksDialog(
@@ -521,6 +523,14 @@ internal fun BrowserSessionInspectorDialog(
                     fontFamily = FontFamily.Monospace,
                     fontSize = 10.sp,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "Engine: ${WebViewKit.getWebViewPackageSummary()} · AdBlock Rules: ${AdvancedAdBlocker.domainRuleCount()}",
+                    color = Color(0xFF8BB2FF),
+                    fontFamily = FontFamily.Monospace,
+                    fontSize = 10.sp,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
 

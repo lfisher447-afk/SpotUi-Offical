@@ -8,13 +8,13 @@ import org.json.JSONObject
  * In-page web runtime helpers for the SpotUI Auth Browser Engine & Web Studio:
  * - SecureNativeBridge (`window.SecureNativeBridge`)
  * - DomReady (`window.DomReady`)
- * - MRAIDAnalytics / PerformanceMonitor / AccessibilityManager (`window.SpotuiWebRuntime`)
+ * - PerformanceMonitor / AccessibilityManager (`window.SpotuiWebRuntime`)
  *
  * Strictly read-only DOM/telemetry helpers: never overrides `navigator` properties,
- * `Object.defineProperty`, or browser globals that could trigger bot/reCAPTCHA blocks.
+ * `Object.defineProperty`, or browser globals that could trigger bot/reCAPTCHA blocks
+ * during Spotify, Google, Apple, YouTube Music, or Deezer sign-in.
  */
 internal object AuthBrowserWebLibs {
-
     const val JS_BRIDGE_NAME = "SpotuiNativeBridge"
 
     class NativeJsBridge(
@@ -32,11 +32,6 @@ internal object AuthBrowserWebLibs {
                         url = obj.optString("url"),
                         loadMs = obj.optLong("loadMs", 0L),
                     )
-                    "stream_detected" -> AuthWebStudioEngine.recordStreamCandidate(
-                        url = obj.optString("streamUrl"),
-                        mimeType = obj.optString("mime", "media"),
-                        title = obj.optString("title", "Detected Media Stream"),
-                    )
                     "bridge_call" -> {
                         val method = obj.optString("method")
                         AuthWebStudioEngine.appendConsole("[SecureNativeBridge] call=$method")
@@ -49,16 +44,11 @@ internal object AuthBrowserWebLibs {
         }
     }
 
-    /**
-     * Safe page script injected on page finish. Skips sensitive auth verification paths
-     * when minimal mode is desired, and always leaves navigator/prototypes untouched.
-     */
     fun buildSafeRuntimeScript(): String = """
         (function() {
           try {
             if (window.__spotuiRuntimeInstalled) return;
             window.__spotuiRuntimeInstalled = true;
-
             var bridge = window.$JS_BRIDGE_NAME;
             function emit(type, payload) {
               try {
@@ -67,8 +57,6 @@ internal object AuthBrowserWebLibs {
                 }
               } catch (e) {}
             }
-
-            // 1. DomReady library
             var DomReady = (function() {
               var readyList = [];
               var fired = (document.readyState === 'complete' || document.readyState === 'interactive');
@@ -94,7 +82,6 @@ internal object AuthBrowserWebLibs {
             })();
             window.DomReady = window.DomReady || DomReady;
 
-            // 2. SecureNativeBridge (SDK Bridge v4.0)
             if (!window.SecureNativeBridge) {
               window.SecureNativeBridge = {
                 sdkVersion: '4.0',
@@ -107,28 +94,17 @@ internal object AuthBrowserWebLibs {
               };
             }
 
-            // 3. MRAIDAnalytics + PerformanceMonitor + AccessibilityManager + Stream Sniffer
             window.SpotuiWebRuntime = {
-              scanStreams: function() {
-                var urls = [];
-                document.querySelectorAll('video, audio, source').forEach(function(el) {
-                  var src = el.currentSrc || el.src || el.getAttribute('src');
-                  if (src && (src.indexOf('http') === 0 || src.indexOf('blob:') === 0)) {
-                    urls.push(src);
-                    emit('stream_detected', {
-                      streamUrl: src,
-                      mime: el.tagName.toLowerCase(),
-                      title: document.title || location.hostname
-                    });
-                  }
-                });
-                return urls.length;
-              },
               auditA11y: function() {
                 var imgs = document.querySelectorAll('img:not([alt])').length;
                 var inputs = document.querySelectorAll('input:not([aria-label]):not([id])').length;
                 emit('a11y', { detail: 'missingAlt=' + imgs + ', unlabeledInputs=' + inputs });
                 return { missingAlt: imgs, unlabeledInputs: inputs };
+              },
+              getLoginFormState: function() {
+                var hasPassword = !!document.querySelector('input[type="password"]');
+                var hasEmail = !!document.querySelector('input[type="email"], input[name*="user"], input[id*="login"]');
+                return { hasPassword: hasPassword, hasEmail: hasEmail, title: document.title || '' };
               }
             };
 
@@ -137,7 +113,6 @@ internal object AuthBrowserWebLibs {
               var loadMs = navEntry && navEntry.domContentLoadedEventEnd ? Math.round(navEntry.domContentLoadedEventEnd) : 0;
               emit('dom_ready', { detail: document.title || location.hostname });
               emit('perf', { loadMs: loadMs });
-              window.SpotuiWebRuntime.scanStreams();
             });
           } catch (err) {}
         })();

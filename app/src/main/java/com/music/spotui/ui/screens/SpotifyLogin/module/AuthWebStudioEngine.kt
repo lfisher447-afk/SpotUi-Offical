@@ -1,8 +1,10 @@
 package com.music.spotui.ui.screens.SpotifyLogin.module
 
+import android.content.Context
 import android.net.http.SslCertificate
 import android.webkit.CookieManager
 import android.webkit.WebView
+import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -14,27 +16,19 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Kotlin-native Web Studio runtime powering SpotUI's Auth Browser Engine:
- * - [SecurityManager]: Request rate telemetry, blocklist/whitelist rules
- * - [SSLManager]: X.509 certificate inspector for loaded origins
+ * Login-focused Web Studio runtime powering SpotUI's Auth Browser Engine:
+ * - [SecurityManager]: Request telemetry, EasyList/EasyPrivacy AdBlocker & auth whitelist rules
+ * - [SSLManager]: X.509 certificate inspector for loaded login origins
  * - [BrowserController]: Multi-tab session registry & uptime tracking
- * - WebVideoCaster stream sniffer + JMX Thread Explorer + Interactive Console
+ * - Thread Explorer + Interactive Console
  */
 internal object AuthWebStudioEngine {
-
     data class SslCertRecord(
         val host: String,
         val issuedTo: String,
         val issuedBy: String,
         val validUntil: String,
         val capturedAt: String,
-    )
-
-    data class StreamCandidate(
-        val url: String,
-        val mimeType: String,
-        val title: String,
-        val detectedAt: String,
     )
 
     data class ThreadSnapshot(
@@ -54,10 +48,9 @@ internal object AuthWebStudioEngine {
         val whitelist: List<String> = DEFAULT_WHITELIST,
         val blocklist: List<String> = emptyList(),
         val sslCerts: List<SslCertRecord> = emptyList(),
-        val streams: List<StreamCandidate> = emptyList(),
         val terminalLines: List<String> = listOf(
-            "SpotUI Web Studio v2.5.7 initialized.",
-            "Type /help for commands (/status, /threads, /cast, /whitelist, /cookies, /clear, /eval).",
+            "SpotUI Auth Web Studio initialized.",
+            "Type /help for commands (/status, /adblock, /threads, /whitelist, /block, /cookies, /eval, /clear).",
         ),
         val activeTabCount: Int = 1,
         val lastActiveUrl: String = "",
@@ -67,12 +60,21 @@ internal object AuthWebStudioEngine {
         "accounts.spotify.com",
         "open.spotify.com",
         "spotify.com",
+        "scdn.co",
+        "spotifycdn.com",
         "accounts.google.com",
+        "google.com",
+        "gstatic.com",
+        "appleid.apple.com",
+        "apple.com",
         "music.youtube.com",
         "youtube.com",
         "www.deezer.com",
         "deezer.com",
+        "recaptcha.net",
+        "hcaptcha.com",
         "127.0.0.1",
+        "localhost",
     )
 
     private val requestCounter = AtomicInteger(0)
@@ -83,6 +85,10 @@ internal object AuthWebStudioEngine {
     private val _state = MutableStateFlow(StudioState())
     val state: StateFlow<StudioState> = _state.asStateFlow()
 
+    fun initAdBlocker(context: Context) {
+        AdvancedAdBlocker.init(context.applicationContext)
+    }
+
     fun shouldAllowUrl(url: String): Boolean {
         val total = requestCounter.incrementAndGet()
         val host = extractHost(url)
@@ -90,9 +96,15 @@ internal object AuthWebStudioEngine {
             hostRequestCounts[host] = (hostRequestCounts[host] ?: 0) + 1
         }
         val cur = _state.value
-        val explicitlyBlocked = cur.blocklist.any { blocked ->
-            host.equals(blocked, ignoreCase = true) || host.endsWith(".$blocked", ignoreCase = true)
-        }
+        val whitelisted = cur.whitelist.any { allowed ->
+            host.equals(allowed, ignoreCase = true) || host.endsWith(".$allowed", ignoreCase = true)
+        } || AdvancedAdBlocker.isAuthSafeUrl(url)
+
+        val explicitlyBlocked = !whitelisted && (
+            cur.blocklist.any { blocked ->
+                host.equals(blocked, ignoreCase = true) || host.endsWith(".$blocked", ignoreCase = true)
+            } || AdvancedAdBlocker.shouldBlock(url)
+        )
         if (explicitlyBlocked) {
             val blocked = blockedCounter.incrementAndGet()
             _state.value = cur.copy(
@@ -138,36 +150,6 @@ internal object AuthWebStudioEngine {
             lastLoadMs = loadMs,
             lastActiveUrl = url.ifBlank { cur.lastActiveUrl },
             throughputHistory = (cur.throughputHistory + sample.coerceAtLeast(6f)).takeLast(24),
-        )
-    }
-
-    fun recordStreamCandidate(url: String, mimeType: String, title: String) {
-        val cleanUrl = url.trim()
-        if (cleanUrl.isBlank()) return
-        val lower = cleanUrl.lowercase()
-        val interesting = lower.contains(".m3u8") ||
-            lower.contains(".mpd") ||
-            lower.contains(".mp3") ||
-            lower.contains(".mp4") ||
-            lower.contains(".flac") ||
-            lower.contains(".aac") ||
-            lower.contains("audio") ||
-            lower.contains("video") ||
-            mimeType == "video" ||
-            mimeType == "audio"
-        if (!interesting) return
-
-        val cur = _state.value
-        val candidate = StreamCandidate(
-            url = cleanUrl,
-            mimeType = mimeType,
-            title = title.ifBlank { extractHost(cleanUrl) },
-            detectedAt = timeFmt.format(Date()),
-        )
-        val dedup = (listOf(candidate) + cur.streams.filterNot { it.url == cleanUrl }).take(25)
-        _state.value = cur.copy(
-            streams = dedup,
-            terminalLines = prependLine(cur.terminalLines, "[WebVideoCaster] Captured $mimeType stream: ${cleanUrl.take(72)}"),
         )
     }
 
@@ -233,7 +215,7 @@ internal object AuthWebStudioEngine {
         appendConsole("> $cmd")
         when {
             cmd == "/help" -> {
-                appendConsole("Commands: /status | /threads | /cast | /whitelist <host> | /block <host> | /cookies | /inject-error | /eval <js> | /clear")
+                appendConsole("Commands: /status | /adblock | /threads | /whitelist <host> | /block <host> | /cookies | /eval <js> | /clear")
             }
             cmd == "/clear" -> {
                 _state.value = _state.value.copy(terminalLines = listOf("Console cleared."))
@@ -243,17 +225,17 @@ internal object AuthWebStudioEngine {
                 val uptimeSec = ((System.currentTimeMillis() - st.startedAtMs) / 1000L).coerceAtLeast(1L)
                 appendConsole(
                     "Status: tabs=${st.activeTabCount}, requests=${st.totalRequests}, blocked=${st.blockedRequests}, " +
-                        "certs=${st.sslCerts.size}, streams=${st.streams.size}, lastLoad=${st.lastLoadMs}ms, uptime=${uptimeSec}s",
+                        "certs=${st.sslCerts.size}, lastLoad=${st.lastLoadMs}ms, uptime=${uptimeSec}s",
+                )
+            }
+            cmd == "/adblock" -> {
+                appendConsole(
+                    "AdvancedAdBlocker ready=${AdvancedAdBlocker.isInitialized()}, domainRules=${AdvancedAdBlocker.domainRuleCount()}, blocked=${_state.value.blockedRequests}",
                 )
             }
             cmd == "/threads" -> {
                 val threads = snapshotThreads()
                 appendConsole("Active JVM threads (${threads.size} sampled): " + threads.take(8).joinToString { "${it.name}[${it.state}]" })
-            }
-            cmd == "/cast" -> {
-                activeWebView?.evaluateJavascript("window.SpotuiWebRuntime && window.SpotuiWebRuntime.scanStreams()") { count ->
-                    appendConsole("[WebVideoCaster] Rescan finished -> $count DOM media node(s); total captured=${_state.value.streams.size}")
-                } ?: appendConsole("[WebVideoCaster] No active WebView; captured=${_state.value.streams.size} stream(s)")
             }
             cmd.startsWith("/whitelist ") -> {
                 val host = cmd.removePrefix("/whitelist ").trim()
@@ -269,9 +251,6 @@ internal object AuthWebStudioEngine {
                 }.getOrNull().orEmpty()
                 val names = cookieStr.split(";").mapNotNull { it.trim().substringBefore("=").takeIf(String::isNotBlank) }
                 appendConsole("Cookie keys on ${extractHost(activeUrl).ifBlank { "spotify" }}: ${if (names.isEmpty()) "(none)" else names.joinToString()}")
-            }
-            cmd == "/inject-error" -> {
-                appendConsole("[Test] Synthetic bridge error logged safely without breaking auth session.")
             }
             cmd.startsWith("/eval ") -> {
                 val js = cmd.removePrefix("/eval ").trim()

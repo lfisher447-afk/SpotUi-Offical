@@ -1,28 +1,20 @@
 package com.music.spotui.ui.screens.SpotifyLogin.module
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
-import android.net.Uri
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -32,12 +24,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Memory
-import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material3.Button
@@ -75,11 +65,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
+import com.music.spotui.ui.screens.SpotifyLogin.adblock.FilterListUpdater
+import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 
 private enum class WebStudioTab(val label: String) {
     OVERVIEW("Dashboard"),
-    STREAMS("Cast & Streams"),
-    SECURITY("Security & SSL"),
+    SECURITY("Security & AdBlock"),
     THREADS("Threads"),
     TERMINAL("Terminal"),
 }
@@ -96,6 +88,7 @@ internal fun AuthWebStudioModal(
     var ruleInput by remember { mutableStateOf("") }
     var terminalInput by remember { mutableStateOf("") }
     var threads by remember { mutableStateOf(AuthWebStudioEngine.snapshotThreads()) }
+    var isUpdatingFilters by remember { mutableStateOf(false) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -125,13 +118,13 @@ internal fun AuthWebStudioModal(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "SpotUI Web Studio Engine",
+                            text = "SpotUI Auth Web Studio",
                             color = Color.White,
                             fontWeight = FontWeight.ExtraBold,
                             fontSize = 18.sp,
                         )
                         Text(
-                            text = "DomReady · SecureNativeBridge · SecurityManager · SSLManager · WebVideoCaster",
+                            text = "WebViewKit · DomReady · SecurityManager · SSLManager · AdBlock",
                             color = Color(0xFF9BA8C7),
                             fontSize = 11.sp,
                             maxLines = 1,
@@ -191,7 +184,7 @@ internal fun AuthWebStudioModal(
                                     StudioStatCard("Requests", "${state.totalRequests}", Color(0xFF1DB954), Modifier.weight(1f))
                                     StudioStatCard("Blocked", "${state.blockedRequests}", Color(0xFFFF8A65), Modifier.weight(1f))
                                     StudioStatCard("SSL Certs", "${state.sslCerts.size}", Color(0xFF7FA6FF), Modifier.weight(1f))
-                                    StudioStatCard("Streams", "${state.streams.size}", Color(0xFFE1B12C), Modifier.weight(1f))
+                                    StudioStatCard("AdRules", "${AdvancedAdBlocker.domainRuleCount()}", Color(0xFFE1B12C), Modifier.weight(1f))
                                 }
                             }
                             item {
@@ -209,7 +202,7 @@ internal fun AuthWebStudioModal(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                         ) {
-                                            Text("Live Bridge Telemetry", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                            Text("Live Auth WebView Telemetry", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                             Text(
                                                 text = if (state.lastLoadMs > 0L) "DOM ${state.lastLoadMs} ms" else "Active (${state.activeTabCount} tab)",
                                                 color = Color(0xFF56E38B),
@@ -237,98 +230,18 @@ internal fun AuthWebStudioModal(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Text("Runtime Modules Attached", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text("Login WebView Engine", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Text(
-                                            "DomReady v1.0 · SecureNativeBridge SDK v4.0 · MRAIDAnalytics · PerformanceMonitor · AccessibilityManager · SecurityManager · SSLManager · WebVideoCaster",
+                                            "Provider: ${WebViewKit.getWebViewPackageSummary()}",
+                                            color = Color(0xFF56E38B),
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                        Text(
+                                            "WebViewKit · LoginWebViewClient · DomReady · SecureNativeBridge · SecurityManager · SSLManager · AdvancedAdBlocker",
                                             color = Color(0xFFAEB9D4),
                                             fontSize = 12.sp,
                                         )
-                                    }
-                                }
-                            }
-                        }
-
-                        WebStudioTab.STREAMS -> {
-                            item {
-                                Button(
-                                    onClick = {
-                                        activeWebView?.evaluateJavascript("window.SpotuiWebRuntime && window.SpotuiWebRuntime.scanStreams()") {
-                                            Toast.makeText(context, "Scanned active page for media streams", Toast.LENGTH_SHORT).show()
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954), contentColor = Color.Black),
-                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                                ) {
-                                    Icon(Icons.Default.Cast, contentDescription = null)
-                                    Spacer(Modifier.width(8.dp))
-                                    Text("Rescan Page for Media Streams", fontWeight = FontWeight.Bold)
-                                }
-                            }
-                            if (state.streams.isEmpty()) {
-                                item {
-                                    Text(
-                                        "No audio/video stream candidates captured yet. Navigate to a media page or tap Rescan.",
-                                        color = Color(0xFF9BA8C7),
-                                        fontSize = 12.sp,
-                                    )
-                                }
-                            } else {
-                                items(state.streams) { stream ->
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        color = Color(0xFF161C2B),
-                                        border = BorderStroke(1.dp, Color(0xFF28324A)),
-                                    ) {
-                                        Column(
-                                            modifier = Modifier.padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                                        ) {
-                                            Text(
-                                                "${stream.mimeType.uppercase()} · ${stream.title} (${stream.detectedAt})",
-                                                color = Color(0xFF56E38B),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                            Text(
-                                                stream.url,
-                                                color = Color(0xFFDCE3F4),
-                                                fontFamily = FontFamily.Monospace,
-                                                fontSize = 11.sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                                        cm.setPrimaryClip(ClipData.newPlainText("Stream URL", stream.url))
-                                                        Toast.makeText(context, "Stream URL copied", Toast.LENGTH_SHORT).show()
-                                                    },
-                                                    modifier = Modifier.heightIn(min = 48.dp),
-                                                ) {
-                                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy stream URL", modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("Copy URL")
-                                                }
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        runCatching {
-                                                            context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(stream.url)).apply {
-                                                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                                                },
-                                                            )
-                                                        }
-                                                    },
-                                                    modifier = Modifier.heightIn(min = 48.dp),
-                                                ) {
-                                                    Icon(Icons.Default.OpenInNew, contentDescription = "Cast or open external", modifier = Modifier.size(16.dp))
-                                                    Spacer(Modifier.width(6.dp))
-                                                    Text("Cast / Open")
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                             }
@@ -348,8 +261,62 @@ internal fun AuthWebStudioModal(
                                     ) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFF56E38B))
-                                            Text("SecurityManager Host Rules", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                            Text("AdBlock & Auth Domain Guard", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                         }
+                                        Text(
+                                            text = "Rules loaded: ${AdvancedAdBlocker.domainRuleCount()} domains · Auth SSO/Captcha origins protected",
+                                            color = Color(0xFFA4B1CD),
+                                            fontSize = 12.sp,
+                                        )
+                                        Button(
+                                            onClick = {
+                                                if (!isUpdatingFilters) {
+                                                    isUpdatingFilters = true
+                                                    FilterListUpdater.updateAllFiltersAsync(
+                                                        context.applicationContext,
+                                                        object : FilterListUpdater.UpdateCallback {
+                                                            override fun onUpdateStarted(totalFiles: Int) {
+                                                                AuthWebStudioEngine.appendConsole("[AdBlock] Updating $totalFiles filter lists...")
+                                                            }
+                                                            override fun onProgress(filename: String, progress: Int) {}
+                                                            override fun onFileCompleted(status: FilterListUpdater.UpdateStatus) {
+                                                                AuthWebStudioEngine.appendConsole("[AdBlock] ${status.filename}: success=${status.success}, rules=${status.ruleCount}")
+                                                            }
+                                                            override fun onAllCompleted(results: List<FilterListUpdater.UpdateStatus>) {
+                                                                AdvancedAdBlocker.reloadFromStorage(context.applicationContext)
+                                                                isUpdatingFilters = false
+                                                                Toast.makeText(context, "AdBlock filter lists synced", Toast.LENGTH_SHORT).show()
+                                                            }
+                                                            override fun onError(filename: String, error: String) {
+                                                                AuthWebStudioEngine.appendConsole("[AdBlock] $filename error: $error")
+                                                            }
+                                                        },
+                                                    )
+                                                }
+                                            },
+                                            enabled = !isUpdatingFilters,
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1DB954), contentColor = Color.Black),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(Icons.Default.Refresh, contentDescription = null)
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(if (isUpdatingFilters) "Syncing EasyList & EasyPrivacy..." else "Sync EasyList & EasyPrivacy Filters", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                            item {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(0xFF161C2B),
+                                    border = BorderStroke(1.dp, Color(0xFF28324A)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text("SecurityManager Host Rules", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
                                         OutlinedTextField(
                                             value = ruleInput,
                                             onValueChange = { ruleInput = it },
@@ -423,8 +390,9 @@ internal fun AuthWebStudioModal(
 
                         WebStudioTab.THREADS -> {
                             item {
-                                OutlinedButton(
+                                Button(
                                     onClick = { threads = AuthWebStudioEngine.snapshotThreads() },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF23314B), contentColor = Color.White),
                                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                                 ) {
                                     Icon(Icons.Default.Memory, contentDescription = null)
@@ -467,7 +435,7 @@ internal fun AuthWebStudioModal(
                                     OutlinedTextField(
                                         value = terminalInput,
                                         onValueChange = { terminalInput = it },
-                                        placeholder = { Text("/help, /status, /threads, /cast, /cookies") },
+                                        placeholder = { Text("/help, /status, /adblock, /threads, /cookies") },
                                         singleLine = true,
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                                         keyboardActions = KeyboardActions(
@@ -549,7 +517,6 @@ private fun RealTimeChart(
         val maxVal = (safePoints.maxOrNull() ?: 1f).coerceAtLeast(1f)
         val stepX = size.width / (safePoints.size - 1).coerceAtLeast(1)
 
-        // Grid line
         drawLine(
             color = Color(0xFF28324A),
             start = Offset(0f, size.height * 0.5f),
