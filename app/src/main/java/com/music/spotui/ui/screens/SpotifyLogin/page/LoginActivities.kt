@@ -26,6 +26,9 @@ import com.music.spotui.data.preferences.setDeezerArl
 import com.music.spotui.data.preferences.setYoutubeCookie
 import com.music.spotui.ui.screens.SpotifyLogin.helper.AuthBrowserWebLibs
 import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
+import com.music.spotui.ui.screens.SpotifyLogin.webview.AdBlockerWebViewClient
+import com.music.spotui.ui.screens.SpotifyLogin.webview.PlayerBridge
+import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 
 /**
  * Shared configured Chromium WebView host for YouTube Music and Deezer sign-in Activities.
@@ -113,32 +116,12 @@ internal fun buildConfiguredLoginWebViewHost(
     }
 
     fun createWebView(): WebView {
-        val wv = WebView(activity).apply {
+        AuthWebStudioEngine.initAdBlocker(activity)
+        val wv = WebViewKit.createWebView(context = activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setBackgroundColor(Color.parseColor("#111521"))
-            setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            isFocusable = true
-            isFocusableInTouchMode = true
-            cookieManager.setAcceptThirdPartyCookies(this, true)
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                @Suppress("DEPRECATION")
-                databaseEnabled = true
-                loadWithOverviewMode = true
-                useWideViewPort = true
-                builtInZoomControls = true
-                displayZoomControls = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                javaScriptCanOpenWindowsAutomatically = true
-                setSupportMultipleWindows(true)
-                cacheMode = WebSettings.LOAD_DEFAULT
-                userAgentString = runCatching {
-                    WebSettings.getDefaultUserAgent(activity)
-                }.getOrNull()?.takeIf { it.contains("AppleWebKit", ignoreCase = true) }
-                    ?: "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-            }
             addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
+            addJavascriptInterface(PlayerBridge(), PlayerBridge.CASTER_INTERFACE_NAME)
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
@@ -176,41 +159,25 @@ internal fun buildConfiguredLoginWebViewHost(
                     return false
                 }
             }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                    val target = request?.url?.toString().orEmpty()
-                    if (!target.startsWith("http://") && !target.startsWith("https://")) {
-                        return true
-                    }
-                    return !AuthWebStudioEngine.shouldAllowUrl(target)
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+            webViewClient = AdBlockerWebViewClient(
+                enableAdBlocking = true,
+                enableStreamSniffing = true,
+                onPageStartedCallback = {
                     progressBar.visibility = View.VISIBLE
-                    if (!url.isNullOrBlank()) {
-                        AuthWebStudioEngine.shouldAllowUrl(url)
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
+                },
+                onPageFinishedCallback = { view, url ->
                     progressBar.visibility = View.GONE
                     val finalUrl = url ?: initialUrl
-                    AuthWebStudioEngine.recordSslCertificate(finalUrl, view?.certificate)
                     view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
                     cookieManager.flush()
                     val cookies = runCatching { cookieManager.getCookie(finalUrl) }.getOrNull().orEmpty()
                     onCookiesUpdated(finalUrl, cookies)
-                }
-
-                override fun onReceivedError(view: WebView?, request: WebResourceRequest?, error: WebResourceError?) {
-                    if (request?.isForMainFrame == true) {
-                        progressBar.visibility = View.GONE
-                        val msg = error?.description?.toString().orEmpty().ifBlank { "Network error" }
-                        Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
-                    }
-                }
-
-                override fun onRenderProcessGone(view: WebView?, detail: RenderProcessGoneDetail?): Boolean {
+                },
+                onErrorCallback = { msg ->
+                    progressBar.visibility = View.GONE
+                    Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show()
+                },
+                onRenderProcessGoneCallback = { view, _ ->
                     val lastUrl = view?.url ?: initialUrl
                     root.removeView(view)
                     runCatching { view?.destroy() }
@@ -218,9 +185,9 @@ internal fun buildConfiguredLoginWebViewHost(
                     webViewRef = replacement
                     root.addView(replacement)
                     replacement.loadUrl(lastUrl)
-                    return true
-                }
-            }
+                    true
+                },
+            )
         }
         wv.onResume()
         wv.resumeTimers()
