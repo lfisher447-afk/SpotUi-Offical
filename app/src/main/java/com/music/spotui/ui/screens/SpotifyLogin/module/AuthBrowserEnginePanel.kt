@@ -89,7 +89,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import com.metrolist.spotify.SpotifyAuth
+import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
 import com.music.spotui.ui.screens.SpotifyLogin.helper.AuthBrowserWebLibs
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_BACKGROUND_DARK
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_CARD_DARK
@@ -162,6 +164,7 @@ internal fun AuthBrowserEnginePanel(
     var showFindBar by remember { mutableStateOf(false) }
     var findQuery by remember { mutableStateOf("") }
     var desktopZoomScale by remember { mutableIntStateOf(100) }
+    var popupWebView by remember { mutableStateOf<WebView?>(null) }
     val consoleLogs = remember { mutableStateListOf<String>() }
 
     LaunchedEffect(tabs.size) {
@@ -685,7 +688,9 @@ internal fun AuthBrowserEnginePanel(
                                 ).apply {
                                     webViews[activeTab.id] = this
                                     setBackgroundColor(android.graphics.Color.parseColor("#111521"))
-                                    addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
+                                    if (activeTab.url.startsWith("http://127.") || activeTab.url.startsWith("http://localhost")) {
+                                        addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
+                                    }
                                     webChromeClient = object : WebChromeClient() {
                                         override fun onProgressChanged(view: WebView?, newProgress: Int) {
                                             loadingProgress = newProgress / 100f
@@ -705,33 +710,35 @@ internal fun AuthBrowserEnginePanel(
                                             isUserGesture: Boolean,
                                             resultMsg: Message?,
                                         ): Boolean {
-                                            val hit = view?.hitTestResult
-                                            val extraUrl = hit?.extra
-                                            if (!extraUrl.isNullOrBlank()) {
-                                                navigateTo(extraUrl, openInNewTab = true)
-                                                return false
-                                            }
                                             val transport = resultMsg?.obj as? WebView.WebViewTransport
                                             if (transport != null) {
-                                                val popupBridge = WebView(ctx)
-                                                popupBridge.webViewClient = object : WebViewClient() {
-                                                    override fun shouldOverrideUrlLoading(
-                                                        v: WebView?,
-                                                        req: WebResourceRequest?,
-                                                    ): Boolean {
-                                                        val popupUrl = req?.url?.toString().orEmpty()
-                                                        if (popupUrl.startsWith("http://") || popupUrl.startsWith("https://")) {
-                                                            navigateTo(popupUrl, openInNewTab = true)
+                                                val childWv = WebViewKit.createLoginWebView(
+                                                    context = ctx,
+                                                    uaProfile = activeTab.uaProfile,
+                                                    incognito = activeTab.incognito,
+                                                    textZoomPercent = desktopZoomScale,
+                                                ).apply {
+                                                    setBackgroundColor(android.graphics.Color.parseColor("#111521"))
+                                                    webChromeClient = object : WebChromeClient() {
+                                                        override fun onCloseWindow(window: WebView?) {
+                                                            popupWebView = null
+                                                            runCatching {
+                                                                window?.stopLoading()
+                                                                window?.destroy()
+                                                            }
                                                         }
-                                                        runCatching { popupBridge.destroy() }
-                                                        return true
                                                     }
+                                                    webViewClient = LoginWebViewClient(
+                                                        enableTrackerBlocking = true,
+                                                        onPageFinishedCallback = { _, _ -> WebViewKit.flushCookies() },
+                                                    )
                                                 }
-                                                transport.webView = popupBridge
+                                                popupWebView = childWv
+                                                transport.webView = childWv
                                                 resultMsg.sendToTarget()
                                                 return true
                                             }
-                                            return super.onCreateWindow(view, isDialog, isUserGesture, resultMsg)
+                                            return false
                                         }
 
                                         override fun onConsoleMessage(m: ConsoleMessage): Boolean {
@@ -763,7 +770,9 @@ internal fun AuthBrowserEnginePanel(
                                             if (!activeTab.incognito) {
                                                 history = LoginBrowserBookmarkStore.recordHistory(ctx, finalUrl, title)
                                             }
-                                            view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
+                                            if (!AdvancedAdBlocker.isAuthSafeUrl(finalUrl)) {
+                                                view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)
+                                            }
                                             WebViewKit.flushCookies()
                                             canGoBack = view?.canGoBack() == true
                                             canGoForward = view?.canGoForward() == true
@@ -927,6 +936,54 @@ internal fun AuthBrowserEnginePanel(
             activeWebView = activeWebView,
             onDismiss = { showWebStudioDialog = false },
         )
+    }
+
+    val currentPopup = popupWebView
+    if (currentPopup != null) {
+        Dialog(
+            onDismissRequest = {
+                popupWebView = null
+                runCatching {
+                    currentPopup.stopLoading()
+                    currentPopup.destroy()
+                }
+            },
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color(LOGIN_CARD_DARK),
+                modifier = Modifier.fillMaxWidth().height(520.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF141925))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Sign-In Window", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                        IconButton(
+                            onClick = {
+                                popupWebView = null
+                                runCatching {
+                                    currentPopup.stopLoading()
+                                    currentPopup.destroy()
+                                }
+                            },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close Window", tint = Color.White)
+                        }
+                    }
+                    AndroidView(
+                        factory = { currentPopup },
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 }
 
