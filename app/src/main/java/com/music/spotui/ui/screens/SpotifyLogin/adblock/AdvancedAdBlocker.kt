@@ -21,9 +21,25 @@ object AdvancedAdBlocker {
     private val authSafeDomains = setOf(
         "spotify.com",
         "accounts.spotify.com",
+        "challenge.spotify.com",
         "open.spotify.com",
         "scdn.co",
         "spotifycdn.com",
+        "spotify.link",
+        "arkoselabs.com",
+        "funcaptcha.com",
+        "onetrust.com",
+        "cookielaw.org",
+        "sentry.io",
+        "fastly.net",
+        "akamaized.net",
+        "akamaihd.net",
+        "cloudfront.net",
+        "cloudflare.com",
+        "challenges.cloudflare.com",
+        "perimeterx.net",
+        "px-cloud.net",
+        "datadome.co",
         "google.com",
         "accounts.google.com",
         "gstatic.com",
@@ -34,6 +50,8 @@ object AdvancedAdBlocker {
         "cdn-apple.com",
         "mzstatic.com",
         "facebook.com",
+        "fbcdn.net",
+        "fbsbx.com",
         "youtube.com",
         "music.youtube.com",
         "ytimg.com",
@@ -41,7 +59,7 @@ object AdvancedAdBlocker {
         "dzcdn.net",
         "recaptcha.net",
         "hcaptcha.com",
-        "challenges.cloudflare.com",
+        "stripe.com",
         "localhost",
         "127.0.0.1"
     )
@@ -137,15 +155,14 @@ object AdvancedAdBlocker {
             }
             when {
                 rule.startsWith("||") -> {
-                    val domain = rule
-                        .removePrefix("||")
-                        .substringBefore("^")
-                        .substringBefore("/")
-                        .substringBefore("$")
-                        .trim()
-                    if (domain.isNotEmpty() && !domain.startsWith("*") && domain.contains(".")) {
-                        domainTrie.insert(domain)
-                        ruleCount++
+                    val body = rule.removePrefix("||")
+                    val beforeOptions = body.substringBefore("$")
+                    if (!beforeOptions.contains("/")) {
+                        val domain = beforeOptions.substringBefore("^").trim().lowercase()
+                        if (domain.isNotEmpty() && !domain.startsWith("*") && domain.contains(".")) {
+                            domainTrie.insert(domain)
+                            ruleCount++
+                        }
                     }
                 }
                 rule.startsWith("##") -> {
