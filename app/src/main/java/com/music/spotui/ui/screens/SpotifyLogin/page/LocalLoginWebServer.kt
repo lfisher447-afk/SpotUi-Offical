@@ -3,6 +3,9 @@ package com.music.spotui.ui.screens.SpotifyLogin.page
 import com.music.spotui.ui.screens.SpotifyLogin.helper.parseSpotifyCookiesFromText
 import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
 import com.music.spotui.util.DevConsoleManager
+import android.util.Log
+import android.webkit.CookieManager
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -55,7 +58,10 @@ object LocalLoginWebServer {
     private const val MAX_HEADER_BYTES = 16 * 1024
     private const val MAX_BODY_BYTES = 128 * 1024
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val workerExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        Log.w(TAG, "Local portal background worker exception: ${throwable.message}")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + workerExceptionHandler)
 
     private val _state = MutableStateFlow(LocalLoginServerState())
     val state: StateFlow<LocalLoginServerState> = _state.asStateFlow()
@@ -149,64 +155,72 @@ object LocalLoginWebServer {
     }
 
     private fun handleClientSocket(socket: Socket) {
-        socket.use { sock ->
-            sock.soTimeout = 5000
-            val input = BufferedInputStream(sock.getInputStream())
-            val rawHeaderBytes = ByteArrayOutputStream()
-            var prev4 = 0
-            while (rawHeaderBytes.size() < MAX_HEADER_BYTES) {
-                val b = input.read()
-                if (b == -1) break
-                rawHeaderBytes.write(b)
-                prev4 = (prev4 shl 8) or (b and 0xFF)
-                if (prev4 == 0x0D0A0D0A) break
-            }
-            val headerText = rawHeaderBytes.toString(Charsets.UTF_8.name())
-            val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
-            if (lines.isEmpty()) return
-
-            val requestParts = lines.first().split(" ")
-            val method = requestParts.getOrElse(0) { "GET" }.uppercase(Locale.US)
-            val path = requestParts.getOrElse(1) { "/" }.substringBefore("?")
-
-            val headers = mutableMapOf<String, String>()
-            for (i in 1 until lines.size) {
-                val idx = lines[i].indexOf(':')
-                if (idx > 0) {
-                    headers[lines[i].substring(0, idx).trim().lowercase(Locale.US)] =
-                        lines[i].substring(idx + 1).trim()
+        try {
+            socket.use { sock ->
+                sock.soTimeout = 10_000
+                val isLoopback = runCatching { sock.inetAddress?.isLoopbackAddress == true }.getOrDefault(false)
+                val input = BufferedInputStream(sock.getInputStream())
+                val rawHeaderBytes = ByteArrayOutputStream()
+                var prev4 = 0
+                while (rawHeaderBytes.size() < MAX_HEADER_BYTES) {
+                    val b = input.read()
+                    if (b == -1) break
+                    rawHeaderBytes.write(b)
+                    prev4 = (prev4 shl 8) or (b and 0xFF)
+                    if (prev4 == 0x0D0A0D0A) break
+                }
+                val headerText = rawHeaderBytes.toString(Charsets.UTF_8.name())
+                val lines = headerText.split("\r\n").filter { it.isNotEmpty() }
+                if (lines.isEmpty()) return
+                val requestParts = lines.first().split(" ")
+                val method = requestParts.getOrElse(0) { "GET" }.uppercase(Locale.US)
+                val path = requestParts.getOrElse(1) { "/" }.substringBefore("?")
+                val headers = mutableMapOf<String, String>()
+                for (i in 1 until lines.size) {
+                    val idx = lines[i].indexOf(':')
+                    if (idx > 0) {
+                        headers[lines[i].substring(0, idx).trim().lowercase(Locale.US)] =
+                            lines[i].substring(idx + 1).trim()
+                    }
+                }
+                val contentLength = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, MAX_BODY_BYTES)
+                val bodyBytes = if (contentLength > 0) {
+                    val buf = ByteArray(contentLength)
+                    var readTotal = 0
+                    while (readTotal < contentLength) {
+                        val n = input.read(buf, readTotal, contentLength - readTotal)
+                        if (n <= 0) break
+                        readTotal += n
+                    }
+                    buf.copyOf(readTotal)
+                } else {
+                    ByteArray(0)
+                }
+                val bodyString = String(bodyBytes, Charsets.UTF_8)
+                val response = routeRequest(
+                    method = method,
+                    path = path,
+                    headers = headers,
+                    body = bodyString,
+                    isLoopbackClient = isLoopback,
+                )
+                val payload = response.body.toByteArray(Charsets.UTF_8)
+                val head = "HTTP/1.1 ${response.statusCode} ${response.reason}\r\n" +
+                    "Content-Type: ${response.contentType}; charset=utf-8\r\n" +
+                    "Content-Length: ${payload.size}\r\n" +
+                    "Cache-Control: no-store\r\n" +
+                    "X-Content-Type-Options: nosniff\r\n" +
+                    "Connection: close\r\n\r\n"
+                sock.getOutputStream().apply {
+                    write(head.toByteArray(Charsets.US_ASCII))
+                    write(payload)
+                    flush()
                 }
             }
-
-            val contentLength = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, MAX_BODY_BYTES)
-            val bodyBytes = if (contentLength > 0) {
-                val buf = ByteArray(contentLength)
-                var readTotal = 0
-                while (readTotal < contentLength) {
-                    val n = input.read(buf, readTotal, contentLength - readTotal)
-                    if (n <= 0) break
-                    readTotal += n
-                }
-                buf.copyOf(readTotal)
-            } else {
-                ByteArray(0)
-            }
-            val bodyString = String(bodyBytes, Charsets.UTF_8)
-            val response = routeRequest(method, path, headers, bodyString)
-
-            val payload = response.body.toByteArray(Charsets.UTF_8)
-            val head = "HTTP/1.1 ${response.statusCode} ${response.reason}\r\n" +
-                "Content-Type: ${response.contentType}; charset=utf-8\r\n" +
-                "Content-Length: ${payload.size}\r\n" +
-                "Cache-Control: no-store\r\n" +
-                "X-Content-Type-Options: nosniff\r\n" +
-                "Connection: close\r\n\r\n"
-
-            sock.getOutputStream().apply {
-                write(head.toByteArray(Charsets.US_ASCII))
-                write(payload)
-                flush()
-            }
+        } catch (_: SocketTimeoutException) {
+            // Browser speculative preconnect / idle keep-alive sockets time out cleanly here.
+        } catch (t: Throwable) {
+            Log.d(TAG, "Local portal client socket ended: ${t.message}")
         }
     }
 
@@ -224,6 +238,7 @@ object LocalLoginWebServer {
         body: String,
         expectedCsrf: String = _state.value.csrfToken,
         onSubmission: (LocalLoginSubmission) -> Unit = { _submissions.tryEmit(it) },
+        isLoopbackClient: Boolean = true,
     ): HttpResponse {
         if (method == "OPTIONS") {
             return HttpResponse(204, "No Content", "text/plain", "")
@@ -269,6 +284,36 @@ object LocalLoginWebServer {
                 }
 
                 when (path) {
+                    "/api/spotify/webview-session" -> {
+                        if (!isLoopbackClient) {
+                            HttpResponse(
+                                403,
+                                "Forbidden",
+                                "application/json",
+                                """{"ok":false,"found":false,"error":"Loopback access only"}""",
+                            )
+                        } else {
+                            val (spDc, spKey) = readSignedInSpotifyWebViewSession()
+                            if (spDc.isBlank()) {
+                                HttpResponse(200, "OK", "application/json", """{"ok":true,"found":false}""")
+                            } else {
+                                AuthWebStudioEngine.appendConsole("[LocalPortal] Auto-detected active WebView sp_dc session")
+                                onSubmission(LocalLoginSubmission.SpotifyCookie(spDc, spKey))
+                                _state.value = _state.value.copy(
+                                    lastEvent = "Spotify sp_dc auto-detected from active WebView session",
+                                    lastError = null,
+                                )
+                                val respJson = JSONObject().apply {
+                                    put("ok", true)
+                                    put("found", true)
+                                    put("spDc", spDc)
+                                    put("spKey", spKey)
+                                    put("message", "Already signed in — sp_dc auto-copied & connected to SpotUI!")
+                                }
+                                HttpResponse(200, "OK", "application/json", respJson.toString())
+                            }
+                        }
+                    }
                     "/api/spotify/cookie" -> {
                         val raw = parsedJson?.optString("payload").orEmpty().ifBlank { body }
                         val (spDc, spKey) = parseSpotifyCookiesFromText(raw)
@@ -403,9 +448,12 @@ object LocalLoginWebServer {
 
                 <div class="card">
                   <h2>1. Spotify Session (<code>sp_dc</code> or Cookie JSON)</h2>
-                  <div class="sub">Paste raw <code>sp_dc</code> value, header string (<code>sp_dc=...; sp_key=...</code>), or Cookie-Editor JSON array.</div>
+                  <div class="sub">If you are already signed in inside SpotUI's browser, your <code>sp_dc</code> is auto-filled, copied, and connected when this page opens. Or paste <code>sp_dc</code> / Cookie-Editor JSON below.</div>
                   <textarea id="spPayload" rows="3" placeholder="Paste sp_dc value or cookie JSON here..."></textarea>
-                  <button class="primary" onclick="sendJson('/api/spotify/cookie',{payload:document.getElementById('spPayload').value},'spStatus')">Connect Spotify Session</button>
+                  <div class="row">
+                    <button class="primary" onclick="sendJson('/api/spotify/cookie',{payload:document.getElementById('spPayload').value},'spStatus')">Connect Spotify Session</button>
+                    <button class="secondary" type="button" onclick="copySpDc()">Copy sp_dc</button>
+                  </div>
                   <div id="spStatus" class="status"></div>
                 </div>
 
@@ -457,6 +505,73 @@ object LocalLoginWebServer {
                     el.textContent = "Connection error: " + e.message;
                   }
                 }
+                async function copySpDc() {
+                  const val = (document.getElementById('spPayload').value || '').trim();
+                  const el = document.getElementById('spStatus');
+                  if (!val) {
+                    el.className = "status err";
+                    el.textContent = "No sp_dc value to copy yet.";
+                    return;
+                  }
+                  try {
+                    await navigator.clipboard.writeText(val);
+                    el.className = "status";
+                    el.textContent = "sp_dc copied to clipboard!";
+                  } catch (e) {
+                    document.getElementById('spPayload').select();
+                    el.className = "status";
+                    el.textContent = "Selected sp_dc — tap Copy.";
+                  }
+                }
+                let autoSubmittedClipboard = "";
+                async function tryAutoCaptureSession() {
+                  const host = location.hostname;
+                  if (host !== "127.0.0.1" && host !== "localhost") return;
+                  try {
+                    const res = await fetch('/api/spotify/webview-session', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json', 'X-SpotUI-CSRF': CSRF },
+                      body: JSON.stringify({ csrfToken: CSRF })
+                    });
+                    const data = await res.json();
+                    if (data && data.ok && data.found && data.spDc) {
+                      const box = document.getElementById('spPayload');
+                      const el = document.getElementById('spStatus');
+                      if (box && !box.value.trim()) {
+                        box.value = data.spDc;
+                      }
+                      try {
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                          await navigator.clipboard.writeText(data.spDc);
+                        }
+                      } catch (_) {}
+                      if (el) {
+                        el.className = "status";
+                        el.textContent = data.message || "Already signed in — sp_dc copied & connected!";
+                      }
+                      return;
+                    }
+                  } catch (_) {}
+                }
+                async function tryClipboardAutoImport() {
+                  try {
+                    if (!navigator.clipboard || !navigator.clipboard.readText) return;
+                    const txt = (await navigator.clipboard.readText() || "").trim();
+                    if (!txt || txt === autoSubmittedClipboard) return;
+                    const looksSpotify = txt.includes("sp_dc=") || (txt.startsWith("AQ") && txt.length >= 50) || (txt.startsWith("[{") && txt.includes("sp_dc"));
+                    if (!looksSpotify) return;
+                    autoSubmittedClipboard = txt;
+                    const box = document.getElementById('spPayload');
+                    if (box) box.value = txt;
+                    await sendJson('/api/spotify/cookie', { payload: txt }, 'spStatus');
+                  } catch (_) {}
+                }
+                window.DomReady.ready(function() {
+                  tryAutoCaptureSession();
+                });
+                window.addEventListener('focus', function() {
+                  tryClipboardAutoImport();
+                });
               </script>
             </body>
             </html>
@@ -475,6 +590,26 @@ object LocalLoginWebServer {
         SecureRandom().nextBytes(bytes)
         return bytes.joinToString("") { "%02x".format(it) }
     }
+
+    internal fun readSignedInSpotifyWebViewSession(): Pair<String, String> = runCatching {
+        val cm = CookieManager.getInstance()
+        val domains = listOf(
+            "https://open.spotify.com",
+            "https://accounts.spotify.com",
+            "https://spotify.com",
+        )
+        var spDc = ""
+        var spKey = ""
+        for (domain in domains) {
+            val header = cm.getCookie(domain).orEmpty()
+            if (header.isBlank()) continue
+            val (dc, key) = parseSpotifyCookiesFromText(header)
+            if (dc.isNotBlank() && spDc.isBlank()) spDc = dc
+            if (key.isNotBlank() && spKey.isBlank()) spKey = key
+            if (spDc.isNotBlank()) break
+        }
+        spDc to spKey
+    }.getOrDefault("" to "")
 
     fun findLanIpv4Address(): String? = runCatching {
         val interfaces = NetworkInterface.getNetworkInterfaces() ?: return@runCatching null
