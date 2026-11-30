@@ -13,10 +13,12 @@ import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
 import java.io.ByteArrayInputStream
 
 /**
- * Auth-safe WebViewClient for Spotify, Google/Apple SSO, YouTube Music, and Deezer login pages.
- * - Always allows auth/SSO/CDN/CAPTCHA origins so sign-in flows never break
- * - Blocks third-party ad/tracker domains via AdvancedAdBlocker + AuthWebStudioEngine rules
- * - Records TLS/SSL certificate details, handles main-frame errors, and recovers crashed renderers
+ * Auth-safe WebViewClient matching KiduyuTV's working AdBlockerWebViewClient for login pages:
+ * - On auth/SSO/CAPTCHA pages (Spotify, Google, Apple, YT Music, Deezer), only hard ad-network
+ *   domains are blocked — EasyList/EasyPrivacy and heuristic rules never interfere with sign-in.
+ * - Allows internal iframe schemes (`about:`, `blob:`, `data:`, `javascript:`) needed by
+ *   reCAPTCHA, Arkose Labs, and OAuth frames.
+ * - Records TLS/SSL certificate details and handles crashed renderer recovery.
  */
 open class LoginWebViewClient(
     private val enableTrackerBlocking: Boolean = true,
@@ -25,6 +27,9 @@ open class LoginWebViewClient(
     private val onErrorCallback: ((message: String) -> Unit)? = null,
     private val onRenderProcessGoneCallback: ((view: WebView?, detail: RenderProcessGoneDetail?) -> Boolean)? = null,
 ) : WebViewClient() {
+
+    @Volatile
+    private var currentMainFrameUrl: String = ""
 
     private val trackerDomains = setOf(
         "doubleclick.net", "googlesyndication.com", "googleadservices.com",
@@ -46,11 +51,16 @@ open class LoginWebViewClient(
     override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
         val urlStr = request?.url?.toString().orEmpty()
         val host = request?.url?.host?.lowercase()
+        val isAuthPage = AdvancedAdBlocker.isAuthSafeUrl(currentMainFrameUrl)
 
         if (urlStr.isNotBlank() && enableTrackerBlocking && !AdvancedAdBlocker.isAuthSafeUrl(urlStr)) {
-            val blocked = hostMatchesTracker(host) ||
-                AdvancedAdBlocker.shouldBlock(urlStr) ||
-                !AuthWebStudioEngine.shouldAllowUrl(urlStr)
+            val blocked = if (isAuthPage) {
+                hostMatchesTracker(host)
+            } else {
+                hostMatchesTracker(host) ||
+                    AdvancedAdBlocker.shouldBlock(urlStr) ||
+                    !AuthWebStudioEngine.shouldAllowUrl(urlStr)
+            }
             if (blocked) {
                 Log.d("LoginWebViewClient", "Blocked tracker request: $urlStr")
                 val path = request?.url?.path?.lowercase().orEmpty()
@@ -61,7 +71,6 @@ open class LoginWebViewClient(
                 }
             }
         }
-
         return super.shouldInterceptRequest(view, request)
     }
 
@@ -71,14 +80,25 @@ open class LoginWebViewClient(
         val scheme = uri.scheme?.lowercase()
         val host = uri.host?.lowercase()
 
+        if (scheme in setOf("about", "blob", "data", "javascript")) {
+            return false
+        }
+
         if (scheme != null && scheme != "http" && scheme != "https") {
             Log.i("LoginWebViewClient", "Blocked non-http navigation: $scheme://")
             return true
         }
 
-        if (enableTrackerBlocking && !AdvancedAdBlocker.isAuthSafeUrl(urlStr) &&
-            (hostMatchesTracker(host) || AdvancedAdBlocker.shouldBlock(urlStr))
-        ) {
+        if (request.isForMainFrame) {
+            currentMainFrameUrl = urlStr
+        }
+
+        if (AdvancedAdBlocker.isAuthSafeUrl(urlStr)) {
+            AuthWebStudioEngine.shouldAllowUrl(urlStr)
+            return false
+        }
+
+        if (enableTrackerBlocking && (hostMatchesTracker(host) || AdvancedAdBlocker.shouldBlock(urlStr))) {
             Log.i("LoginWebViewClient", "Blocked top-level navigation to tracker domain: $host")
             return true
         }
@@ -89,6 +109,7 @@ open class LoginWebViewClient(
     override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
         super.onPageStarted(view, url, favicon)
         if (!url.isNullOrBlank()) {
+            currentMainFrameUrl = url
             AuthWebStudioEngine.shouldAllowUrl(url)
         }
         onPageStartedCallback?.invoke(view, url)
@@ -98,6 +119,7 @@ open class LoginWebViewClient(
         super.onPageFinished(view, url)
         val currentUrl = url.orEmpty()
         if (currentUrl.isNotBlank()) {
+            currentMainFrameUrl = currentUrl
             AuthWebStudioEngine.recordSslCertificate(currentUrl, view?.certificate)
         }
         onPageFinishedCallback?.invoke(view, url)
