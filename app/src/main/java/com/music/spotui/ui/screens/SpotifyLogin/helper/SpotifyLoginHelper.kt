@@ -23,13 +23,21 @@ enum class LoginUaProfile {
 }
 
 fun resolveLoginUserAgent(context: Context, profile: LoginUaProfile): String {
+    val rawDefault = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull().orEmpty()
+    val chromeVersion = Regex("Chrome/([0-9.]+)").find(rawDefault)?.groupValues?.getOrNull(1) ?: "131.0.0.0"
     return when (profile) {
-        LoginUaProfile.SYSTEM_DEFAULT -> runCatching {
-            WebSettings.getDefaultUserAgent(context)
-        }.getOrNull()?.takeIf { it.contains("AppleWebKit", ignoreCase = true) }
-            ?: "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        LoginUaProfile.MOBILE_CHROME -> "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        LoginUaProfile.DESKTOP_CHROME -> "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+        LoginUaProfile.SYSTEM_DEFAULT -> rawDefault
+            .takeIf { it.contains("AppleWebKit", ignoreCase = true) }
+            ?.replace("; wv)", ")")
+            ?.replace("; wv;", ";")
+            ?.replace(Regex("Version/[0-9.]+\\s*"), "")
+            ?.replace(Regex("\\s{2,}"), " ")
+            ?.trim()
+            ?: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
+        LoginUaProfile.MOBILE_CHROME ->
+            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
+        LoginUaProfile.DESKTOP_CHROME ->
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36"
     }
 }
 
