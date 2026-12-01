@@ -27,10 +27,11 @@ object CacheStorageManager {
         val novaAcTempBytes: Long,
         val otherBytes: Long,
         val orphanedPartCount: Int = 0,
+        val orphanedPartBytes: Long = 0L,
     ) {
         val displaySize: String get() = humanBytes(totalBytes)
         val detail: String
-            get() = "Media ${humanBytes(mediaBytes)} • Artwork ${humanBytes(artworkBytes)} • NovaAc ${humanBytes(novaAcTempBytes)} • Orphans $orphanedPartCount • Other ${humanBytes(otherBytes)}"
+            get() = "Media ${humanBytes(mediaBytes)} • Artwork ${humanBytes(artworkBytes)} • NovaAc ${humanBytes(novaAcTempBytes)} • Orphans $orphanedPartCount (${humanBytes(orphanedPartBytes)}) • Other ${humanBytes(otherBytes)}"
     }
 
     fun summarize(context: Context): Summary {
@@ -45,7 +46,9 @@ object CacheStorageManager {
         ).sumOf(::directorySize)
         val total = directorySize(cacheRoot)
         val accounted = media + artwork + novaAcTemp
-        val orphans = collectOrphanPartFiles(context).size
+        val orphanFiles = collectOrphanPartFiles(context)
+        val orphans = orphanFiles.size
+        val orphanBytes = orphanFiles.sumOf { it.length() }
 
         return Summary(
             totalBytes = total,
@@ -54,6 +57,7 @@ object CacheStorageManager {
             novaAcTempBytes = novaAcTemp.coerceAtMost(total),
             otherBytes = (total - accounted).coerceAtLeast(0L),
             orphanedPartCount = orphans,
+            orphanedPartBytes = orphanBytes,
         )
     }
 

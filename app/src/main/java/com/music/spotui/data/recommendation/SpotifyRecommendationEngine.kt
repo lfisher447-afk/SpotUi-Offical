@@ -4,6 +4,7 @@ import android.util.Log
 import com.metrolist.spotify.Spotify
 import com.metrolist.spotify.models.SpotifyArtist
 import com.metrolist.spotify.models.SpotifyTrack
+import com.music.spotui.data.entity.SongsModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -273,6 +274,92 @@ object SpotifyRecommendationEngine {
             if (lastBuckets.size > 5) lastBuckets.removeAt(0)
         }
         return result
+    }
+
+    /**
+     * Ranks locally cached / offline [SongsModel] tracks by similarity to the seed metadata
+     * (shared artists, album match, keyword overlap, and taste-profile affinity) while
+     * enforcing per-artist diversity so offline autoplay radio stays varied.
+     */
+    fun rankOfflineCandidates(
+        localPool: List<SongsModel>,
+        seedTitle: String,
+        seedArtist: String,
+        seedAlbum: String,
+        limit: Int = 25,
+    ): List<SongsModel> {
+        if (localPool.isEmpty() || limit <= 0) return emptyList()
+
+        val normTitle = seedTitle.trim().lowercase()
+        val normAlbum = seedAlbum.trim().lowercase()
+        val seedArtists = seedArtist.split(",", "&", "feat.", "ft.", "·")
+            .map { it.trim().lowercase() }
+            .filter { it.length >= 2 }
+            .toSet()
+        val seedKeywords = (normTitle + " " + normAlbum)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.length >= 3 }
+            .toSet()
+
+        val filtered = localPool.filterNot { candidate ->
+            normTitle.isNotBlank() &&
+                candidate.title.trim().equals(normTitle, ignoreCase = true) &&
+                (seedArtist.isBlank() || candidate.singer.trim().equals(seedArtist.trim(), ignoreCase = true))
+        }
+        val pool = if (filtered.isNotEmpty()) filtered else localPool
+
+        if (normTitle.isBlank() && seedArtists.isEmpty() && normAlbum.isBlank()) {
+            return pool.shuffled().take(limit)
+        }
+
+        val scored = pool.map { song ->
+            val candidateArtists = song.singer.split(",", "&", "feat.", "ft.", "·")
+                .map { it.trim().lowercase() }
+                .filter { it.length >= 2 }
+                .toSet()
+            val artistMatches = candidateArtists.count { ca ->
+                seedArtists.any { sa -> ca == sa || ca.contains(sa) || sa.contains(ca) }
+            }
+            val albumScore = if (normAlbum.isNotBlank() && song.album.trim().equals(normAlbum, ignoreCase = true)) 1.5f else 0f
+            val candidateTokens = (song.title + " " + song.album)
+                .lowercase()
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 3 }
+                .toSet()
+            val keywordScore = if (seedKeywords.isNotEmpty() && candidateTokens.isNotEmpty()) {
+                seedKeywords.intersect(candidateTokens).size * 0.45f
+            } else 0f
+            val affinityScore = song.artistIds.split(",")
+                .mapNotNull { id -> artistAffinityMap[id.trim()] }
+                .maxOrNull() ?: 0f
+
+            val totalScore = (artistMatches * 3.0f) + albumScore + keywordScore + affinityScore
+            song to totalScore
+        }.sortedByDescending { it.second }
+
+        val diversified = mutableListOf<SongsModel>()
+        val deferred = mutableListOf<SongsModel>()
+        val artistCounts = mutableMapOf<String, Int>()
+        for ((song, _) in scored) {
+            val primaryArtist = song.singer.substringBefore(",").trim().lowercase()
+            val count = artistCounts[primaryArtist] ?: 0
+            if (primaryArtist.isNotEmpty() && count >= MAX_TRACKS_PER_ARTIST) {
+                deferred += song
+            } else {
+                diversified += song
+                if (primaryArtist.isNotEmpty()) {
+                    artistCounts[primaryArtist] = count + 1
+                }
+                if (diversified.size >= limit) break
+            }
+        }
+        if (diversified.size < limit && deferred.isNotEmpty()) {
+            for (song in deferred) {
+                diversified += song
+                if (diversified.size >= limit) break
+            }
+        }
+        return diversified
     }
 
     fun invalidateProfile() {
