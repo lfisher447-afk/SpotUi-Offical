@@ -33,6 +33,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -173,14 +174,25 @@ fun MiniPlayer(navController: NavHostController) {
         darkVibrantColor = color
     }
 
-    var isLiked by remember {
-        mutableStateOf(false)
-    }
+    val likedRev by com.music.spotui.data.preferences.LocalLikedSongsStore.likedRevision.collectAsState()
     val likeState = miniPlayerViewModel.likeState.value
-    LaunchedEffect(likeState, songId) {
-        isLiked = isSongLiked(context, songId.toString())
-    }
     val currentTrack = miniPlayerViewModel.queue.value.firstOrNull { it.id == songId }
+    var isLiked by remember(songId, likedRev, currentTrack?.url) {
+        mutableStateOf(
+            if (currentTrack != null) {
+                com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, currentTrack)
+            } else {
+                isSongLiked(context, songId.toString())
+            }
+        )
+    }
+    LaunchedEffect(likeState, likedRev, songId) {
+        isLiked = if (currentTrack != null) {
+            com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, currentTrack)
+        } else {
+            isSongLiked(context, songId.toString())
+        }
+    }
     var showSavedIn by remember { mutableStateOf(false) }
     if (showSavedIn && currentTrack != null) {
         SavedInSheet(
@@ -355,14 +367,20 @@ fun MiniPlayer(navController: NavHostController) {
                                 Modifier.combinedClickable(
                                     onClick = {
                                         UiSoundEngine.playToggleSound(context, true)
-                                        addLikedSongId(context, songId.toString())
+                                        if (currentTrack != null) {
+                                            com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(context, currentTrack)
+                                        } else {
+                                            addLikedSongId(context, songId.toString())
+                                        }
                                         isLiked = true
                                         miniPlayerViewModel.updateLikeState(!likeState)
-                                        com.music.spotui.data.api.SpotifySync.setTrackSaved(
-                                            context,
-                                            currentTrack?.spotifyTrackId.orEmpty(),
-                                            true,
-                                        )
+                                        if (currentTrack?.spotifyTrackId?.isNotBlank() == true) {
+                                            com.music.spotui.data.api.SpotifySync.setTrackSaved(
+                                                context,
+                                                currentTrack.spotifyTrackId,
+                                                true,
+                                            )
+                                        }
                                     },
                                     onLongClick = {
                                         UiSoundEngine.playTapChime(context)

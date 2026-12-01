@@ -60,6 +60,7 @@ import com.music.spotui.data.entity.ArtistOverviewModel
 import com.music.spotui.data.entity.ArtistTrackUi
 import com.music.spotui.data.entity.ArtistsModel
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.data.preferences.addLikedSongId
 import com.music.spotui.data.preferences.isSongLiked
 import com.music.spotui.data.preferences.removeLikedSongId
@@ -476,8 +477,12 @@ private fun PopularTrackRow(
 ) {
     val context = LocalContext.current
     val song = item.song
-    var isLiked by remember { mutableStateOf(isSongLiked(context, song.id.toString())) }
-    var showSavedIn by remember { mutableStateOf(false) }
+    val likedRev by LocalLikedSongsStore.likedRevision.collectAsState()
+    val likeState = artistViewModel.likeState.value
+    var isLiked by remember(song.id, song.spotifyTrackId, song.url, likedRev) {
+        mutableStateOf(LocalLikedSongsStore.isSongLiked(context, song))
+    }
+    var showSavedIn by remember(song.id) { mutableStateOf(false) }
     if (showSavedIn) {
         SavedInSheet(
             song = song,
@@ -486,8 +491,9 @@ private fun PopularTrackRow(
             onLikedChanged = { isLiked = it },
         )
     }
-    val likeState = artistViewModel.likeState.value
-    LaunchedEffect(likeState) { isLiked = isSongLiked(context, song.id.toString()) }
+    LaunchedEffect(likeState, likedRev, song.id) {
+        isLiked = LocalLikedSongsStore.isSongLiked(context, song)
+    }
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val titleColor =
         if (song.id == artistViewModel.currentSongId.value) Color(AppPalette.toArgb()) else Color.White
@@ -552,9 +558,13 @@ private fun PopularTrackRow(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
-                            if (isLiked) removeLikedSongId(context, song.id.toString())
-                            else addLikedSongId(context, song.id.toString())
-                            isLiked = isSongLiked(context, song.id.toString())
+                            val next = !isLiked
+                            if (next) LocalLikedSongsStore.addLikedSong(context, song)
+                            else LocalLikedSongsStore.removeLikedSong(context, song)
+                            isLiked = next
+                            if (song.spotifyTrackId.isNotBlank()) {
+                                com.music.spotui.data.api.SpotifySync.setTrackSaved(context, song.spotifyTrackId, next)
+                            }
                             artistViewModel.updateLikeState(!artistViewModel.likeState.value)
                         },
                         onLongClick = { showSavedIn = true },

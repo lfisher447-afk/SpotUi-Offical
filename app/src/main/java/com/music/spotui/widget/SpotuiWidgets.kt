@@ -341,14 +341,25 @@ class WidgetLikeAction : ActionCallback {
     ) {
         val current = NowPlayingWidgetStateStore.getState(context) ?: return
         if (current.songId <= 0) return
-        val key = current.songId.toString()
-        val wasLiked = isSongLiked(context, key)
-        if (wasLiked) {
-            removeLikedSongId(context, key)
+        val activeSong = com.music.spotui.di.SongPlayer.getNowPlayingSnapshot(context).queue
+            .firstOrNull { it.id == current.songId }
+        val wasLiked = if (activeSong != null) {
+            com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, activeSong)
         } else {
-            addLikedSongId(context, key)
+            isSongLiked(context, current.songId.toString())
+        }
+        if (activeSong != null) {
+            if (wasLiked) com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(context, activeSong)
+            else com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(context, activeSong)
+        } else {
+            val key = current.songId.toString()
+            if (wasLiked) removeLikedSongId(context, key)
+            else addLikedSongId(context, key)
         }
         val nextLiked = !wasLiked
+        if (activeSong?.spotifyTrackId?.isNotBlank() == true) {
+            com.music.spotui.data.api.SpotifySync.setTrackSaved(context, activeSong.spotifyTrackId, nextLiked)
+        }
         NowPlayingWidgetStateStore.saveState(context, current.copy(isLiked = nextLiked, updatedAtMs = System.currentTimeMillis()))
         WidgetActionRouter.onToggleLike?.invoke(current.songId, nextLiked)
         GlanceWidgetUpdater.refreshAll(context)

@@ -56,6 +56,7 @@ import androidx.navigation.NavController
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.data.preferences.addLikedSongId
 import com.music.spotui.data.preferences.isSongLiked
 import com.music.spotui.data.preferences.removeLikedSongId
@@ -84,8 +85,10 @@ fun SongOptionsSheet(
     val playerViewModel: com.music.spotui.ui.viewmodel.PlayerViewModel =
         androidx.hilt.navigation.compose.hiltViewModel()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var liked by remember { mutableStateOf(isSongLiked(context, song.id.toString())) }
-    var downloaded by remember { mutableStateOf(com.music.spotui.data.preferences.isDownloaded(context, song.id.toString())) }
+    var liked by remember(song.id, song.spotifyTrackId, song.url) {
+        mutableStateOf(LocalLikedSongsStore.isSongLiked(context, song))
+    }
+    var downloaded by remember(song.id) { mutableStateOf(com.music.spotui.data.preferences.isDownloaded(context, song.id.toString())) }
     var downloadingNow by remember { mutableStateOf(com.music.spotui.di.SongPlayer.isDownloading(song.url)) }
     var downloadPct by remember { mutableStateOf(com.music.spotui.di.SongPlayer.downloadProgress(song.url)) }
     // Poll progress while a download is active so the menu row shows live "Downloading… NN%".
@@ -184,11 +187,18 @@ fun SongOptionsSheet(
                 label = if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
                 iconTint = if (liked) Color(AppPalette.toArgb()) else Color.White,
             ) {
-                if (liked) removeLikedSongId(context, song.id.toString())
-                else addLikedSongId(context, song.id.toString())
-                liked = !liked
-                // Mirror the like to the real Spotify account.
-                com.music.spotui.data.api.SpotifySync.setTrackSaved(context, song.spotifyTrackId, liked)
+                val next = !liked
+                if (next) LocalLikedSongsStore.addLikedSong(context, song)
+                else LocalLikedSongsStore.removeLikedSong(context, song)
+                liked = next
+                if (song.spotifyTrackId.isNotBlank()) {
+                    com.music.spotui.data.api.SpotifySync.setTrackSaved(context, song.spotifyTrackId, liked)
+                }
+                android.widget.Toast.makeText(
+                    context,
+                    if (next) "Saved '${song.title}' to Liked Songs" else "Removed from Liked Songs",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
             }
             SongMenuRow(
                 icon = if (downloaded) Icons.Default.CheckCircle else ImageVector.vectorResource(R.drawable.ic_download),

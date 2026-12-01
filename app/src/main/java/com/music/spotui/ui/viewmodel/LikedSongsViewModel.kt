@@ -5,12 +5,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.di.CurrentSongState
 import com.music.spotui.ui.repository.AppRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -42,6 +44,15 @@ class LikedSongsViewModel @Inject constructor(
     }
 
     init {
+        refresh()
+        viewModelScope.launch(Dispatchers.IO) {
+            LocalLikedSongsStore.likedRevision.drop(1).collect {
+                refresh()
+            }
+        }
+    }
+
+    fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
             repository.provideLikedSongs().collect { _songs.value = it }
         }

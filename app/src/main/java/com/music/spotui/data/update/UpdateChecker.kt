@@ -525,7 +525,7 @@ object UpdateChecker {
             else -> inlineSha
         }
         val (sigId, sigSrc) = extractSigningMetadata(releaseBody)
-        val buildNum = extractBuildNumber("$releaseTitle\n${apkMeta?.name.orEmpty()}\n$releaseBody")
+        val buildNum = extractBuildNumber("$tag\n$releaseTitle\n${apkMeta?.name.orEmpty()}\n$releaseBody")
         val isPrerelease = json.optBoolean("prerelease", false)
         return UpdateInfo(
             version = version,
@@ -639,9 +639,10 @@ object UpdateChecker {
     internal fun extractBuildNumber(text: String): Long {
         if (text.isBlank()) return 0L
         val patterns = listOf(
-            Regex("""Build\s*Number[\s*_`=:|-]*(\d{4,15})""", RegexOption.IGNORE_CASE),
-            Regex("""versionCode[\s*_`=:|-]*(\d{4,15})""", RegexOption.IGNORE_CASE),
-            Regex("""\bbuild[\s#_-]*(\d{6,15})\b""", RegexOption.IGNORE_CASE),
+            Regex("""Build\s*Number[\s*_`=:|-]*(\d{1,15})""", RegexOption.IGNORE_CASE),
+            Regex("""versionCode[\s*_`=:|-]*(\d{1,15})""", RegexOption.IGNORE_CASE),
+            Regex("""(?:^|[\s._+-])b(?:uild)?[\s#_:=-]*(\d{4,15})\b""", RegexOption.IGNORE_CASE),
+            Regex("""\bbuild[\s#_-]+(\d{1,15})\b""", RegexOption.IGNORE_CASE),
         )
         for (pattern in patterns) {
             val found = pattern.find(text)?.groupValues?.getOrNull(1)?.toLongOrNull()

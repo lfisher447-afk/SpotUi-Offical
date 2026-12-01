@@ -19,7 +19,19 @@ data class SongsModel(
     // Comma-separated artist IDs matching the order of names in [singer].
     // Populated from Spotify's API so tapping a specific artist in the player
     // navigates to the correct artist page.
-    val artistIds : String = ""
+    val artistIds : String = "",
+    // Media kind classification: "track", "video", "episode", or "local".
+    val mediaType : String = "track",
+    // True when this entry represents a YouTube / music video rather than audio-only track.
+    val isVideo : Boolean = false,
 ){
     constructor() : this(-1 ,"" ,"" ,"" ,"" ,"", "")
+
+    val resolvedMediaKind: String
+        get() = when {
+            isVideo || mediaType.equals("video", ignoreCase = true) -> "video"
+            url.startsWith("episode:", ignoreCase = true) || mediaType.equals("episode", ignoreCase = true) -> "episode"
+            url.startsWith("file://", ignoreCase = true) || url.startsWith("/") -> "local"
+            else -> mediaType.ifBlank { "track" }
+        }
 }

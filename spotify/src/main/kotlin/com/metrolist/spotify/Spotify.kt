@@ -61,6 +61,50 @@ object Spotify {
     @Volatile
     var accessToken: String? = null
 
+    @Volatile
+    var globalRateLimitUntilMs: Long = 0L
+        private set
+
+    @Volatile
+    var meTopRateLimitUntilMs: Long = 0L
+        private set
+
+    fun isGlobalRateLimited(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs < globalRateLimitUntilMs
+
+    fun isTopEndpointRateLimited(nowMs: Long = System.currentTimeMillis()): Boolean =
+        nowMs < meTopRateLimitUntilMs || isGlobalRateLimited(nowMs)
+
+    fun recordRateLimitCooldown(retryAfterSec: Long, isTopEndpoint: Boolean = false) {
+        val clampedSec = retryAfterSec.coerceIn(2L, 300L)
+        val until = System.currentTimeMillis() + (clampedSec * 1000L)
+        if (isTopEndpoint) {
+            if (until > meTopRateLimitUntilMs) meTopRateLimitUntilMs = until
+        } else {
+            if (until > globalRateLimitUntilMs) globalRateLimitUntilMs = until
+        }
+    }
+
+    fun clearRateLimitCooldowns() {
+        globalRateLimitUntilMs = 0L
+        meTopRateLimitUntilMs = 0L
+    }
+
+    fun isOfflineNetworkError(error: Throwable?): Boolean {
+        var cur = error
+        while (cur != null) {
+            if (cur is java.net.UnknownHostException ||
+                cur is java.net.ConnectException ||
+                cur is java.net.NoRouteToHostException ||
+                cur is java.net.SocketTimeoutException
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
     private const val GQL_URL = "https://api-partner.spotify.com/pathfinder/v2/query"
 
     private fun randomUserAgent(): String {
@@ -300,7 +344,8 @@ object Spotify {
             }
             if (response.status == HttpStatusCode.TooManyRequests) {
                 val retryAfter = response.headers["Retry-After"]?.toLongOrNull() ?: (2L * (attempt + 1))
-                if (attempt < maxRetries - 1) {
+                recordRateLimitCooldown(retryAfter, isTopEndpoint = false)
+                if (attempt < maxRetries - 1 && retryAfter <= 4L) {
                     log("W", "GQL $operationName -> 429, waiting ${retryAfter}s (attempt ${attempt + 1}/$maxRetries)")
                     delay(retryAfter * 1000)
                     continue
@@ -366,6 +411,7 @@ object Spotify {
             }
             if (response.status == HttpStatusCode.TooManyRequests) {
                 val retryAfter = response.headers["Retry-After"]?.toLongOrNull() ?: (2L * (attempt + 1))
+                recordRateLimitCooldown(retryAfter, isTopEndpoint = endpoint.startsWith("me/top"))
                 if (failFastOn429 || retryAfter > maxRetryDelaySec) {
                     log("W", "REST $endpoint -> 429, failing fast (retryAfter=${retryAfter}s)")
                     throw SpotifyException(429, "Rate limited", retryAfterSec = retryAfter)
@@ -1398,7 +1444,11 @@ object Spotify {
         offset: Int = 0,
     ): Result<SpotifyPaging<SpotifyTrack>> =
         runCatching {
-            authenticatedGet("me/top/tracks") {
+            if (isTopEndpointRateLimited()) {
+                val remSec = ((maxOf(meTopRateLimitUntilMs, globalRateLimitUntilMs) - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+                throw SpotifyException(429, "Spotify topTracks cooldown (${remSec}s)", retryAfterSec = remSec)
+            }
+            authenticatedGet("me/top/tracks", failFastOn429 = true) {
                 parameter("time_range", timeRange)
                 parameter("limit", limit)
                 parameter("offset", offset)
@@ -1413,7 +1463,11 @@ object Spotify {
         offset: Int = 0,
     ): Result<SpotifyPaging<SpotifyArtist>> =
         runCatching {
-            authenticatedGet("me/top/artists") {
+            if (isTopEndpointRateLimited()) {
+                val remSec = ((maxOf(meTopRateLimitUntilMs, globalRateLimitUntilMs) - System.currentTimeMillis()) / 1000L).coerceAtLeast(1L)
+                throw SpotifyException(429, "Spotify topArtists cooldown (${remSec}s)", retryAfterSec = remSec)
+            }
+            authenticatedGet("me/top/artists", failFastOn429 = true) {
                 parameter("time_range", timeRange)
                 parameter("limit", limit)
                 parameter("offset", offset)

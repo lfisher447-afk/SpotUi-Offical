@@ -333,8 +333,8 @@ fun SettingsScreen(navController: NavController) {
     var mrbeanReadSeconds by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNetworkSettings.readTimeoutMs(context) / 1_000f) }
     var mrbeanChunkMiB by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNetworkSettings.chunkMiB(context).toFloat()) }
     var mrbeanRetries by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNetworkSettings.rangeRetries(context).toFloat()) }
-    var mrbeanSectionExpanded by rememberSaveable { mutableStateOf(false) }
-    var novaAcMrbeanSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var mrbeanSectionExpanded by rememberSaveable { mutableStateOf(true) }
+    var novaAcMrbeanSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var novaAcMrbeanSnapshot by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)) }
     var novaAcMrbeanSummary by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNovaAcController.lastSummary(context)) }
     var novaAcRecoveries by remember { mutableStateOf(NovaAcExportManager.listRecoverableArchives(context)) }
@@ -364,7 +364,7 @@ fun SettingsScreen(navController: NavController) {
     var oneUiSquircle by remember { mutableStateOf(com.music.spotui.data.preferences.isOneUiSquircleIcons(context)) }
     var explicitSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var oneUiSectionExpanded by rememberSaveable { mutableStateOf(true) }
-    var networkSessionSectionExpanded by rememberSaveable { mutableStateOf(false) }
+    var networkSessionSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var permissionsSectionExpanded by rememberSaveable { mutableStateOf(false) }
 
     val authState by AuthSessionStore.authStateFlow.collectAsStateWithLifecycle()
@@ -737,69 +737,80 @@ fun SettingsScreen(navController: NavController) {
 
             Column(modifier = Modifier.fillMaxSize()) {
                 if (!isMediumScreen) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0xFF0C0F16))
-                            .horizontalScroll(railScrollState)
                             .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SettingsSideTab.entries.forEach { tab ->
-                            val selected = activeSideTab == tab
+                        SettingsSideTab.entries.chunked(3).forEach { rowTabs ->
                             Row(
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(
-                                        if (selected) {
-                                            Brush.horizontalGradient(
-                                                listOf(AppPalette.copy(alpha = 0.28f), AppPalette.copy(alpha = 0.12f)),
-                                            )
-                                        } else {
-                                            Brush.horizontalGradient(listOf(Color(0xFF141824), Color(0xFF11141E)))
-                                        },
-                                    )
-                                    .border(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) AppPalette.copy(alpha = 0.85f) else Color(0xFF202636),
-                                        shape = RoundedCornerShape(16.dp),
-                                    )
-                                    .clickable {
-                                        UiSoundEngine.playTapChime(context)
-                                        activeSideTab = tab
-                                    }
-                                    .testTag("settings_side_tab_${tab.name.lowercase()}")
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.title,
-                                    tint = if (selected) AppPalette else Color(0xFFB5BECE),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = tab.shortLabel,
-                                    color = if (selected) Color.White else Color(0xFF9EA8BA),
-                                    fontSize = 12.sp,
-                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                    maxLines = 1,
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (selected) AppPalette else Color(0xFF1C2232))
-                                        .padding(horizontal = 5.dp, vertical = 2.dp),
-                                ) {
-                                    Text(
-                                        text = tab.badge,
-                                        color = if (selected) Color.Black else Color(0xFF8C97AD),
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.ExtraBold,
-                                    )
+                                rowTabs.forEach { tab ->
+                                    val selected = activeSideTab == tab
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(
+                                                if (selected) {
+                                                    Brush.horizontalGradient(
+                                                        listOf(AppPalette.copy(alpha = 0.28f), AppPalette.copy(alpha = 0.12f)),
+                                                    )
+                                                } else {
+                                                    Brush.horizontalGradient(listOf(Color(0xFF141824), Color(0xFF11141E)))
+                                                },
+                                            )
+                                            .border(
+                                                width = if (selected) 1.5.dp else 1.dp,
+                                                color = if (selected) AppPalette.copy(alpha = 0.85f) else Color(0xFF202636),
+                                                shape = RoundedCornerShape(14.dp),
+                                            )
+                                            .clickable {
+                                                UiSoundEngine.playTapChime(context)
+                                                activeSideTab = tab
+                                            }
+                                            .testTag("settings_side_tab_${tab.name.lowercase()}")
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = tab.icon,
+                                            contentDescription = tab.title,
+                                            tint = if (selected) AppPalette else Color(0xFFB5BECE),
+                                            modifier = Modifier.size(16.dp),
+                                        )
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(
+                                            text = tab.shortLabel,
+                                            color = if (selected) Color.White else Color(0xFF9EA8BA),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (selected) AppPalette else Color(0xFF1C2232))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                text = tab.badge,
+                                                color = if (selected) Color.Black else Color(0xFF8C97AD),
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -893,15 +904,21 @@ fun SettingsScreen(navController: NavController) {
                         )
                     }
 
-                    // Material 3 Expressive Detail Content Pane (100% width on phones, responsive max width on tablets)
-                    Column(
+                    // Material 3 Expressive Detail Content Pane (100% width on phones, centered responsive max width on tablets/landscape)
+                    Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
-                            .verticalScroll(rightPaneScrollState)
-                            .padding(horizontal = if (isExpandedScreen) 24.dp else 14.dp, vertical = 10.dp)
-                            .padding(bottom = 200.dp),
+                            .verticalScroll(rightPaneScrollState),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 860.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = if (isExpandedScreen) 24.dp else 14.dp, vertical = 10.dp)
+                                .padding(bottom = 200.dp),
+                        ) {
                 // Expressive Category Hero Card
                 Box(
                     modifier = Modifier
@@ -1693,6 +1710,100 @@ fun SettingsScreen(navController: NavController) {
             }
 
             if (showTab(SettingsSideTab.TURBO)) {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFF131B29),
+                border = BorderStroke(1.dp, AppPalette.copy(alpha = 0.45f)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .testTag("turbo_command_center_banner"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Bolt,
+                            contentDescription = "Turbo Command Center",
+                            tint = AppPalette,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Turbo Command Center · Lightning Pipeline",
+                                color = Color.White,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                            Text(
+                                text = "${novaAcMrbeanSnapshot.effectiveWorkerCount} NovaAc workers · ${mrbeanConcurrentDownloads.toInt()}×${mrbeanParallelChunks.toInt()} MrBean slices · DoH ${dnsPreset.name}",
+                                color = Color(0xFF9ED4FF),
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                novaAcMrbeanSectionExpanded = true
+                                mrbeanSectionExpanded = true
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, AppPalette.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("turbo_expand_engines_btn"),
+                        ) {
+                            Text("NovaAc & MrBean", color = AppPalette, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                if (!isOptimizingCache) {
+                                    isOptimizingCache = true
+                                    scope.launch(Dispatchers.IO) {
+                                        val before = CacheStorageManager.summarize(context).totalBytes
+                                        val purged = CacheStorageManager.purgeOrphanedTempFiles(context, maxAgeMs = 0L)
+                                        val evicted = CacheStorageManager.autoEvictExcessCache(context, 400L * 1024L * 1024L)
+                                        val after = CacheStorageManager.summarize(context).totalBytes
+                                        val freed = (before - after).coerceAtLeast(evicted)
+                                        withContext(Dispatchers.Main) {
+                                            refreshCacheSummary()
+                                            isOptimizingCache = false
+                                            android.widget.Toast.makeText(
+                                                context,
+                                                "Turbo cache optimized (${CacheStorageManager.humanBytes(freed)} freed, $purged temp cleaned)",
+                                                android.widget.Toast.LENGTH_SHORT,
+                                            ).show()
+                                        }
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, Color(0xFF394258)),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("turbo_quick_optimize_cache_btn"),
+                        ) {
+                            Text(
+                                text = if (isOptimizingCache) "Optimizing…" else "Optimize Cache",
+                                color = Color.White,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
             CollapsibleSettingsSection(
                 title = "Explicit Content & Playback Protection",
                 subtitle = "Manage explicit music, 'E' badges, and YouTube age-verification bypass",
@@ -4216,6 +4327,7 @@ fun SettingsScreen(navController: NavController) {
             )
             }
             Spacer(Modifier.height(40.dp))
+            }
             }
             }
             }

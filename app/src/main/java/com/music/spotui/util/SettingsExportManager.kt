@@ -46,12 +46,13 @@ enum class SettingsExportCategory(
     UI_THEMES(
         id = "ui_themes",
         title = "Appearance, Themes & UI",
-        description = "Theme studio presets, custom colors, typography, navigation layout, UI sounds, and widget state",
+        description = "Theme studio presets, custom colors, typography, navigation layout, sort orders, and widget state",
         prefNames = listOf(
             "spotui_theme_studio",
             "spotui_experience_prefs",
             "spotui_widget_state",
             "spotui_config_store",
+            "PlaylistSorts",
         ),
     ),
     FLOATER_TRANSLATOR(
@@ -77,9 +78,10 @@ enum class SettingsExportCategory(
     NETWORK_UPDATER(
         id = "network_updater",
         title = "Updater, Links & Backup Config",
-        description = "GitHub release repo URL, build-number update behavior, default link handlers, and auto-backup folder URI",
+        description = "GitHub release repo URL, build-number update filters, default link handlers, and auto-backup folder URI",
         prefNames = listOf(
             "update_prefs",
+            "filter_updates",
             "default_link_prefs",
             "BackupPrefs",
         ),

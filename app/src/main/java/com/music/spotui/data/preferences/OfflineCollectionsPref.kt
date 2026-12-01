@@ -28,9 +28,13 @@ object OfflineCollectionsPref {
         put("explicit", explicit)
         put("durationMs", durationMs)
         put("artistIds", artistIds)
+        put("mediaType", mediaType)
+        put("isVideo", isVideo)
     }
 
     private fun parseSongFromObj(o: JSONObject): SongsModel? = runCatching {
+        val mediaType = o.optString("mediaType", "track").ifBlank { "track" }
+        val isVideo = o.optBoolean("isVideo", mediaType.equals("video", ignoreCase = true))
         SongsModel(
             id = o.getInt("id"),
             title = o.getString("title"),
@@ -42,6 +46,8 @@ object OfflineCollectionsPref {
             explicit = o.optBoolean("explicit", false),
             durationMs = o.optInt("durationMs", 0),
             artistIds = o.optString("artistIds", ""),
+            mediaType = if (isVideo) "video" else mediaType,
+            isVideo = isVideo,
         )
     }.getOrNull()
 

@@ -115,7 +115,7 @@ internal fun buildConfiguredLoginWebViewHost(
         AuthWebStudioEngine.initAdBlocker(activity)
         val wv = WebViewKit.createLoginWebView(context = activity).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setBackgroundColor(Color.parseColor("#111521"))
+            setBackgroundColor(Color.WHITE)
             webChromeClient = object : WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     progressBar.progress = newProgress
@@ -160,6 +160,7 @@ internal fun buildConfiguredLoginWebViewHost(
                 },
                 onPageFinishedCallback = { view, url ->
                     progressBar.visibility = View.GONE
+                    WebViewKit.attachBlankRenderWatchdog(view)
                     val finalUrl = url ?: initialUrl
                     if (!AdvancedAdBlocker.isAuthSafeUrl(finalUrl)) {
                         view?.evaluateJavascript(AuthBrowserWebLibs.buildSafeRuntimeScript(), null)

@@ -1122,14 +1122,24 @@ class PlaybackService : MediaLibraryService() {
                 ACTION_FAVORITE -> {
                     val songId = currentSongState.songId.value
                     if (songId > 0) {
-                        val key = songId.toString()
-                        val likedNow = com.music.spotui.data.preferences.isSongLiked(applicationContext, key)
-                        if (likedNow) {
-                            com.music.spotui.data.preferences.removeLikedSongId(applicationContext, key)
+                        val activeSong = currentSongState.queue.value.firstOrNull { it.id == songId }
+                        val likedNow = if (activeSong != null) {
+                            com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(applicationContext, activeSong)
                         } else {
-                            com.music.spotui.data.preferences.addLikedSongId(applicationContext, key)
+                            com.music.spotui.data.preferences.isSongLiked(applicationContext, songId.toString())
+                        }
+                        if (activeSong != null) {
+                            if (likedNow) com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(applicationContext, activeSong)
+                            else com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(applicationContext, activeSong)
+                        } else {
+                            val key = songId.toString()
+                            if (likedNow) com.music.spotui.data.preferences.removeLikedSongId(applicationContext, key)
+                            else com.music.spotui.data.preferences.addLikedSongId(applicationContext, key)
                         }
                         val nextLiked = !likedNow
+                        if (activeSong?.spotifyTrackId?.isNotBlank() == true) {
+                            com.music.spotui.data.api.SpotifySync.setTrackSaved(applicationContext, activeSong.spotifyTrackId, nextLiked)
+                        }
                         currentSongState.updateLikeState(nextLiked)
                         mediaSession?.setCustomLayout(
                             buildCustomLayout(isLiked = nextLiked, isShuffled = currentSongState.shuffle.value)

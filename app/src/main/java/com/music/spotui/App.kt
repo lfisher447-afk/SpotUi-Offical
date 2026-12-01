@@ -133,50 +133,61 @@ fun App() {
         )
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        topBar = {
-            MainTopNavigation(
-                navController = navController,
-                visible = bottomBarState.value && useTopNavigation,
-                compact = compactUi,
-                cornerRadius = cornerRadius,
-                onSearchReselected = { searchFocusTrigger++ },
-            )
-        },
-        bottomBar = {
-            if (useBottomNavigation) {
-                MainBottomNavigation(
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val wideLayout = maxWidth >= 600.dp
+        val effectiveUseSideNav = useSideNavigation || (useBottomNavigation && wideLayout)
+        val effectiveSideMode = if (useSideNavigation) {
+            navigationMode
+        } else {
+            com.music.spotui.data.preferences.NavigationMode.NAVIGATION_RAIL
+        }
+        val effectiveUseBottomNav = useBottomNavigation && !wideLayout
+
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            topBar = {
+                MainTopNavigation(
                     navController = navController,
-                    bottomBarState = bottomBarState,
-                    bottomBarPlayerState = bottomBarPlayerState,
+                    visible = bottomBarState.value && useTopNavigation,
                     compact = compactUi,
                     cornerRadius = cornerRadius,
                     onSearchReselected = { searchFocusTrigger++ },
                 )
-            }
-        },
-    ) { padding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            if (useSideNavigation) {
-                MainSideNavigation(
-                    navController = navController,
-                    mode = navigationMode,
-                    visible = bottomBarState.value,
-                    compact = compactUi,
-                    cornerRadius = cornerRadius,
-                    onSearchReselected = { searchFocusTrigger++ },
+            },
+            bottomBar = {
+                if (effectiveUseBottomNav) {
+                    MainBottomNavigation(
+                        navController = navController,
+                        bottomBarState = bottomBarState,
+                        bottomBarPlayerState = bottomBarPlayerState,
+                        compact = compactUi,
+                        cornerRadius = cornerRadius,
+                        onSearchReselected = { searchFocusTrigger++ },
+                    )
+                }
+            },
+        ) { padding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+            ) {
+                if (effectiveUseSideNav) {
+                    MainSideNavigation(
+                        navController = navController,
+                        mode = effectiveSideMode,
+                        visible = bottomBarState.value,
+                        compact = compactUi,
+                        cornerRadius = cornerRadius,
+                        onSearchReselected = { searchFocusTrigger++ },
+                    )
+                }
+                MyNavHost(
+                    navHostController = navController,
+                    searchFocusTrigger = searchFocusTrigger,
+                    modifier = Modifier.weight(1f),
                 )
             }
-            MyNavHost(
-                navHostController = navController,
-                searchFocusTrigger = searchFocusTrigger,
-                modifier = Modifier.weight(1f),
-            )
         }
     }
 }

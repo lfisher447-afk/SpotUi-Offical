@@ -210,7 +210,7 @@ fun SettingsBackupExportSection(
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            text = "Playlists, liked songs/albums, followed artists, history, Room catalog, EQ profiles, bookmarks & all settings",
+                            text = "Playlists, liked tracks & videos, PlaylistSorts, albums, followed artists, history, Room catalog, EQ profiles, bookmarks & all settings",
                             color = Color(0xFF9EA8BC),
                             fontSize = 11.5.sp,
                         )

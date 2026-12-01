@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         AppDiagnostics.info("MainActivity", "onCreate")
-        runCatching { this.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT) }
+        // Allow full adaptive portrait + landscape rotation across phones, foldables, and tablets.
 
         // Connect MediaSessionController via SessionToken + MediaController.Builder.buildAsync():
         // bootstraps the MediaLibraryService, system media notification, and One UI Now Bar cleanly.

@@ -1,7 +1,11 @@
 package com.music.spotui.data.api
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.Log
+import com.metrolist.innertube.YouTube
+import com.metrolist.innertube.models.SongItem
 import com.metrolist.spotify.Spotify
 import com.metrolist.spotify.models.SpotifyAlbum
 import com.metrolist.spotify.models.SpotifyArtist
@@ -17,7 +21,10 @@ import com.music.spotui.data.entity.HomeItem
 import com.music.spotui.data.entity.HomeSection
 import com.music.spotui.data.entity.SearchResults
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -115,10 +122,152 @@ class Api @Inject constructor(
         id = id,
     )
 
+    private fun isNetworkOnline(): Boolean = runCatching {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return true
+        val net = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(net) ?: return false
+        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+    }.getOrDefault(true)
+
+    private fun SongItem.toYouTubeSongModel(forceVideo: Boolean): SongsModel {
+        val artistLine = artists.joinToString(", ") { it.name }.ifBlank { "YouTube" }
+        val isVid = forceVideo || isVideoSong
+        return SongsModel(
+            id = stableId("yt:$id"),
+            title = title.take(128),
+            album = album?.name.orEmpty(),
+            singer = artistLine,
+            coverUri = thumbnail,
+            url = "https://music.youtube.com/watch?v=$id",
+            explicit = com.music.spotui.util.ExplicitContentDetector.detectExplicit(
+                apiExplicit = explicit,
+                title = title,
+                album = album?.name,
+            ),
+            durationMs = (duration ?: 0) * 1000,
+            mediaType = if (isVid) "video" else "track",
+            isVideo = isVid,
+        )
+    }
+
+    private fun collectLocalOfflineSongs(): List<SongsModel> {
+        val downloaded = com.music.spotui.data.preferences.getDownloadedSongs(context)
+        val localLiked = LocalLikedSongsStore.getLocallyLikedSongs(context)
+        val localPlaylists = com.music.spotui.data.preferences.LocalPlaylistPref.getLocalPlaylists(context)
+            .flatMap { it.songs }
+        val offlineCollections = com.music.spotui.data.preferences.OfflineCollectionsPref.getOfflineCollections(context)
+            .flatMap { it.songs }
+        return (downloaded + localLiked + localPlaylists + offlineCollections)
+            .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+    }
+
+    private fun searchLocalCatalog(query: String): SearchResults {
+        val q = query.trim().lowercase()
+        val localSongs = collectLocalOfflineSongs().filter { s ->
+            s.title.lowercase().contains(q) ||
+                s.singer.lowercase().contains(q) ||
+                s.album.lowercase().contains(q)
+        }
+        val (videos, tracks) = localSongs.partition { it.isVideo || it.mediaType.equals("video", ignoreCase = true) }
+        val albums = com.music.spotui.data.preferences.OfflineCollectionsPref.getOfflineCollections(context)
+            .filter { !it.isPlaylist && (it.name.lowercase().contains(q) || it.artists.lowercase().contains(q)) }
+            .map { col ->
+                AlbumsModel(
+                    id = stableId("offline_album:${col.id}"),
+                    artists = col.artists,
+                    coverUri = col.coverUri,
+                    name = col.name,
+                    time = "Offline",
+                )
+            }
+        return SearchResults(songs = tracks.take(30), videos = videos.take(20), albums = albums.take(15))
+    }
+
+    private fun saveOfflineHomeCache(model: HomeFeedModel) {
+        runCatching {
+            val sectionsJson = org.json.JSONArray()
+            model.sections.forEach { sec ->
+                val itemsJson = org.json.JSONArray()
+                sec.items.forEach { item ->
+                    val o = org.json.JSONObject()
+                    when (item) {
+                        is HomeItem.Album -> {
+                            o.put("kind", "album")
+                            o.put("name", item.name)
+                            o.put("imageUrl", item.imageUrl)
+                            o.put("subtitle", item.subtitle)
+                            o.put("artists", item.artists)
+                        }
+                        is HomeItem.Artist -> {
+                            o.put("kind", "artist")
+                            o.put("name", item.name)
+                            o.put("imageUrl", item.imageUrl)
+                            o.put("id", item.id)
+                        }
+                        is HomeItem.Playlist -> {
+                            o.put("kind", "playlist")
+                            o.put("name", item.name)
+                            o.put("imageUrl", item.imageUrl)
+                            o.put("subtitle", item.subtitle)
+                            o.put("id", item.id)
+                        }
+                    }
+                    itemsJson.put(o)
+                }
+                sectionsJson.put(
+                    org.json.JSONObject().put("title", sec.title).put("items", itemsJson)
+                )
+            }
+            val payload = org.json.JSONObject()
+                .put("greeting", model.greeting)
+                .put("sections", sectionsJson)
+                .toString()
+            context.getSharedPreferences("OfflineFeedCache", Context.MODE_PRIVATE)
+                .edit().putString("home_feed", payload).apply()
+        }
+    }
+
+    private fun loadOfflineHomeCache(): HomeFeedModel? = runCatching {
+        val raw = context.getSharedPreferences("OfflineFeedCache", Context.MODE_PRIVATE)
+            .getString("home_feed", null) ?: return null
+        val root = org.json.JSONObject(raw)
+        val sectionsArr = root.getJSONArray("sections")
+        val sections = buildList {
+            for (i in 0 until sectionsArr.length()) {
+                val sec = sectionsArr.getJSONObject(i)
+                val itemsArr = sec.getJSONArray("items")
+                val items = buildList {
+                    for (j in 0 until itemsArr.length()) {
+                        val o = itemsArr.getJSONObject(j)
+                        when (o.optString("kind")) {
+                            "album" -> add(HomeItem.Album(o.getString("name"), o.optString("imageUrl"), o.optString("subtitle"), o.optString("artists")))
+                            "artist" -> add(HomeItem.Artist(o.getString("name"), o.optString("imageUrl"), o.optString("id")))
+                            "playlist" -> add(HomeItem.Playlist(o.getString("name"), o.optString("imageUrl"), o.optString("subtitle"), o.optString("id")))
+                        }
+                    }
+                }
+                if (items.isNotEmpty()) add(HomeSection(sec.optString("title"), items))
+            }
+        }
+        if (sections.isEmpty()) null else HomeFeedModel(root.optString("greeting"), sections)
+    }.getOrNull()
+
     suspend fun getAlbums(): Flow<Response<List<AlbumsModel>>> = flow {
         HomeCache.albums?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!SpotifyTokenProvider.ensureToken(context)) {
-            if (HomeCache.albums == null) emit(Response.Error("Spotify not authenticated — set sp_dc cookie"))
+        val offlineFallbackAlbums = com.music.spotui.data.preferences.OfflineCollectionsPref
+            .getOfflineCollections(context)
+            .filterNot { it.isPlaylist }
+            .map { AlbumsModel(stableId("offline_album:${it.id}"), it.artists, it.coverUri, it.name, "Offline") }
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) {
+            if (HomeCache.albums == null) {
+                if (offlineFallbackAlbums.isNotEmpty()) {
+                    HomeCache.albums = offlineFallbackAlbums
+                    emit(Response.Success(offlineFallbackAlbums))
+                } else {
+                    emit(Response.Error("Offline — saved albums unavailable"))
+                }
+            }
             return@flow
         }
         Spotify.newReleases(limit = 20).fold(
@@ -129,14 +278,17 @@ class Api @Inject constructor(
             },
             onFailure = {
                 Log.e("Api", "getAlbums failed", it)
-                if (HomeCache.albums == null) emit(Response.Error(it.message ?: "error"))
+                if (HomeCache.albums == null) {
+                    if (offlineFallbackAlbums.isNotEmpty()) emit(Response.Success(offlineFallbackAlbums))
+                    else emit(Response.Error(it.message ?: "error"))
+                }
             },
         )
     }
 
     /** Artists the user follows on Spotify (library "Artists" filter). */
     suspend fun getFollowedArtists(): List<ArtistsModel> {
-        if (!SpotifyTokenProvider.ensureToken(context)) return emptyList()
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) return emptyList()
         return fetchAllPages { offset -> Spotify.myArtists(limit = 50, offset = offset) }
             .map { it.toArtistModel() }
             .also { if (it.isEmpty()) Log.d("Api", "getFollowedArtists: none") }
@@ -144,8 +296,21 @@ class Api @Inject constructor(
 
     suspend fun getArtists(): Flow<Response<List<ArtistsModel>>> = flow {
         HomeCache.artists?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!SpotifyTokenProvider.ensureToken(context)) {
-            if (HomeCache.artists == null) emit(Response.Error("Spotify not authenticated — set sp_dc cookie"))
+        val offlineArtists = collectLocalOfflineSongs()
+            .flatMap { s -> s.singer.split(',').map { it.trim() } }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .take(16)
+            .map { name -> ArtistsModel(name = name, coverUri = "", id = "") }
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) {
+            if (HomeCache.artists == null) {
+                if (offlineArtists.isNotEmpty()) {
+                    HomeCache.artists = offlineArtists
+                    emit(Response.Success(offlineArtists))
+                } else {
+                    emit(Response.Error("Offline — top artists unavailable"))
+                }
+            }
             return@flow
         }
         Spotify.topArtists(limit = 20).fold(
@@ -156,7 +321,10 @@ class Api @Inject constructor(
             },
             onFailure = {
                 Log.e("Api", "getArtists failed", it)
-                if (HomeCache.artists == null) emit(Response.Error(it.message ?: "error"))
+                if (HomeCache.artists == null) {
+                    if (offlineArtists.isNotEmpty()) emit(Response.Success(offlineArtists))
+                    else emit(Response.Error(it.message ?: "error"))
+                }
             },
         )
     }
@@ -178,9 +346,23 @@ class Api @Inject constructor(
      * etc. Process-cached like the other home feeds for instant re-entry.
      */
     suspend fun getHomeFeed(): Flow<Response<HomeFeedModel>> = flow {
-        HomeCache.home?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
-        if (!SpotifyTokenProvider.ensureToken(context)) {
-            if (HomeCache.home == null) emit(Response.Error("Spotify not authenticated — set sp_dc cookie"))
+        val cached = HomeCache.home ?: loadOfflineHomeCache()?.also { HomeCache.home = it }
+        cached?.let { emit(Response.Success(it)) } ?: emit(Response.Loading())
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) {
+            if (cached == null) {
+                val offlineCollections = com.music.spotui.data.preferences.OfflineCollectionsPref.getOfflineCollections(context)
+                if (offlineCollections.isNotEmpty()) {
+                    val items = offlineCollections.map { col ->
+                        if (col.isPlaylist) HomeItem.Playlist(col.name, col.coverUri, "Available offline", col.id)
+                        else HomeItem.Album(col.name, col.coverUri, col.artists.ifBlank { "Offline Album" }, col.artists)
+                    }
+                    val offlineHome = HomeFeedModel("Offline Library", listOf(HomeSection("Available Offline", items)))
+                    HomeCache.home = offlineHome
+                    emit(Response.Success(offlineHome))
+                } else {
+                    emit(Response.Error("Offline — connect to load Home"))
+                }
+            }
             return@flow
         }
         Spotify.home(sectionItemsLimit = 20).fold(
@@ -204,11 +386,12 @@ class Api @Inject constructor(
                 }.distinctBy { it.title.lowercase().ifBlank { it.hashCode().toString() } }
                 val model = HomeFeedModel(greeting = feed.greeting ?: "", sections = sections)
                 HomeCache.home = model
+                saveOfflineHomeCache(model)
                 emit(Response.Success(model))
             },
             onFailure = {
                 Log.e("Api", "getHomeFeed failed", it)
-                if (HomeCache.home == null) emit(Response.Error(it.message ?: "error"))
+                if (HomeCache.home == null && cached == null) emit(Response.Error(it.message ?: "error"))
             },
         )
     }
@@ -261,27 +444,88 @@ class Api @Inject constructor(
         if (query.isBlank()) {
             emit(Response.Success(SearchResults())); return@flow
         }
-        if (!SpotifyTokenProvider.ensureToken(context)) {
-            emit(Response.Error("Spotify not authenticated — set sp_dc cookie")); return@flow
+        val localHits = searchLocalCatalog(query)
+        if (!isNetworkOnline()) {
+            emit(Response.Success(localHits))
+            return@flow
         }
-        Spotify.search(query, types = listOf("track", "album", "artist"), limit = 20).fold(
-            onSuccess = { res ->
-                // Podcasts come from the REST catalog search (best-effort — a failure
-                // there must not blank out the music results).
-                val podcasts = Spotify.searchPodcasts(query, limit = 12)
-                    .onFailure { Log.e("Api", "searchPodcasts FAILED: ${it.message}", it) }
-                    .getOrNull()
-                Log.d("Api", "podcasts: shows=${podcasts?.shows?.items?.size ?: -1} episodes=${podcasts?.episodes?.items?.size ?: -1}")
-                emit(Response.Success(SearchResults(
-                    songs = res.tracks?.items.orEmpty().map { it.toSongModel() },
-                    albums = res.albums?.items.orEmpty().map { it.toAlbumModel() },
-                    artists = res.artists?.items.orEmpty().map { it.toArtistModel() },
-                    shows = podcasts?.shows?.items.orEmpty().map { it.toPodcastModel() },
-                    episodes = podcasts?.episodes?.items.orEmpty().map { it.toEpisodeSongModel(null) },
-                )))
-            },
-            onFailure = { Log.e("Api", "searchEverything failed", it); emit(Response.Error(it.message ?: "error")) },
-        )
+        val hasSpotify = SpotifyTokenProvider.ensureToken(context)
+        coroutineScope {
+            val ytVideosDeferred = async {
+                runCatching {
+                    YouTube.search(query, YouTube.SearchFilter.FILTER_VIDEO)
+                        .getOrNull()
+                        ?.items
+                        ?.filterIsInstance<SongItem>()
+                        .orEmpty()
+                        .take(15)
+                        .map { it.toYouTubeSongModel(forceVideo = true) }
+                }.getOrDefault(emptyList())
+            }
+            val ytSongsDeferred: kotlinx.coroutines.Deferred<List<SongsModel>>? = if (!hasSpotify) {
+                async<List<SongsModel>> {
+                    runCatching {
+                        YouTube.search(query, YouTube.SearchFilter.FILTER_SONG)
+                            .getOrNull()
+                            ?.items
+                            ?.filterIsInstance<SongItem>()
+                            .orEmpty()
+                            .take(20)
+                            .map { it.toYouTubeSongModel(forceVideo = false) }
+                    }.getOrDefault(emptyList())
+                }
+            } else null
+
+            val spotifyRes = if (hasSpotify) {
+                Spotify.search(query, types = listOf("track", "album", "artist"), limit = 20)
+            } else {
+                Result.failure(IllegalStateException("Spotify not authenticated"))
+            }
+
+            val videos = (ytVideosDeferred.await() + localHits.videos)
+                .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+
+            spotifyRes.fold(
+                onSuccess = { res ->
+                    val podcasts = Spotify.searchPodcasts(query, limit = 12)
+                        .onFailure { Log.w("Api", "searchPodcasts warning: ${it.message}") }
+                        .getOrNull()
+                    val tracks = (res.tracks?.items.orEmpty().map { it.toSongModel() } + localHits.songs)
+                        .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+                    emit(
+                        Response.Success(
+                            SearchResults(
+                                songs = tracks,
+                                videos = videos,
+                                albums = res.albums?.items.orEmpty().map { it.toAlbumModel() },
+                                artists = res.artists?.items.orEmpty().map { it.toArtistModel() },
+                                shows = podcasts?.shows?.items.orEmpty().map { it.toPodcastModel() },
+                                episodes = podcasts?.episodes?.items.orEmpty().map { it.toEpisodeSongModel(null) },
+                            )
+                        )
+                    )
+                },
+                onFailure = { err ->
+                    val ytSongs = ytSongsDeferred?.await().orEmpty()
+                    val fallbackSongs = (ytSongs + localHits.songs)
+                        .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+                    if (fallbackSongs.isNotEmpty() || videos.isNotEmpty() || localHits.albums.isNotEmpty()) {
+                        emit(
+                            Response.Success(
+                                SearchResults(
+                                    songs = fallbackSongs,
+                                    videos = videos,
+                                    albums = localHits.albums,
+                                )
+                            )
+                        )
+                    } else {
+                        Log.e("Api", "searchEverything failed", err)
+                        emit(Response.Error(err.message ?: "error"))
+                    }
+                },
+            )
+        }
     }
 
     /** A podcast show's episodes, as playable [SongsModel] (url = "episode:<id>"). */
@@ -333,40 +577,51 @@ class Api @Inject constructor(
      */
     suspend fun getRecommendations(seedTrackIds: List<String>): List<SongsModel> {
         val seeds = seedTrackIds.filter { it.isNotBlank() }.distinct()
-        if (seeds.isEmpty()) return emptyList()
-        if (!SpotifyTokenProvider.ensureToken(context)) return emptyList()
+        val offlinePool by lazy { collectLocalOfflineSongs() }
+        if (seeds.isEmpty()) return offlinePool.shuffled().take(15)
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) {
+            val seedSong = offlinePool.firstOrNull { it.spotifyTrackId == seeds.last() }
+            return com.music.spotui.data.recommendation.SpotifyRecommendationEngine.rankOfflineCandidates(
+                localPool = offlinePool,
+                seedTitle = seedSong?.title.orEmpty(),
+                seedArtist = seedSong?.singer.orEmpty(),
+                seedAlbum = seedSong?.album.orEmpty(),
+                limit = 25,
+            )
+        }
         val seedId = seeds.last()
-        // Primary: the exact radio the Spotify web player queues after this track —
-        // the inspiredby-mix station playlist. This IS Spotify's real queue, so the
-        // continuation matches what open.spotify.com would play next.
         Spotify.trackRadio(seedId).getOrNull()
             ?.filter { it.id != seedId }
             ?.takeIf { it.isNotEmpty() }
             ?.let { radio -> return radio.map { it.toSongModel() } }
-        Log.w("Api", "track radio empty — trying native recommender")
-        // Fallback 1: Spotify's own recommender (the SEO "recommended tracks" GQL op).
-        // Still Spotify's real backend, so it beats any local heuristic when available.
         Spotify.recommendedTracks(seedId).getOrNull()?.takeIf { it.isNotEmpty() }?.let { native ->
             return native.map { it.toSongModel() }
         }
-        Log.w("Api", "native recommender empty — trying artist radio")
         val seedTrack = Spotify.track(seedId).getOrNull()
-            ?: return emptyList<SongsModel>().also { Log.w("Api", "getRecommendations: seed track unresolved") }
+            ?: return com.music.spotui.data.recommendation.SpotifyRecommendationEngine.rankOfflineCandidates(
+                localPool = offlinePool,
+                seedTitle = "",
+                seedArtist = "",
+                seedAlbum = "",
+                limit = 25,
+            )
 
-        // Fallback 2: artist radio built purely from GQL endpoints (seed artist top
-        // tracks + related artists' top tracks). Unlike the heuristic engine this does
-        // NOT depend on me/top/tracks|artists, which are frequently HTTP 429 rate-limited
-        // with the web token — so it keeps working when the profile-based engine can't.
         artistRadio(seedTrack).takeIf { it.isNotEmpty() }?.let { radio ->
             return radio.map { it.toSongModel() }
         }
 
-        Log.w("Api", "artist radio empty — falling back to heuristic engine")
-        // Fallback 3: profile-based heuristic engine (best-personalized but needs top data).
-        return com.music.spotui.data.recommendation.SpotifyRecommendationEngine
+        val heuristic = com.music.spotui.data.recommendation.SpotifyRecommendationEngine
             .getRecommendations(seedTrack, limit = 25)
             .map { it.toSongModel() }
-            .ifEmpty { emptyList<SongsModel>().also { Log.w("Api", "getRecommendations returned no tracks") } }
+        if (heuristic.isNotEmpty()) return heuristic
+
+        return com.music.spotui.data.recommendation.SpotifyRecommendationEngine.rankOfflineCandidates(
+            localPool = offlinePool,
+            seedTitle = seedTrack.name,
+            seedArtist = seedTrack.artists.joinToString(", ") { it.name },
+            seedAlbum = seedTrack.album?.name.orEmpty(),
+            limit = 25,
+        )
     }
 
     /**
@@ -861,37 +1116,61 @@ class Api @Inject constructor(
         val map = java.util.concurrent.ConcurrentHashMap<String, Entry>()
     }
 
-    /** The user's Spotify "Liked Songs" (saved tracks) as playable songs. */
+    /** The user's Spotify "Liked Songs" + locally saved tracks & videos as playable songs. */
     suspend fun getLikedSongs(): Flow<Response<List<SongsModel>>> = flow {
         emit(Response.Loading())
-        if (!SpotifyTokenProvider.ensureToken(context)) {
-            val downloaded = com.music.spotui.data.preferences.getDownloadedSongs(context)
-            val likedOffline = downloaded.filter {
-                com.music.spotui.data.preferences.isSongLiked(context, it.id.toString())
-            }
-            emit(Response.Success(likedOffline))
+        val localStored = LocalLikedSongsStore.getLocallyLikedSongs(context)
+        val downloadedLiked = com.music.spotui.data.preferences.getDownloadedSongs(context)
+            .filter { LocalLikedSongsStore.isSongLiked(context, it) }
+        val localMerged = (localStored + downloadedLiked)
+            .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+
+        if (!isNetworkOnline() || !SpotifyTokenProvider.ensureToken(context)) {
+            emit(Response.Success(localMerged))
             return@flow
         }
+
+        if (localMerged.isNotEmpty()) {
+            emit(Response.Success(localMerged))
+        }
+
         Spotify.likedSongs(limit = 50).fold(
             onSuccess = { first ->
-                val models = first.items.map { it.track.toSongModel() }.toMutableList()
-                // Seed the local like registry so hearts/menus show these as liked
-                // and unliking them can be mirrored back to Spotify.
-                models.forEach { com.music.spotui.data.preferences.addLikedSongId(context, it.id.toString()) }
-                // First page immediately, then page through the whole library.
-                emit(Response.Success(models.toList()))
+                val remoteModels = first.items.map { it.track.toSongModel() }.toMutableList()
+                remoteModels.forEach {
+                    if (!LocalLikedSongsStore.isSongLiked(context, it)) {
+                        com.music.spotui.data.preferences.addLikedSongId(context, it.id.toString())
+                    }
+                }
+                fun mergeAll(remote: List<SongsModel>): List<SongsModel> {
+                    val freshLocal = LocalLikedSongsStore.getLocallyLikedSongs(context)
+                    return (freshLocal + remote + downloadedLiked)
+                        .distinctBy { LocalLikedSongsStore.canonicalLikedKey(it) }
+                }
+                emit(Response.Success(mergeAll(remoteModels)))
                 var offset = first.items.size
                 while (offset < first.total && first.items.isNotEmpty()) {
                     val page = Spotify.likedSongs(limit = 50, offset = offset).getOrNull() ?: break
                     if (page.items.isEmpty()) break
                     val pageModels = page.items.map { it.track.toSongModel() }
-                    pageModels.forEach { com.music.spotui.data.preferences.addLikedSongId(context, it.id.toString()) }
-                    models += pageModels
+                    pageModels.forEach {
+                        if (!LocalLikedSongsStore.isSongLiked(context, it)) {
+                            com.music.spotui.data.preferences.addLikedSongId(context, it.id.toString())
+                        }
+                    }
+                    remoteModels += pageModels
                     offset += page.items.size
-                    emit(Response.Success(models.toList()))
+                    emit(Response.Success(mergeAll(remoteModels)))
                 }
             },
-            onFailure = { Log.e("Api", "getLikedSongs failed", it); emit(Response.Error(it.message ?: "error")) },
+            onFailure = {
+                Log.w("Api", "getLikedSongs failed — serving local liked items", it)
+                if (localMerged.isNotEmpty()) {
+                    emit(Response.Success(localMerged))
+                } else {
+                    emit(Response.Error(it.message ?: "error"))
+                }
+            },
         )
     }
 

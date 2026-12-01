@@ -75,6 +75,7 @@ data class BackupInspection(
     val historyCount: Int = 0,
     val roomRecordCount: Int = 0,
     val settingsKeyCount: Int = 0,
+    val localLikedRecordsCount: Int = 0,
 )
 
 object BackupHelper {
@@ -137,6 +138,8 @@ object BackupHelper {
                                 put("explicit", song.explicit)
                                 put("durationMs", song.durationMs)
                                 put("artistIds", song.artistIds)
+                                put("mediaType", song.mediaType)
+                                put("isVideo", song.isVideo)
                             })
                         }
                         put("songs", songsArray)
@@ -145,10 +148,19 @@ object BackupHelper {
                 }
                 put("localPlaylists", playlistsArray)
 
-                // 2. Liked Songs
+                // 2. Liked Songs (legacy IDs + full LocalLikedSongsStore entries incl. YouTube videos)
                 val likedArray = JSONArray()
                 getLikedSongIds(appCtx).forEach { likedArray.put(it) }
                 put("likedSongs", likedArray)
+
+                val localLikedObj = JSONObject()
+                val localLikedPrefs = appCtx.getSharedPreferences("LocalLikedSongs", Context.MODE_PRIVATE)
+                localLikedPrefs.all.forEach { (k, v) ->
+                    if (v is String && v.isNotBlank()) {
+                        localLikedObj.put(k, v)
+                    }
+                }
+                put("localLikedSongs", localLikedObj)
 
                 // 3. Liked Albums
                 val likedAlbumsArr = JSONArray()
@@ -194,6 +206,13 @@ object BackupHelper {
                 if (!browserRaw.isNullOrBlank()) {
                     put("browserBookmarks", runCatching { JSONArray(browserRaw) }.getOrElse { JSONArray() })
                 }
+
+                // 7b. Playlist Sorts & Release Filter State
+                val sortsObj = JSONObject()
+                appCtx.getSharedPreferences("PlaylistSorts", Context.MODE_PRIVATE).all.forEach { (k, v) ->
+                    if (v is String) sortsObj.put(k, v)
+                }
+                if (sortsObj.length() > 0) put("playlistSorts", sortsObj)
 
                 // 8. Playback State snapshot (song, queue, repeat mode)
                 val playbackPrefs = appCtx.getSharedPreferences("PlaybackState", Context.MODE_PRIVATE)
@@ -369,18 +388,21 @@ object BackupHelper {
             ?: data.optJSONObject("settings")?.length()
             ?: 0
 
+        val localLikedCount = data.optJSONObject("localLikedSongs")?.length() ?: 0
+        val rawLikedCount = data.optJSONArray("likedSongs")?.length() ?: 0
         return BackupInspection(
             valid = true,
             version = root.optInt("version", 1),
             timestampMs = root.optLong("timestamp", 0L),
             playlistCount = data.optJSONArray("localPlaylists")?.length() ?: 0,
-            likedSongsCount = data.optJSONArray("likedSongs")?.length() ?: 0,
+            likedSongsCount = maxOf(rawLikedCount, localLikedCount),
             likedAlbumsCount = data.optJSONArray("likedAlbums")?.length() ?: 0,
             followedArtistsCount = data.optJSONObject("followedArtists")?.length() ?: 0,
             offlineCollectionsCount = data.optJSONObject("offlineCollections")?.length() ?: 0,
             historyCount = data.optJSONArray("listeningHistory")?.length() ?: 0,
             roomRecordCount = roomCount,
             settingsKeyCount = settingsCount,
+            localLikedRecordsCount = localLikedCount,
         )
     }
 
@@ -502,6 +524,8 @@ object BackupHelper {
                     val songs = mutableListOf<SongsModel>()
                     for (j in 0 until songsArr.length()) {
                         val s = songsArr.getJSONObject(j)
+                        val mediaType = s.optString("mediaType", "track").ifBlank { "track" }
+                        val isVideo = s.optBoolean("isVideo", mediaType.equals("video", ignoreCase = true))
                         songs.add(SongsModel(
                             id = s.getInt("id"),
                             title = s.getString("title"),
@@ -513,6 +537,8 @@ object BackupHelper {
                             explicit = s.optBoolean("explicit", false),
                             durationMs = s.optInt("durationMs", 0),
                             artistIds = s.optString("artistIds", ""),
+                            mediaType = if (isVideo) "video" else mediaType,
+                            isVideo = isVideo,
                         ))
                     }
                     val pl = LocalPlaylist(
@@ -527,7 +553,7 @@ object BackupHelper {
                 }
             }
 
-            // 2. Restore Liked Songs
+            // 2. Restore Liked Songs + LocalLikedSongsStore full objects
             if (data.has("likedSongs")) {
                 val arr = data.getJSONArray("likedSongs")
                 for (i in 0 until arr.length()) {
@@ -537,6 +563,23 @@ object BackupHelper {
                         restoredLiked++
                     }
                 }
+            }
+            data.optJSONObject("localLikedSongs")?.let { localLikedObj ->
+                val editor = appCtx.getSharedPreferences("LocalLikedSongs", Context.MODE_PRIVATE).edit()
+                val legacyEditor = appCtx.getSharedPreferences("LikedSongs", Context.MODE_PRIVATE).edit()
+                val keys = localLikedObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val payload = localLikedObj.optString(k)
+                    if (k.isNotBlank() && payload.isNotBlank()) {
+                        editor.putString(k, payload)
+                        legacyEditor.putString(k, k)
+                        restoredLiked++
+                    }
+                }
+                editor.apply()
+                legacyEditor.apply()
+                com.music.spotui.data.preferences.LocalLikedSongsStore.bumpRevision()
             }
 
             // 3. Restore Liked Albums
@@ -594,6 +637,16 @@ object BackupHelper {
             data.optJSONArray("browserBookmarks")?.let { bmArr ->
                 appCtx.getSharedPreferences("spotui_auth_browser_v1", Context.MODE_PRIVATE)
                     .edit().putString("bookmarks_json", bmArr.toString()).apply()
+            }
+            data.optJSONObject("playlistSorts")?.let { sortsObj ->
+                val editor = appCtx.getSharedPreferences("PlaylistSorts", Context.MODE_PRIVATE).edit()
+                val keys = sortsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    val v = sortsObj.optString(k)
+                    if (k.isNotBlank() && v.isNotBlank()) editor.putString(k, v)
+                }
+                editor.apply()
             }
 
             // 8. Restore PlaybackState

@@ -415,8 +415,16 @@ fun PlayerScreen(navController: NavController) {
     val context = LocalContext.current
     val experienceRev by ExperiencePreferences.experienceRevision.collectAsState()
     val playerUiStyle = remember(experienceRev) { ExperiencePreferences.getPlayerUiStyle(context) }
-    val isLiked = remember(songId) {
-        mutableStateOf(isSongLiked(context, songId.toString()))
+    val likedRev by com.music.spotui.data.preferences.LocalLikedSongsStore.likedRevision.collectAsState()
+    val currentQueueSong = playerViewModel.queue.value.firstOrNull { it.id == songId }
+    val isLiked = remember(songId, likedRev, currentQueueSong?.url) {
+        mutableStateOf(
+            if (currentQueueSong != null) {
+                com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, currentQueueSong)
+            } else {
+                isSongLiked(context, songId.toString())
+            }
+        )
     }
     var showMenu by remember { mutableStateOf(false) }
     var showLyrics by remember { mutableStateOf(false) }
@@ -1206,23 +1214,42 @@ fun PlayerInfo(
                                 return@combinedClickable
                             }
                             if (isLiked.value) {
-                                removeLikedSongId(context, songId.toString())
+                                val currentQueueTrack = SongPlayer.getNowPlayingSnapshot(context).queue
+                                    .firstOrNull { it.id == songId }
+                                if (currentQueueTrack != null) {
+                                    com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(context, currentQueueTrack)
+                                } else {
+                                    removeLikedSongId(context, songId.toString())
+                                }
                                 snackbarMessage = "Removed from Liked Songs"
                             } else {
-                                addLikedSongId(context, songId.toString())
+                                val currentQueueTrack = SongPlayer.getNowPlayingSnapshot(context).queue
+                                    .firstOrNull { it.id == songId }
+                                    ?: com.music.spotui.data.entity.SongsModel(
+                                        id = songId,
+                                        title = songTitle,
+                                        album = "",
+                                        singer = songSinger,
+                                        coverUri = "",
+                                        url = SongPlayer.buildSpotifyPlayQuery(spotifyTrackId, songTitle, songSinger),
+                                        spotifyTrackId = spotifyTrackId,
+                                    )
+                                com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(context, currentQueueTrack)
                                 snackbarMessage = "Added to Liked Songs"
                             }
                             snackbarVisible = true
-                            isLiked.value = isSongLiked(context, songId.toString())
+                            isLiked.value = !isLiked.value
                             UiSoundEngine.playToggleSound(context, isLiked.value)
                             DevConsoleManager.logButtonAction("LegacyPlayer", "toggle_like", "$songTitle -> ${isLiked.value}")
                             ModuleLibsBridge.setLastFmLoveStatus(context, songTitle, songSinger, isLiked.value)
                             // Mirror the like to the real Spotify account.
-                            com.music.spotui.data.api.SpotifySync.setTrackSaved(
-                                context,
-                                spotifyTrackId,
-                                isLiked.value
-                            )
+                            if (spotifyTrackId.isNotBlank()) {
+                                com.music.spotui.data.api.SpotifySync.setTrackSaved(
+                                    context,
+                                    spotifyTrackId,
+                                    isLiked.value
+                                )
+                            }
                         },
                         onLongClick = { onShowSavedIn?.invoke() },
                     ),
@@ -2154,16 +2181,25 @@ fun PlayerOptionsSheet(
                     iconTint = if (isLiked.value) Color(AppPalette.toArgb()) else Color.White,
                     label = if (isLiked.value) "Remove from Liked Songs" else "Add to Liked Songs"
                 ) {
-                    if (isLiked.value) {
-                        removeLikedSongId(context, songId.toString())
+                    val nextLiked = !isLiked.value
+                    if (currentSong != null) {
+                        if (nextLiked) com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(context, currentSong)
+                        else com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(context, currentSong)
                     } else {
-                        addLikedSongId(context, songId.toString())
+                        if (nextLiked) addLikedSongId(context, songId.toString())
+                        else removeLikedSongId(context, songId.toString())
                     }
-                    isLiked.value = isSongLiked(context, songId.toString())
-                    // Mirror the like to the real Spotify account.
-                    com.music.spotui.data.api.SpotifySync.setTrackSaved(
-                        context, currentSong?.spotifyTrackId.orEmpty(), isLiked.value
-                    )
+                    isLiked.value = nextLiked
+                    if (currentSong?.spotifyTrackId?.isNotBlank() == true) {
+                        com.music.spotui.data.api.SpotifySync.setTrackSaved(
+                            context, currentSong.spotifyTrackId, nextLiked
+                        )
+                    }
+                    Toast.makeText(
+                        context,
+                        if (nextLiked) "Saved to Liked Songs" else "Removed from Liked Songs",
+                        Toast.LENGTH_SHORT,
+                    ).show()
                     onDismiss()
                 }
                 PlayerMenuRow(
@@ -3114,7 +3150,50 @@ private fun YouTubeSearchResultRow(
                 }
             }
         }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(2.dp))
+        val ytContext = LocalContext.current
+        val ytLikedRev by com.music.spotui.data.preferences.LocalLikedSongsStore.likedRevision.collectAsState()
+        val ytSongModel = remember(song.id) {
+            val isVid = song.isVideoSong
+            com.music.spotui.data.entity.SongsModel(
+                id = ("yt:" + song.id).hashCode() and 0x7fffffff,
+                title = song.title.take(128),
+                album = song.album?.name.orEmpty(),
+                singer = song.artists.joinToString(", ") { it.name }.ifBlank { "YouTube" },
+                coverUri = song.thumbnail,
+                url = "https://music.youtube.com/watch?v=${song.id}",
+                explicit = isExplicit,
+                durationMs = (song.duration ?: 0) * 1000,
+                mediaType = if (isVid) "video" else "track",
+                isVideo = isVid,
+            )
+        }
+        var ytLiked by remember(song.id, ytLikedRev) {
+            mutableStateOf(com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(ytContext, ytSongModel))
+        }
+        IconButton(
+            onClick = {
+                val next = !ytLiked
+                UiSoundEngine.playToggleSound(ytContext, next)
+                if (next) com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(ytContext, ytSongModel)
+                else com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(ytContext, ytSongModel)
+                ytLiked = next
+                Toast.makeText(
+                    ytContext,
+                    if (next) "Saved '${song.title}' to Liked Songs" else "Removed from Liked Songs",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("alt_search_like_${song.id}"),
+        ) {
+            Icon(
+                imageVector = if (ytLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                tint = if (ytLiked) AppPalette else Color(0xFFB3B3B3),
+                contentDescription = if (ytLiked) "Remove ${song.title} from Liked Songs" else "Save ${song.title} to Liked Songs",
+            )
+        }
         if (isResolving) {
             Box(
                 modifier = Modifier.size(48.dp),

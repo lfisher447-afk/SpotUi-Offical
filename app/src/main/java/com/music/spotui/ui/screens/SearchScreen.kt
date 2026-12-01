@@ -86,6 +86,7 @@ import com.music.spotui.R
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.SearchResults
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.data.preferences.addLikedSongId
 import com.music.spotui.data.preferences.isSongLiked
 import com.music.spotui.data.preferences.removeLikedSongId
@@ -170,21 +171,31 @@ fun SumUpSearchScreen(
     var selectedCategory by remember { mutableStateOf(SearchCategoryFilter.ALL) }
     var explicitOnly by remember { mutableStateOf(com.music.spotui.data.preferences.isSearchExplicitFilter(context)) }
 
-    // Live Spotify search results for the current query.
+    // Live Spotify + YouTube search results for the current query.
     val searchedList = remember(results.songs, explicitOnly) {
         if (explicitOnly) results.songs.filter { it.explicit } else results.songs
+    }
+    val searchedVideos = remember(results.videos, explicitOnly) {
+        if (explicitOnly) results.videos.filter { it.explicit } else results.videos
     }
     // Relevance-mixed or category-filtered list.
     val mixed = remember(results, selectedCategory, explicitOnly) {
         val base = when (selectedCategory) {
             SearchCategoryFilter.ALL -> mixSearchResults(results)
             SearchCategoryFilter.SONGS -> results.songs.map { SearchRow.Song(it) }
+            SearchCategoryFilter.VIDEOS -> results.videos.map { SearchRow.Video(it) }
             SearchCategoryFilter.ARTISTS -> results.artists.map { SearchRow.Artist(it) }
             SearchCategoryFilter.ALBUMS -> results.albums.map { SearchRow.Album(it) }
             SearchCategoryFilter.PODCASTS -> emptyList()
         }
         if (explicitOnly) {
-            base.filter { row -> row !is SearchRow.Song || row.song.explicit }
+            base.filter { row ->
+                when (row) {
+                    is SearchRow.Song -> row.song.explicit
+                    is SearchRow.Video -> row.video.explicit
+                    else -> true
+                }
+            }
         } else {
             base
         }
@@ -549,11 +560,16 @@ fun SumUpSearchScreen(
                 }
             }
 
-            if (searchedList.isNotEmpty() || results.artists.isNotEmpty() || results.albums.isNotEmpty() || results.shows.isNotEmpty()) {
+            if (searchedList.isNotEmpty() || searchedVideos.isNotEmpty() || results.artists.isNotEmpty() || results.albums.isNotEmpty() || results.shows.isNotEmpty()) {
                 item(key = "search_result_summary") {
                     Text(
-                        text = "${searchedList.size} songs • ${results.artists.size} artists • ${results.albums.size} albums" +
-                            if (results.shows.isNotEmpty()) " • ${results.shows.size} podcasts" else "",
+                        text = buildList {
+                            add("${searchedList.size} songs")
+                            if (searchedVideos.isNotEmpty()) add("${searchedVideos.size} videos")
+                            add("${results.artists.size} artists")
+                            add("${results.albums.size} albums")
+                            if (results.shows.isNotEmpty()) add("${results.shows.size} podcasts")
+                        }.joinToString(" • "),
                         color = Color(0xFF9AA1B2),
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
@@ -562,7 +578,7 @@ fun SumUpSearchScreen(
                 }
             }
 
-            if (mixed.isEmpty() && results.shows.isEmpty() && results.episodes.isEmpty()) {
+            if (mixed.isEmpty() && searchedVideos.isEmpty() && results.shows.isEmpty() && results.episodes.isEmpty()) {
                 item(key = "search_empty_state") {
                     Column(
                         modifier = Modifier
@@ -600,6 +616,7 @@ fun SumUpSearchScreen(
                 key = { i ->
                     when (val r = mixed[i]) {
                         is SearchRow.Song -> "song_${r.song.id}_${r.song.spotifyTrackId}_$i"
+                        is SearchRow.Video -> "video_${r.video.id}_${r.video.url}_$i"
                         is SearchRow.Artist -> "artist_${r.artist.id}_${r.artist.name}_$i"
                         is SearchRow.Album -> "album_${r.album.name}_${r.album.artists}_$i"
                     }
@@ -608,6 +625,9 @@ fun SumUpSearchScreen(
                 when (val row = mixed[i]) {
                     is SearchRow.Song -> SearchSongRow(row.song, searchedList, searchViewModel, onPlayed = {
                         recordRecent(row.song.toRecentItem())
+                    })
+                    is SearchRow.Video -> SearchSongRow(row.video, searchedVideos, searchViewModel, onPlayed = {
+                        recordRecent(row.video.toRecentItem())
                     })
                     is SearchRow.Artist -> SearchArtistRow(row.artist) {
                         recordRecent(com.music.spotui.data.preferences.RecentItem(
@@ -628,6 +648,18 @@ fun SumUpSearchScreen(
                         ))
                         navController.navigate(albumRoute(row.album.name, row.album.artists))
                     }
+                }
+            }
+            if (selectedCategory == SearchCategoryFilter.ALL && searchedVideos.isNotEmpty()) {
+                item(key = "videos_header") { SearchSectionHeader("Videos") }
+                items(
+                    count = searchedVideos.size,
+                    key = { i -> "all_video_${searchedVideos[i].id}_${searchedVideos[i].url}_$i" },
+                ) { i ->
+                    val vid = searchedVideos[i]
+                    SearchSongRow(vid, searchedVideos, searchViewModel, onPlayed = {
+                        recordRecent(vid.toRecentItem())
+                    })
                 }
             }
             // ── Podcasts: shows (→ detail) then individual episodes (→ play) ──
@@ -674,14 +706,16 @@ fun SumUpSearchScreen(
 enum class SearchCategoryFilter(val label: String) {
     ALL("All"),
     SONGS("Songs"),
+    VIDEOS("Videos"),
     ARTISTS("Artists"),
     ALBUMS("Albums"),
     PODCASTS("Podcasts"),
 }
 
-/** A single row in the search results: a track, an artist, or an album. */
+/** A single row in the search results: a track, video, artist, or album. */
 sealed class SearchRow {
     data class Song(val song: SongsModel) : SearchRow()
+    data class Video(val video: SongsModel) : SearchRow()
     data class Artist(val artist: com.music.spotui.data.entity.ArtistsModel) : SearchRow()
     data class Album(val album: com.music.spotui.data.entity.AlbumsModel) : SearchRow()
 }
@@ -788,8 +822,12 @@ fun SearchSongRow(
     onPlayed: () -> Unit = {},
 ) {
     val context = LocalContext.current
-    var isLiked by remember { mutableStateOf(isSongLiked(context, song.id.toString())) }
-    var showSavedIn by remember { mutableStateOf(false) }
+    val likedRev by LocalLikedSongsStore.likedRevision.collectAsStateWithLifecycle()
+    val likeState = searchViewModel.likeState.value
+    var isLiked by remember(song.id, song.spotifyTrackId, song.url, likedRev) {
+        mutableStateOf(LocalLikedSongsStore.isSongLiked(context, song))
+    }
+    var showSavedIn by remember(song.id, song.spotifyTrackId) { mutableStateOf(false) }
     var isInAnyLocalPlaylist by remember(song.id, song.spotifyTrackId) {
         mutableStateOf(
             com.music.spotui.data.preferences.LocalPlaylistPref.getLocalPlaylists(context).any { pl ->
@@ -803,6 +841,7 @@ fun SearchSongRow(
             context = context,
             onDismiss = {
                 showSavedIn = false
+                isLiked = LocalLikedSongsStore.isSongLiked(context, song)
                 isInAnyLocalPlaylist = com.music.spotui.data.preferences.LocalPlaylistPref.getLocalPlaylists(context).any { pl ->
                     com.music.spotui.data.preferences.LocalPlaylistPref.isSongInPlaylist(context, pl.id, song.id, song.spotifyTrackId)
                 }
@@ -810,8 +849,9 @@ fun SearchSongRow(
             onLikedChanged = { isLiked = it },
         )
     }
-    val likeState = searchViewModel.likeState.value
-    LaunchedEffect(likeState) { isLiked = isSongLiked(context, song.id.toString()) }
+    LaunchedEffect(likeState, likedRev, song.id, song.url) {
+        isLiked = LocalLikedSongsStore.isSongLiked(context, song)
+    }
     val playerViewModel: PlayerViewModel = hiltViewModel()
     val currentPlayingIndicatorColor =
         if (song.id == searchViewModel.currentSongId.value) Color(AppPalette.toArgb()) else Color.White
@@ -874,23 +914,48 @@ fun SearchSongRow(
                     contentDescription = song.title,
                 )
                 Column(modifier = Modifier.weight(1f)) {
+                    val isVideoItem = song.isVideo || song.mediaType.equals("video", ignoreCase = true)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (song.explicit) {
                             com.music.spotui.ui.components.ExplicitBadge()
                             Spacer(Modifier.width(4.dp))
                         }
-                        Text(text = song.title, color = currentPlayingIndicatorColor, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                        if (isVideoItem) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(Color(0xFF2B3A4D))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = "Video",
+                                    color = Color(0xFF8AB4F8),
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                            Spacer(Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = song.title,
+                            color = currentPlayingIndicatorColor,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                     val durText = if (song.durationMs > 0) {
                         val totalSec = song.durationMs / 1000
                         " • %d:%02d".format(totalSec / 60, totalSec % 60)
                     } else ""
                     Text(
-                        text = "Song • ${song.singer}$durText",
+                        text = "${if (isVideoItem) "Video" else "Song"} • ${song.singer}$durText",
                         color = Color.Gray,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -947,11 +1012,26 @@ fun SearchSongRow(
                     onClick = {
                         val nextLiked = !isLiked
                         com.music.spotui.audio.UiSoundEngine.playToggleSound(context, nextLiked)
-                        if (isLiked) removeLikedSongId(context, song.id.toString())
-                        else addLikedSongId(context, song.id.toString())
-                        isLiked = isSongLiked(context, song.id.toString())
-                        com.music.spotui.data.api.ModuleLibsBridge.setLastFmLoveStatus(context, song.title, song.singer, isLiked)
-                        com.music.spotui.util.DevConsoleManager.logButtonAction("Search", "toggle_like", "${song.title} -> $isLiked")
+                        if (nextLiked) {
+                            LocalLikedSongsStore.addLikedSong(context, song)
+                        } else {
+                            LocalLikedSongsStore.removeLikedSong(context, song)
+                        }
+                        isLiked = nextLiked
+                        if (song.spotifyTrackId.isNotBlank()) {
+                            com.music.spotui.data.api.SpotifySync.setTrackSaved(
+                                context,
+                                song.spotifyTrackId,
+                                nextLiked,
+                            )
+                        }
+                        com.music.spotui.data.api.ModuleLibsBridge.setLastFmLoveStatus(context, song.title, song.singer, nextLiked)
+                        com.music.spotui.util.DevConsoleManager.logButtonAction("Search", "toggle_like", "${song.title} -> $nextLiked")
+                        android.widget.Toast.makeText(
+                            context,
+                            if (nextLiked) "Saved '${song.title}' to Liked Songs" else "Removed from Liked Songs",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                         searchViewModel.updateLikeState(!searchViewModel.likeState.value)
                     },
                     modifier = Modifier
@@ -961,7 +1041,7 @@ fun SearchSongRow(
                     Icon(
                         painter = if (isLiked) painterResource(id = R.drawable.added) else painterResource(id = R.drawable.ic_add),
                         tint = if (isLiked) AppPalette else Color.Gray,
-                        contentDescription = if (isLiked) "Liked" else "Like song",
+                        contentDescription = if (isLiked) "Remove ${song.title} from Liked Songs" else "Add ${song.title} to Liked Songs",
                         modifier = Modifier.size(20.dp),
                     )
                 }

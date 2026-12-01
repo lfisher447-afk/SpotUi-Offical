@@ -51,6 +51,14 @@ object DevConsoleManager {
         val message: String,
         val exceptionDetails: String? = null,
         val category: LogCategory = inferCategory(tag, level),
+        val id: Long = nextEntryId.incrementAndGet(),
+        val timestampMs: Long = System.currentTimeMillis(),
+        val threadName: String = Thread.currentThread().name,
+    )
+
+    data class DisplayLogEntry(
+        val entry: LogEntry,
+        val repeatCount: Int = 1,
     )
 
     enum class LogLevel {
@@ -86,6 +94,7 @@ object DevConsoleManager {
 
     private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private const val MAX_LOGS = 2000
+    private val nextEntryId = java.util.concurrent.atomic.AtomicLong(1L)
     private val initialized = AtomicBoolean(false)
     private val logLock = Any()
     private val ringBuffer = java.util.ArrayDeque<LogEntry>(MAX_LOGS)
@@ -101,6 +110,12 @@ object DevConsoleManager {
 
     private val _isStreamPaused = MutableStateFlow(false)
     val isStreamPaused: StateFlow<Boolean> = _isStreamPaused.asStateFlow()
+
+    private val _bookmarkedIds = MutableStateFlow<Set<Long>>(emptySet())
+    val bookmarkedIds: StateFlow<Set<Long>> = _bookmarkedIds.asStateFlow()
+
+    private val _deduplicateAdjacent = MutableStateFlow(false)
+    val deduplicateAdjacent: StateFlow<Boolean> = _deduplicateAdjacent.asStateFlow()
 
     // Configurable Developer Flags
     val forceLosslessFlac = MutableStateFlow(false)
@@ -150,6 +165,38 @@ object DevConsoleManager {
 
     fun setStreamPaused(paused: Boolean) {
         _isStreamPaused.value = paused
+    }
+
+    fun setDeduplicateAdjacent(enabled: Boolean) {
+        _deduplicateAdjacent.value = enabled
+    }
+
+    fun toggleBookmark(entryId: Long) {
+        val cur = _bookmarkedIds.value
+        _bookmarkedIds.value = if (entryId in cur) cur - entryId else cur + entryId
+    }
+
+    fun clearBookmarks() {
+        _bookmarkedIds.value = emptySet()
+    }
+
+    fun foldAdjacentDuplicates(entries: List<LogEntry>): List<DisplayLogEntry> {
+        if (entries.isEmpty()) return emptyList()
+        val out = ArrayList<DisplayLogEntry>(entries.size)
+        var lastEntry: LogEntry? = null
+        var count = 0
+        for (item in entries) {
+            val prev = lastEntry
+            if (prev != null && prev.level == item.level && prev.tag == item.tag && prev.message == item.message) {
+                count++
+            } else {
+                if (prev != null) out += DisplayLogEntry(prev, count)
+                lastEntry = item
+                count = 1
+            }
+        }
+        lastEntry?.let { out += DisplayLogEntry(it, count) }
+        return out
     }
 
     private fun appendInMemoryEntry(entry: LogEntry) {

@@ -687,7 +687,7 @@ internal fun AuthBrowserEnginePanel(
                                     textZoomPercent = desktopZoomScale,
                                 ).apply {
                                     webViews[activeTab.id] = this
-                                    setBackgroundColor(android.graphics.Color.parseColor("#111521"))
+                                    setBackgroundColor(android.graphics.Color.WHITE)
                                     if (activeTab.url.startsWith("http://127.") || activeTab.url.startsWith("http://localhost")) {
                                         addJavascriptInterface(AuthBrowserWebLibs.NativeJsBridge(), AuthBrowserWebLibs.JS_BRIDGE_NAME)
                                     }
@@ -718,7 +718,7 @@ internal fun AuthBrowserEnginePanel(
                                                     incognito = activeTab.incognito,
                                                     textZoomPercent = desktopZoomScale,
                                                 ).apply {
-                                                    setBackgroundColor(android.graphics.Color.parseColor("#111521"))
+                                                    setBackgroundColor(android.graphics.Color.WHITE)
                                                     webChromeClient = object : WebChromeClient() {
                                                         override fun onCloseWindow(window: WebView?) {
                                                             popupWebView = null
@@ -762,6 +762,7 @@ internal fun AuthBrowserEnginePanel(
                                         },
                                         onPageFinishedCallback = { view, url ->
                                             isLoadingPage = false
+                                            WebViewKit.attachBlankRenderWatchdog(view)
                                             val finalUrl = url ?: activeTab.url
                                             addressText = finalUrl
                                             val title = view?.title?.takeIf { it.isNotBlank() }

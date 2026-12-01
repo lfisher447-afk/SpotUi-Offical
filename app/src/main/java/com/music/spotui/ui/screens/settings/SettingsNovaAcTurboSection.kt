@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -26,6 +27,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +40,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.spotui.data.cache.CacheStorageManager
 import com.music.spotui.data.export.NovaAcExportManager
 import com.music.spotui.ui.theme.AppPalette
 import org.eclipse.Mrbean.client.MrbeanNovaAcController
@@ -57,6 +63,7 @@ fun SettingsNovaAcTurboSection(
 ) {
     val context = LocalContext.current
     val effectiveWorkers = snapshot.effectiveWorkerCount
+    var purgeFeedback by remember { mutableStateOf("") }
 
     Column(
         modifier = modifier
@@ -244,6 +251,34 @@ fun SettingsNovaAcTurboSection(
                 )
             }
 
+            // Direct Stream to Destination Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        val next = !snapshot.directStreamToDestination
+                        MrbeanNovaAcController.setDirectStreamToDestination(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Direct Stream to Destination (Zero-Copy)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Streams framed cipher output directly to destination with fd.sync() when recovery retention is off, cutting flash I/O in half", color = Color(0xFF9FA9BC), fontSize = 11.sp)
+                }
+                Switch(
+                    checked = snapshot.directStreamToDestination,
+                    onCheckedChange = { next ->
+                        MrbeanNovaAcController.setDirectStreamToDestination(context, next)
+                        onSnapshotChanged(MrbeanNovaAcController.snapshot(context))
+                    },
+                    modifier = Modifier.testTag("novaac_direct_stream_switch"),
+                    colors = SwitchDefaults.colors(checkedThumbColor = Color.Black, checkedTrackColor = AppPalette),
+                )
+            }
+
             // Keep Recovery Copies Toggle
             Row(
                 modifier = Modifier
@@ -314,11 +349,44 @@ fun SettingsNovaAcTurboSection(
         if (recoveryStatus.isNotBlank()) {
             Text(recoveryStatus, color = Color(0xFFB7C4CE), fontSize = 11.sp)
         }
-        TextButton(
-            onClick = onRefreshRecoveries,
-            modifier = Modifier.heightIn(min = 48.dp),
+        if (purgeFeedback.isNotBlank()) {
+            Text(purgeFeedback, color = AppPalette, fontSize = 11.sp)
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text("Refresh archive diagnostics", color = AppPalette)
+            TextButton(
+                onClick = onRefreshRecoveries,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("novaac_refresh_diagnostics_button"),
+            ) {
+                Text("Refresh archive diagnostics", color = AppPalette)
+            }
+            TextButton(
+                onClick = {
+                    val purged = CacheStorageManager.purgeOrphanedTempFiles(context, maxAgeMs = 0L)
+                    purgeFeedback = if (purged > 0) {
+                        "Purged $purged zero-byte / .part staging file(s)"
+                    } else {
+                        "No stale 0-byte or .part staging files found"
+                    }
+                    onRefreshRecoveries()
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("novaac_purge_orphans_button"),
+            ) {
+                Icon(
+                    Icons.Rounded.CleaningServices,
+                    contentDescription = "Purge 0-byte or partial staging files",
+                    tint = Color(0xFFFFB4AB),
+                    modifier = Modifier.size(16.dp).padding(end = 4.dp),
+                )
+                Text("Purge 0-byte/.part Staging", color = Color(0xFFFFB4AB))
+            }
         }
     }
 }

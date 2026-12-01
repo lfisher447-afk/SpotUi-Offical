@@ -1,0 +1,739 @@
+================================================================================
+                         SPOTUI CRASH REPORT                                    
+================================================================================
+Timestamp (ISO):     2026-12-01T03:38:09.813-0600
+Timestamp (Local):   2026-12-01 03:38:09
+
+----------------- APPLICATION INFO -----------------
+Package Name:        com.music.spotui
+Version Name:        2.5.7
+Version Code:        202611270
+Process ID:          8921
+Process Name:        com.music.spotui
+
+----------------- DEVICE & OS INFO -----------------
+Manufacturer:        samsung
+Model:               SM-S921U
+Brand:               samsung
+Device:              e1q
+Board:               pineapple
+Hardware:            qcom
+Product:             e1qsqw
+Android Release:     17 (API 37)
+Security Patch:      2026-10-05
+Fingerprint:         samsung/e1qsqw/e1q:17/CP2A.260605.016/S921USQU6EZJD:user/release-keys
+Supported ABIs:      arm64-v8a
+
+----------------- MEMORY STATUS -----------------
+Heap Max:            512 MB
+Heap Total:          512 MB
+Heap Used:           509 MB
+Heap Free:           3 MB
+Device RAM Avail:    2357 MB / 7112 MB (Low Memory: false)
+
+----------------- THREAD INFO -----------------
+Thread Name:         ExoPlayer:Playback
+Thread ID:           78
+Thread Priority:     5
+Thread State:        RUNNABLE
+Thread Group:        main
+Is Daemon:           false
+Is Alive:            true
+
+----------------- EXCEPTION SUMMARY -----------------
+Exception Type:      java.lang.OutOfMemoryError
+Exception Message:   Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+
+----------------- FULL STACK TRACE -----------------
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.TuplesKt.to(Tuples.kt:44)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processStereo(HarmonicAndDynamicsProcessor.kt:309)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processPcm16(HarmonicAndDynamicsProcessor.kt:161)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.queueInput(HarmonicAndDynamicsProcessor.kt:126)
+	at androidx.media3.common.audio.AudioProcessingPipeline.processData(AudioProcessingPipeline.java:369)
+	at androidx.media3.common.audio.AudioProcessingPipeline.queueInput(AudioProcessingPipeline.java:239)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.processBuffers(DefaultAudioSink.java:1215)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.handleBuffer(DefaultAudioSink.java:1076)
+	at androidx.media3.exoplayer.audio.MediaCodecAudioRenderer.processOutputBuffer(MediaCodecAudioRenderer.java:932)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.drainOutputBuffer(MediaCodecRenderer.java:2313)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.render(MediaCodecRenderer.java:978)
+	at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:418)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1484)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:765)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:138)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.os.HandlerThread.run(HandlerThread.java:139)
+
+----------------- RECENT DIAGNOSTIC LOGS -----------------
+se,"signifier":{"text":""}},"authorsV2":[{"name":"Chilling Tales for Dark Nights","uri":"spotify:author:57qARy32mtyiPdHnRFL8lr"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#C00800","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#205040","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] History","publisher":{"name":"Audioboom Studios"},"topics":{"items":[{"__typename":"PodcastTopic","title":"History","uri":"spotify:genre:0JQ5DAqbMKFKK9EFSCDuOS"}]},"uri":"spotify:show:43q5OD7x3cPKx21DnupCk
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#74786F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] when Frank Sinatra was forced into retirement? Yet somehow…BTS? Is there an AI pop star revolution or de-evolution coming? All this and your Disgo point of view with your voicem
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Dr. Josh Axe","uri":"spotify:author:3HtDMITubNJol72TRFARDt"},{"name":"Dr. Will Cole","uri":"spotify:author:6P72GjwuDy0vgpTl56WXeS"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#A46A00","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#647B7B","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#C81838","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] our signature Sculpt workout, and our most popular format for a reason. These low-impact, high-burn classes target your arms, booty & core with movements that challenge your muscles and
+2026-12-01T03:17:28.525-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"8D Workout Music","uri":"spotify:author:0TGBqOcAjXKAMvPTvHeyyM"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#D00008","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:47.917-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T03:17:47.919-0600 INFO [NovaAc] Staging capacity diagnostic: 2.84 GB free; source estimate 735.0 MB
+2026-12-01T03:17:48.269-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T03:38:04.190-0600 INFO [SpotifyREST:W] lyrics(6fJMa54yyOspuCI7kc8HDD) HTTP 404
+
+================================================================================
+                              END OF REPORT                                     
+================================================================================
+
+
+
+================================================================================
+                         SPOTUI CRASH REPORT                                    
+================================================================================
+Timestamp (ISO):     2026-11-30T06:42:17.423-0600
+Timestamp (Local):   2026-11-30 06:42:17
+
+----------------- APPLICATION INFO -----------------
+Package Name:        com.music.spotui
+Version Name:        2.5.7
+Version Code:        202611270
+Process ID:          26170
+Process Name:        com.music.spotui
+
+----------------- DEVICE & OS INFO -----------------
+Manufacturer:        samsung
+Model:               SM-S921U
+Brand:               samsung
+Device:              e1q
+Board:               pineapple
+Hardware:            qcom
+Product:             e1qsqw
+Android Release:     17 (API 37)
+Security Patch:      2026-10-05
+Fingerprint:         samsung/e1qsqw/e1q:17/CP2A.260605.016/S921USQU6EZJD:user/release-keys
+Supported ABIs:      arm64-v8a
+
+----------------- MEMORY STATUS -----------------
+Heap Max:            512 MB
+Heap Total:          512 MB
+Heap Used:           512 MB
+Heap Free:           0 MB
+Device RAM Avail:    1611 MB / 7112 MB (Low Memory: false)
+
+----------------- THREAD INFO -----------------
+Thread Name:         DefaultDispatcher-worker-7
+Thread ID:           1361
+Thread Priority:     5
+Thread State:        RUNNABLE
+Thread Group:        main
+Is Daemon:           true
+Is Alive:            true
+
+----------------- EXCEPTION SUMMARY -----------------
+Exception Type:      java.lang.OutOfMemoryError
+Exception Message:   Failed to allocate a 16 byte allocation with 124352 free bytes and 121KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+
+----------------- FULL STACK TRACE -----------------
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 124352 free bytes and 121KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.coroutines.jvm.internal.Boxing.boxLong(boxing.kt:36)
+	at com.music.spotui.di.SongPlayer$startPositionWatch$1$1.invokeSuspend(SongPlayer.kt:3576)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:34)
+	at kotlinx.coroutines.DispatchedTask.run(DispatchedTask.kt:100)
+	at android.os.Handler.handleCallback(Handler.java:1095)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.app.ActivityThread.main(ActivityThread.java:10616)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:635)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:982)
+	Suppressed: kotlinx.coroutines.internal.DiagnosticCoroutineContextException: [StandaloneCoroutine{Cancelling}@4c16616, Dispatchers.IO]
+
+----------------- SUPPRESSED EXCEPTIONS -----------------
+[0] kotlinx.coroutines.internal.DiagnosticCoroutineContextException: null
+kotlinx.coroutines.internal.DiagnosticCoroutineContextException: [StandaloneCoroutine{Cancelling}@4c16616, Dispatchers.IO]
+
+----------------- RECENT DIAGNOSTIC LOGS -----------------
+Unable to read diagnostics: OutOfMemoryError
+
+================================================================================
+                              END OF REPORT                                     
+================================================================================
+
+
+disk log.
+
+
+FO [SongPlayer] MrBean worker #6 finished #286: 4100 One Mic Cypher (OK)
+2026-12-01T03:17:09.337-0600 INFO [SongPlayer] MrBean worker #1 finished #289: Ransom (OK)
+2026-12-01T03:17:09.450-0600 INFO [MrbeanDownloadClient] Turbo HTTP/2 [5 workers] finished 1804752494.webm.part: 3356 KB in 447ms (7.33 MB/s)
+2026-12-01T03:17:09.451-0600 INFO [SongPlayer] MrBean worker #8 finished #290: Neva Cared (OK)
+2026-12-01T03:17:09.451-0600 INFO [ModuleLibsBridge] Lyrics resolved via LRCLIB Millisecond Lyrics (99 lines, synced=true)
+2026-12-01T03:17:09.768-0600 INFO [SongPlayer] MrBean worker #3 finished #291: Shotta Flow (feat. Blueface) [Remix] (OK)
+2026-12-01T03:17:09.769-0600 INFO [MrbeanDownloadClient] Turbo HTTP/2 [5 workers] finished 857243365.webm.part: 3089 KB in 459ms (6.57 MB/s)
+2026-12-01T03:17:09.777-0600 INFO [SongPlayer] MrBean worker #4 finished #292: Aftermath (OK)
+2026-12-01T03:17:10.441-0600 INFO [SongPlayer] MrBean worker #7 finished #293: Already Rich (OK)
+2026-12-01T03:17:19.558-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:19.791-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:21.482-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:22.124-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:22.575-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:22.991-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T03:17:23.533-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:26.591-0600 DEBUG [UI:BottomNav] Action [switch_tab] — search
+2026-12-01T03:17:26.621-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T03:17:26.661-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.662-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.662-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.663-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.664-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.665-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.666-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.666-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.667-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.668-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.668-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.669-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.669-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.670-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.670-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.671-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.671-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.672-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.690-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T03:17:26.691-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=52s)
+2026-12-01T03:17:27.167-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.170-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.171-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#A810C8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Junkie","publisher":{"name":"Audiochuck"},"topics":{"items":[{"__typename":"PodcastTopic","title":"True crime","uri":"spotify:genre:0JQ5DAqbMKFJxB6x6hfvv0"}]},"uri":"spotify:show:3DgfoleqaW61T2amZQKINx"}}
+2026-12-01T03:17:27.172-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#4F7E85","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] are some of the most disturbing reddit stories I have ever read... what was your favorite story? Leave your thoughts down below! And make sure to rate the podcast 5 stars!  Let me know
+2026-12-01T03:17:27.173-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Jessica Collins","uri":"spotify:author:5RUfyYuhmv1vOxVEiz5XUK"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#DC3B2C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.175-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.177-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.177-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#B55B61","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Music Daily","publisher":{"name":"New Music Daily"},"topics":{"items":[]},"uri":"spotify:show:7jBZVoRCn3pq5a7XnZSYyZ"}}
+2026-12-01T03:17:27.178-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#587080","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] a brisk holiday episode, host Stephen Thompson breaks down new albums from Ed Maverick, Priya Ragu and Star's Revenge. Happy Thanksgiving, and happy Record Store Day! (00:47) Album No. 1-
+2026-12-01T03:17:27.179-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Eldric Innsworth","uri":"spotify:author:3HKD53tibUy1Ui4Y1Si5dM"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#204850","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.179-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.180-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.181-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#C04040","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Weekly","publisher":{"name":"iHeartPodcasts | Glass Podcasts"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Relationships","uri":"spotify:genre:0JQ5DAqbMKFIbOFW5Avg3a"},{"__typename":"Podca
+2026-12-01T03:17:27.181-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#484058","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Business Owners: Build a sales team that closes without you: [redacted-url] Hiring more salespeople won’t fix a sales problem if the sales process is wan
+2026-12-01T03:17:27.182-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Benjamin Alire Sáenz","uri":"spotify:author:33iepVA1ymtuWmylycL6Yz"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#087EB5","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.252-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.256-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.257-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#285830","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Culture Happy Hour","publisher":{"name":"NPR"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Books","uri":"spotify:genre:0JQ5DAqbMKFD0Jc9BXRvme"},{"__typename":"PodcastTopic","title":"Entertainme
+2026-12-01T03:17:27.258-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#2E847E","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] of silence at the end Song by: 砂吹","duration":{"totalMilliseconds":240417},"gatedEntityRelations":[],"mediaTypes":["AUDIO"],"name":"PoPiPo ","playability":{"reason":"PLAYABLE"},"playedS
+2026-12-01T03:17:27.259-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"R. F. Kuang","uri":"spotify:author:6ZJM9iqcQZcpjA27w6awYh"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#CA5128","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.631-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.634-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.634-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#5000B8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] hop","publisher":{"name":"CARLOS CORONA MENDOZA"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:6jRd6QEKr6xqXtsl
+2026-12-01T03:17:27.635-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#99700F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] off and jump in — we’ve got Mike Diamond and Adam Horovitz of the Beastie Boys. Media darling tutelage includes: ordering appetizers, access to a bubble machine, and a satanic forc
+2026-12-01T03:17:27.636-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Chetan Gaikwad","uri":"spotify:author:2gXHokaqg5EJiMSqLrwiRo"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#077BC4","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.641-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.643-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.644-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#30881B","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Big Honker Podcast","publisher":{"name":"Andy Shaver &amp; Jeff Stanfield"},"topics":{"items":[]},"uri":"spotify:show:3uYmKn58QTPG36YrPWQAf8"}}
+2026-12-01T03:17:27.644-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#0C8A3C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] this week's mailbag episode, JJ talks about how to handle Puka Nacua, some wide receivers with good playoff schedules, Drake Maye replacements, and more. Make sure to check out LateRound.
+2026-12-01T03:17:27.645-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"W.H. Chizmar","uri":"spotify:author:41OysCSxm3cgGmfTOoOjHN"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#20891A","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.684-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.687-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.688-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#2860C0","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Jain _ Student - GreenLevelHS"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Education","uri":"spotify:genre:0JQ5DAqbMKFEKYLBUxreJF"}]},"uri":"spotify:show:4tkH35
+2026-12-01T03:17:27.689-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#E81010","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] does America retire as the world’s policeman without triggering WWIII? There’s a way. Brandon Weichert’s new book is called, “Fortress Americas: A New Monroe Doctrine.” It’s available no
+2026-12-01T03:17:27.690-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Dr. Joe Dispenza","uri":"spotify:author:1KmIO7bHunfmaBbkNZrckf"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#E00028","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.851-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.855-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.856-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#535353","isFallback":true}},"sources":[{"height":64,"url":"[redacted-url] Tyrer"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Design","uri":"spotify:genre:0JQ5DAqbMKFDx4Q5Zh2Fzg"}]},"uri":"spotify:show:20YJKcrA5jeTmpzboBLOdA"}}
+2026-12-01T03:17:27.857-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#DE362E","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] relationships could've used a Gianmarco in their life. Ready to be seen? Check that appointment off your to-do list with Zocdoc ✅ : [redacted-url] #sponsoredREDDIT PODCAS
+2026-12-01T03:17:27.859-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Alice Feeney","uri":"spotify:author:29uvwN2CC7C2njsFkpkJRv"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#D01820","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.955-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.957-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.957-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#535353","isFallback":true}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.958-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#D83848","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] CMA Awards 2026 Highlights: Ella Langley Sweeps with 6 Wins, Taylor Swift Performs and More (PEOPLE) (19:20) 2. Sofia Franklyn attends Alix Earle's Bumble event in New York City (Instagra
+2026-12-01T03:17:27.958-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Cormac McCarthy","uri":"spotify:author:1YGjpmYoa0HNHpU5QS2dVY"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#E81820","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.057-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.058-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.058-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#76767F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] ON! Video Podcast","publisher":{"name":"K-Pop ON! Spotify"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:35lt
+2026-12-01T03:17:28.059-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#A954BB","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] us on Spotify Activate the Notification Bell So You Don't Miss Anything.","duration":{"totalMilliseconds":2084501},"gatedEntityRelations":[],"mediaTypes":["VIDEO","AUDIO"],"name":"KPo
+2026-12-01T03:17:28.059-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Jessica Yoon","uri":"spotify:author:1X4IvVay1DdTMsY1rxKMiE"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#517AA9","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.070-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.071-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.071-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#5A7C8D","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Music"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:2tbkgRH7TSYT93QanfJ3Rz"
+2026-12-01T03:17:28.072-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#307EA8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] week, we give thanks for past guests, including Brandi Carlile, Leslie Jones, Phil Pritchard, and Stephen Malkmus!Support public media with NPR+ and enjoy perks for over 25 podcasts lik
+2026-12-01T03:17:28.072-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Lauren Nossett","uri":"spotify:author:7b43vFZggzFfjJJkW9cQfy"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#C81018","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.088-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:28.479-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:28.480-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.481-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.481-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#1068C0","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Money","publisher":{"name":"The Black Effect Podcast Network and iHeartPodcasts"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music History","uri":"spotify:genre:0JQ5IMCbQBLubyEn3NCJAz"},{"__ty
+2026-12-01T03:17:28.482-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#C25800","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Baker is a former CIA covert operations officer and CEO of Portman Square Group, a global intelligence and security firm. He is the author of \"Company Rules\" and host of the twice
+2026-12-01T03:17:28.482-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Richard B. Pelzer","uri":"spotify:author:5zOVNotcfd00ShtxrHCccu"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#6D797D","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.520-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#484848","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] DROP: The Psychology of Success in Electronic Dance Music","publisher":{"name":"Dr. Sunni"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-p
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#D63D4C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Hosted on Acast. See acast.com/privacy for more information.","duration":{"totalMilliseconds":16509},"gatedEntityRelations":[],"mediaTypes":["AUDIO"],"name":"Vol. 26","playability":{"reason
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Fiona McPhillips","uri":"spotify:author:0io7OMxyixHtOm5XMkmLgx"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#058489","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#E13416","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Scares","publisher":{"name":"Chilling Scares"},"topics":{"items":[{"__typename":"PodcastTopic","title":"True crime","uri":"spotify:genre:0JQ5DAqbMKFJxB6x6hfvv0"}]},"uri":"spotify:show:033iZGnzxILEVchZ4
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#E13416","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] are two hours of the most disturbing solved and unsolved mysteries on the internet.","duration":{"totalMilliseconds":7167509},"gatedEntityRelations":[],"mediaTypes":["AUDIO","VIDEO"],"
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Chilling Tales for Dark Nights","uri":"spotify:author:57qARy32mtyiPdHnRFL8lr"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#C00800","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#205040","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] History","publisher":{"name":"Audioboom Studios"},"topics":{"items":[{"__typename":"PodcastTopic","title":"History","uri":"spotify:genre:0JQ5DAqbMKFKK9EFSCDuOS"}]},"uri":"spotify:show:43q5OD7x3cPKx21DnupCk
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#74786F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] when Frank Sinatra was forced into retirement? Yet somehow…BTS? Is there an AI pop star revolution or de-evolution coming? All this and your Disgo point of view with your voicem
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Dr. Josh Axe","uri":"spotify:author:3HtDMITubNJol72TRFARDt"},{"name":"Dr. Will Cole","uri":"spotify:author:6P72GjwuDy0vgpTl56WXeS"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#A46A00","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#647B7B","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#C81838","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] our signature Sculpt workout, and our most popular format for a reason. These low-impact, high-burn classes target your arms, booty & core with movements that challenge your muscles and
+2026-12-01T03:17:28.525-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"8D Workout Music","uri":"spotify:author:0TGBqOcAjXKAMvPTvHeyyM"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#D00008","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:47.917-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T03:17:47.919-0600 INFO [NovaAc] Staging capacity diagnostic: 2.84 GB free; source estimate 735.0 MB
+2026-12-01T03:17:48.269-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T03:38:04.190-0600 INFO [SpotifyREST:W] lyrics(6fJMa54yyOspuCI7kc8HDD) HTTP 404
+2026-12-01T03:38:09.863-0600 FATAL [Crash:ExoPlayer:Playback] Uncaught exception: java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.TuplesKt.to(Tuples.kt:44)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processStereo(HarmonicAndDynamicsProcessor.kt:309)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processPcm16(HarmonicAndDynamicsProcessor.kt:161)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.queueInput(HarmonicAndDynamicsProcessor.kt:126)
+	at androidx.media3.common.audio.AudioProcessingPipeline.processData(AudioProcessingPipeline.java:369)
+	at androidx.media3.common.audio.AudioProcessingPipeline.queueInput(AudioProcessingPipeline.java:239)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.processBuffers(DefaultAudioSink.java:1215)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.handleBuffer(DefaultAudioSink.java:1076)
+	at androidx.media3.exoplayer.audio.MediaCodecAudioRenderer.processOutputBuffer(MediaCodecAudioRenderer.java:932)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.drainOutputBuffer(MediaCodecRenderer.java:2313)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.render(MediaCodecRenderer.java:978)
+	at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:418)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1484)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:765)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:138)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.os.HandlerThread.run(HandlerThread.java:139)
+2026-12-01T03:38:09.864-0600 ERROR [FATAL_CRASH] Thread: ExoPlayer:Playback -> Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.TuplesKt.to(Tuples.kt:44)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processStereo(HarmonicAndDynamicsProcessor.kt:309)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processPcm16(HarmonicAndDynamicsProcessor.kt:161)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.queueInput(HarmonicAndDynamicsProcessor.kt:126)
+	at androidx.media3.common.audio.AudioProcessingPipeline.processData(AudioProcessingPipeline.java:369)
+	at androidx.media3.common.audio.AudioProcessingPipeline.queueInput(AudioProcessingPipeline.java:239)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.processBuffers(DefaultAudioSink.java:1215)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.handleBuffer(DefaultAudioSink.java:1076)
+	at androidx.media3.exoplayer.audio.MediaCodecAudioRenderer.processOutputBuffer(MediaCodecAudioRenderer.java:932)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.drainOutputBuffer(MediaCodecRenderer.java:2313)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.render(MediaCodecRenderer.java:978)
+	at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:418)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1484)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:765)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:138)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.os.HandlerThread.run(HandlerThread.java:139)
+2026-12-01T03:38:15.141-0600 INFO [AppDiagnostics] Launch: version=2.5.7 sdk=37 device=samsung SM-S921U
+2026-12-01T03:38:15.150-0600 INFO [DevConsoleManager] Session v2.5.7 (code 202611270) | Floater=Standby | InAppVol=10% | 3D=Headphone 3D
+2026-12-01T03:38:15.151-0600 INFO [MyApplication] Application startup initialized
+2026-12-01T03:38:15.210-0600 INFO [YtDlpEngine] Embedded yt-dlp initialized inside APK (version=bundled)
+2026-12-01T03:38:15.215-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.216-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.217-0600 WARN [AudioEffects] Deferring hardware attach (sessionId=0); software DSP active
+2026-12-01T03:38:15.260-0600 INFO [MediaAccessibility] MediaAccessibilityService connected (Material 3 Expressive Floater + Game Translation ready)
+2026-12-01T03:38:15.261-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.262-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.286-0600 INFO [AudioEffects] Attached session 601 on Phone Speaker (HW EQ=5b, BT-Safe-Bypass=true, SoftwareDSP=true)
+2026-12-01T03:38:16.009-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() request — timeZone=America/Chicago limit=20
+2026-12-01T03:38:16.009-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted]
+2026-12-01T03:38:16.010-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed (token=[redacted]
+2026-12-01T03:38:16.010-0600 INFO [SpotifyREST:D] GQL POST home (token=[redacted]
+2026-12-01T03:38:16.259-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:16.260-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, waiting 2s (attempt 1/3)
+2026-12-01T03:38:16.335-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed -> 200
+2026-12-01T03:38:17.151-0600 INFO [SpotifyREST:D] GQL POST home -> 200
+2026-12-01T03:38:17.182-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() OK greeting='Good evening'
+2026-12-01T03:38:17.183-0600 INFO [SpotifyREST:D] spotifyHome: parsing 31 raw sections
+2026-12-01T03:38:17.184-0600 INFO [SpotifyREST:D] spotifyHome: parsed 29/31 sections successfully
+2026-12-01T03:38:18.265-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted] [retry 1]
+2026-12-01T03:38:18.341-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:18.342-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, waiting 1s (attempt 2/3)
+2026-12-01T03:38:19.345-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted] [retry 2]
+2026-12-01T03:38:19.457-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:19.459-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, failing fast (retryAfter=59s)
+2026-12-01T07:22:37.119-0600 INFO [AudioEffects] AudioDeviceCallback -> Bluetooth Headset (SYNC)
+2026-12-01T07:22:37.131-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.418-0600 INFO [MainActivity] onCreate
+2026-12-01T07:39:24.688-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:39:24.890-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.891-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.957-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() request — timeZone=America/Chicago limit=20
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] GQL POST home (token=[redacted]
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted]
+2026-12-01T07:39:25.446-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed (token=[redacted]
+2026-12-01T07:39:25.446-0600 INFO [SpotifyREST:D] GQL POST profileAttributes (token=[redacted]
+2026-12-01T07:39:25.647-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T07:39:25.648-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, failing fast (retryAfter=53s)
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=53s)
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:D] GQL POST profileAttributes -> 200
+2026-12-01T07:39:25.657-0600 INFO [SpotifyREST:W] lyrics(6fJMa54yyOspuCI7kc8HDD) HTTP 404
+2026-12-01T07:39:25.786-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed -> 200
+2026-12-01T07:39:26.333-0600 INFO [SpotifyREST:D] GQL POST home -> 200
+2026-12-01T07:39:26.341-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() OK greeting='Good morning'
+2026-12-01T07:39:26.341-0600 INFO [SpotifyREST:D] spotifyHome: parsing 31 raw sections
+2026-12-01T07:39:26.343-0600 INFO [SpotifyREST:D] spotifyHome: parsed 29/31 sections successfully
+2026-12-01T07:39:40.334-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:39:40.929-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T07:39:41.645-0600 INFO [SongPlayer] Playback PAUSE requested
+2026-12-01T07:39:42.413-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST profileAttributes (token=[redacted]
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:42.677-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:39:42.720-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T07:39:43.301-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:39:44.417-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T07:39:44.459-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:D] GQL POST profileAttributes -> 200
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=34s)
+2026-12-01T07:39:44.466-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:44.592-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:46.644-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T07:39:47.191-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:47.199-0600 INFO [SpotifyREST:D] myPlaylists: 50 raw items, typename counts = {LibraryPseudoPlaylistResponseWrapper=1, PlaylistResponseWrapper=49}
+2026-12-01T07:40:26.854-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:41:08.788-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:41:08.797-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T07:41:25.180-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:41:25.181-0600 INFO [NovaAc] Staging capacity diagnostic: 2.99 GB free; source estimate 735.0 MB
+2026-12-01T07:41:25.186-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:02:07.395-0600 INFO [AppDiagnostics] Launch: version=2.5.7 sdk=37 device=samsung SM-S921U
+2026-12-01T08:02:07.404-0600 INFO [DevConsoleManager] Session v2.5.7 (code 202611270) | Floater=Standby | InAppVol=10% | 3D=Headphone 3D
+2026-12-01T08:02:07.406-0600 INFO [MyApplication] Application startup initialized
+2026-12-01T08:02:07.471-0600 INFO [AudioEffects] Audio route changed -> Bluetooth Headset (SYNC)
+2026-12-01T08:02:07.476-0600 INFO [YtDlpEngine] Embedded yt-dlp initialized inside APK (version=bundled)
+2026-12-01T08:02:07.507-0600 INFO [MediaAccessibility] MediaAccessibilityService connected (Material 3 Expressive Floater + Game Translation ready)
+2026-12-01T08:02:07.552-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.557-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.558-0600 WARN [AudioEffects] Deferring hardware attach (sessionId=0); software DSP active
+2026-12-01T08:02:07.584-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.586-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.600-0600 INFO [AudioEffects] Attached session 977 on Bluetooth Headset (HW EQ=5b, BT-Safe-Bypass=true, SoftwareDSP=true)
+2026-12-01T08:02:09.012-0600 WARN [InnerTube] GET sw.js_data status=-1 durationMs=1570 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:10.564-0600 WARN [InnerTube] GET music_home_html status=-1 durationMs=1545 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:25.578-0600 INFO [MainActivity] onCreate
+2026-12-01T08:02:25.772-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T08:02:25.776-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:02:25.967-0600 INFO [SpotifyREST:E] lyrics(6fJMa54yyOspuCI7kc8HDD) — no token
+2026-12-01T08:02:25.979-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:25.980-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:27.529-0600 WARN [InnerTube] POST search status=-1 durationMs=1525 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:27.646-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:02:28.791-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:02:29.091-0600 WARN [InnerTube] POST search status=-1 durationMs=1523 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:30.552-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T08:09:16.018-0600 INFO [SongPlayer] Playback PAUSE requested
+2026-12-01T08:09:17.065-0600 INFO [AudioEffects] Audio route changed -> Phone Speaker (Device Speaker)
+2026-12-01T08:35:09.527-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T08:35:09.546-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:35:10.782-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:35:17.778-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T08:35:23.856-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:23.899-0600 INFO [HealthScanner] 21-point scan completed in 51ms: 17 OK, 1 WARN, 3 FAIL
+2026-12-01T08:35:30.199-0600 INFO [HealthScanner] 21-point scan completed in 21ms: 17 OK, 2 WARN, 2 FAIL
+2026-12-01T08:35:35.404-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T08:35:35.405-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T08:35:35.412-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:36.162-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:36.572-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:38.036-0600 INFO [SongPlayer] Playback PAUSE requested
+
+FO [SongPlayer] MrBean worker #6 finished #286: 4100 One Mic Cypher (OK)
+2026-12-01T03:17:09.337-0600 INFO [SongPlayer] MrBean worker #1 finished #289: Ransom (OK)
+2026-12-01T03:17:09.450-0600 INFO [MrbeanDownloadClient] Turbo HTTP/2 [5 workers] finished 1804752494.webm.part: 3356 KB in 447ms (7.33 MB/s)
+2026-12-01T03:17:09.451-0600 INFO [SongPlayer] MrBean worker #8 finished #290: Neva Cared (OK)
+2026-12-01T03:17:09.451-0600 INFO [ModuleLibsBridge] Lyrics resolved via LRCLIB Millisecond Lyrics (99 lines, synced=true)
+2026-12-01T03:17:09.768-0600 INFO [SongPlayer] MrBean worker #3 finished #291: Shotta Flow (feat. Blueface) [Remix] (OK)
+2026-12-01T03:17:09.769-0600 INFO [MrbeanDownloadClient] Turbo HTTP/2 [5 workers] finished 857243365.webm.part: 3089 KB in 459ms (6.57 MB/s)
+2026-12-01T03:17:09.777-0600 INFO [SongPlayer] MrBean worker #4 finished #292: Aftermath (OK)
+2026-12-01T03:17:10.441-0600 INFO [SongPlayer] MrBean worker #7 finished #293: Already Rich (OK)
+2026-12-01T03:17:19.558-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:19.791-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:21.482-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:22.124-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:22.575-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T03:17:22.991-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T03:17:23.533-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:26.591-0600 DEBUG [UI:BottomNav] Action [switch_tab] — search
+2026-12-01T03:17:26.621-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T03:17:26.661-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.662-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.662-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.663-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.664-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.665-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.666-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.666-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.667-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.668-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.668-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.669-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.669-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.670-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.670-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.671-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.671-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.672-0600 INFO [SpotifyREST:D] GQL POST searchDesktop (token=[redacted]
+2026-12-01T03:17:26.690-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T03:17:26.691-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=52s)
+2026-12-01T03:17:27.167-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.170-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.171-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#A810C8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Junkie","publisher":{"name":"Audiochuck"},"topics":{"items":[{"__typename":"PodcastTopic","title":"True crime","uri":"spotify:genre:0JQ5DAqbMKFJxB6x6hfvv0"}]},"uri":"spotify:show:3DgfoleqaW61T2amZQKINx"}}
+2026-12-01T03:17:27.172-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#4F7E85","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] are some of the most disturbing reddit stories I have ever read... what was your favorite story? Leave your thoughts down below! And make sure to rate the podcast 5 stars!  Let me know
+2026-12-01T03:17:27.173-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Jessica Collins","uri":"spotify:author:5RUfyYuhmv1vOxVEiz5XUK"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#DC3B2C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.175-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.177-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.177-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#B55B61","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Music Daily","publisher":{"name":"New Music Daily"},"topics":{"items":[]},"uri":"spotify:show:7jBZVoRCn3pq5a7XnZSYyZ"}}
+2026-12-01T03:17:27.178-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#587080","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] a brisk holiday episode, host Stephen Thompson breaks down new albums from Ed Maverick, Priya Ragu and Star's Revenge. Happy Thanksgiving, and happy Record Store Day! (00:47) Album No. 1-
+2026-12-01T03:17:27.179-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Eldric Innsworth","uri":"spotify:author:3HKD53tibUy1Ui4Y1Si5dM"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#204850","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.179-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.180-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.181-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#C04040","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Weekly","publisher":{"name":"iHeartPodcasts | Glass Podcasts"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Relationships","uri":"spotify:genre:0JQ5DAqbMKFIbOFW5Avg3a"},{"__typename":"Podca
+2026-12-01T03:17:27.181-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#484058","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Business Owners: Build a sales team that closes without you: [redacted-url] Hiring more salespeople won’t fix a sales problem if the sales process is wan
+2026-12-01T03:17:27.182-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Benjamin Alire Sáenz","uri":"spotify:author:33iepVA1ymtuWmylycL6Yz"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#087EB5","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.252-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.256-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.257-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#285830","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Culture Happy Hour","publisher":{"name":"NPR"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Books","uri":"spotify:genre:0JQ5DAqbMKFD0Jc9BXRvme"},{"__typename":"PodcastTopic","title":"Entertainme
+2026-12-01T03:17:27.258-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#2E847E","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] of silence at the end Song by: 砂吹","duration":{"totalMilliseconds":240417},"gatedEntityRelations":[],"mediaTypes":["AUDIO"],"name":"PoPiPo ","playability":{"reason":"PLAYABLE"},"playedS
+2026-12-01T03:17:27.259-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"R. F. Kuang","uri":"spotify:author:6ZJM9iqcQZcpjA27w6awYh"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#CA5128","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.631-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.634-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.634-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#5000B8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] hop","publisher":{"name":"CARLOS CORONA MENDOZA"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:6jRd6QEKr6xqXtsl
+2026-12-01T03:17:27.635-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#99700F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] off and jump in — we’ve got Mike Diamond and Adam Horovitz of the Beastie Boys. Media darling tutelage includes: ordering appetizers, access to a bubble machine, and a satanic forc
+2026-12-01T03:17:27.636-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Chetan Gaikwad","uri":"spotify:author:2gXHokaqg5EJiMSqLrwiRo"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#077BC4","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.641-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.643-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.644-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#30881B","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Big Honker Podcast","publisher":{"name":"Andy Shaver &amp; Jeff Stanfield"},"topics":{"items":[]},"uri":"spotify:show:3uYmKn58QTPG36YrPWQAf8"}}
+2026-12-01T03:17:27.644-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#0C8A3C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] this week's mailbag episode, JJ talks about how to handle Puka Nacua, some wide receivers with good playoff schedules, Drake Maye replacements, and more. Make sure to check out LateRound.
+2026-12-01T03:17:27.645-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"W.H. Chizmar","uri":"spotify:author:41OysCSxm3cgGmfTOoOjHN"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#20891A","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.684-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.687-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.688-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#2860C0","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Jain _ Student - GreenLevelHS"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Education","uri":"spotify:genre:0JQ5DAqbMKFEKYLBUxreJF"}]},"uri":"spotify:show:4tkH35
+2026-12-01T03:17:27.689-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#E81010","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] does America retire as the world’s policeman without triggering WWIII? There’s a way. Brandon Weichert’s new book is called, “Fortress Americas: A New Monroe Doctrine.” It’s available no
+2026-12-01T03:17:27.690-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Dr. Joe Dispenza","uri":"spotify:author:1KmIO7bHunfmaBbkNZrckf"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#E00028","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.851-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.855-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.856-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#535353","isFallback":true}},"sources":[{"height":64,"url":"[redacted-url] Tyrer"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Design","uri":"spotify:genre:0JQ5DAqbMKFDx4Q5Zh2Fzg"}]},"uri":"spotify:show:20YJKcrA5jeTmpzboBLOdA"}}
+2026-12-01T03:17:27.857-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#DE362E","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] relationships could've used a Gianmarco in their life. Ready to be seen? Check that appointment off your to-do list with Zocdoc ✅ : [redacted-url] #sponsoredREDDIT PODCAS
+2026-12-01T03:17:27.859-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Alice Feeney","uri":"spotify:author:29uvwN2CC7C2njsFkpkJRv"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#D01820","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.955-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:27.957-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:27.957-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#535353","isFallback":true}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:27.958-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#D83848","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] CMA Awards 2026 Highlights: Ella Langley Sweeps with 6 Wins, Taylor Swift Performs and More (PEOPLE) (19:20) 2. Sofia Franklyn attends Alix Earle's Bumble event in New York City (Instagra
+2026-12-01T03:17:27.958-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Cormac McCarthy","uri":"spotify:author:1YGjpmYoa0HNHpU5QS2dVY"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#E81820","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.057-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.058-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.058-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#76767F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] ON! Video Podcast","publisher":{"name":"K-Pop ON! Spotify"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:35lt
+2026-12-01T03:17:28.059-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#A954BB","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] us on Spotify Activate the Notification Bell So You Don't Miss Anything.","duration":{"totalMilliseconds":2084501},"gatedEntityRelations":[],"mediaTypes":["VIDEO","AUDIO"],"name":"KPo
+2026-12-01T03:17:28.059-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Jessica Yoon","uri":"spotify:author:1X4IvVay1DdTMsY1rxKMiE"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#517AA9","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.070-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.071-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.071-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#5A7C8D","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Music"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-page"}]},"uri":"spotify:show:2tbkgRH7TSYT93QanfJ3Rz"
+2026-12-01T03:17:28.072-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#307EA8","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] week, we give thanks for past guests, including Brandi Carlile, Leslie Jones, Phil Pritchard, and Stephen Malkmus!Support public media with NPR+ and enjoy perks for over 25 podcasts lik
+2026-12-01T03:17:28.072-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Lauren Nossett","uri":"spotify:author:7b43vFZggzFfjJJkW9cQfy"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#C81018","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.088-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:28.479-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T03:17:28.480-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.481-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.481-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#1068C0","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Money","publisher":{"name":"The Black Effect Podcast Network and iHeartPodcasts"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music History","uri":"spotify:genre:0JQ5IMCbQBLubyEn3NCJAz"},{"__ty
+2026-12-01T03:17:28.482-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#C25800","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Baker is a former CIA covert operations officer and CEO of Portman Square Group, a global intelligence and security firm. He is the author of \"Company Rules\" and host of the twice
+2026-12-01T03:17:28.482-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Richard B. Pelzer","uri":"spotify:author:5zOVNotcfd00ShtxrHCccu"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#6D797D","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.520-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#484848","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] DROP: The Psychology of Success in Electronic Dance Music","publisher":{"name":"Dr. Sunni"},"topics":{"items":[{"__typename":"PodcastTopic","title":"Music","uri":"spotify:genre:music_interviews_podcasts-p
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#D63D4C","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Hosted on Acast. See acast.com/privacy for more information.","duration":{"totalMilliseconds":16509},"gatedEntityRelations":[],"mediaTypes":["AUDIO"],"name":"Vol. 26","playability":{"reason
+2026-12-01T03:17:28.521-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Fiona McPhillips","uri":"spotify:author:0io7OMxyixHtOm5XMkmLgx"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#058489","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.522-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#E13416","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] Scares","publisher":{"name":"Chilling Scares"},"topics":{"items":[{"__typename":"PodcastTopic","title":"True crime","uri":"spotify:genre:0JQ5DAqbMKFJxB6x6hfvv0"}]},"uri":"spotify:show:033iZGnzxILEVchZ4
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#E13416","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] are two hours of the most disturbing solved and unsolved mysteries on the internet.","duration":{"totalMilliseconds":7167509},"gatedEntityRelations":[],"mediaTypes":["AUDIO","VIDEO"],"
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Chilling Tales for Dark Nights","uri":"spotify:author:57qARy32mtyiPdHnRFL8lr"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#C00800","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.523-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#205040","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] History","publisher":{"name":"Audioboom Studios"},"topics":{"items":[{"__typename":"PodcastTopic","title":"History","uri":"spotify:genre:0JQ5DAqbMKFKK9EFSCDuOS"}]},"uri":"spotify:show:43q5OD7x3cPKx21DnupCk
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"EXPLICIT"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#74786F","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] when Frank Sinatra was forced into retirement? Yet somehow…BTS? Is there an AI pop star revolution or de-evolution coming? All this and your Disgo point of view with your voicem
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"Dr. Josh Axe","uri":"spotify:author:3HtDMITubNJol72TRFARDt"},{"name":"Dr. Will Cole","uri":"spotify:author:6P72GjwuDy0vgpTl56WXeS"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#A46A00","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] GQL POST searchDesktop -> 200
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] searchDesktop sections: [albumsV2, artists, audiobooks, chipOrder, episodes, genres, playlists, podcasts, topResultsV2, tracksV2, users]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] PODITEM: {"__typename":"PodcastResponseWrapper","data":{"__typename":"Podcast","coverArt":{"extractedColors":{"colorDark":{"hex":"#647B7B","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:28.524-0600 INFO [SpotifyREST:D] EPITEM: {"__typename":"EpisodeResponseWrapper","data":{"__typename":"Episode","contentRating":{"label":"NONE"},"coverArt":{"extractedColors":{"colorDark":{"hex":"#C81838","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url] our signature Sculpt workout, and our most popular format for a reason. These low-impact, high-burn classes target your arms, booty & core with movements that challenge your muscles and
+2026-12-01T03:17:28.525-0600 INFO [SpotifyREST:D] ABITEM: {"__typename":"AudiobookResponseWrapper","data":{"__typename":"Audiobook","accessInfo":{"accessExplanation":{"__typename":"UpsellAccessExplanation"},"isUserMemberOfAtLeastOneGroup":false,"signifier":{"text":""}},"authorsV2":[{"name":"8D Workout Music","uri":"spotify:author:0TGBqOcAjXKAMvPTvHeyyM"}],"coverArt":{"extractedColors":{"colorDark":{"hex":"#D00008","isFallback":false}},"sources":[{"height":64,"url":"[redacted-url]
+2026-12-01T03:17:47.917-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T03:17:47.919-0600 INFO [NovaAc] Staging capacity diagnostic: 2.84 GB free; source estimate 735.0 MB
+2026-12-01T03:17:48.269-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T03:38:04.190-0600 INFO [SpotifyREST:W] lyrics(6fJMa54yyOspuCI7kc8HDD) HTTP 404
+2026-12-01T03:38:09.863-0600 FATAL [Crash:ExoPlayer:Playback] Uncaught exception: java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.TuplesKt.to(Tuples.kt:44)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processStereo(HarmonicAndDynamicsProcessor.kt:309)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processPcm16(HarmonicAndDynamicsProcessor.kt:161)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.queueInput(HarmonicAndDynamicsProcessor.kt:126)
+	at androidx.media3.common.audio.AudioProcessingPipeline.processData(AudioProcessingPipeline.java:369)
+	at androidx.media3.common.audio.AudioProcessingPipeline.queueInput(AudioProcessingPipeline.java:239)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.processBuffers(DefaultAudioSink.java:1215)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.handleBuffer(DefaultAudioSink.java:1076)
+	at androidx.media3.exoplayer.audio.MediaCodecAudioRenderer.processOutputBuffer(MediaCodecAudioRenderer.java:932)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.drainOutputBuffer(MediaCodecRenderer.java:2313)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.render(MediaCodecRenderer.java:978)
+	at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:418)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1484)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:765)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:138)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.os.HandlerThread.run(HandlerThread.java:139)
+2026-12-01T03:38:09.864-0600 ERROR [FATAL_CRASH] Thread: ExoPlayer:Playback -> Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+java.lang.OutOfMemoryError: Failed to allocate a 16 byte allocation with 3636352 free bytes and 3551KB until OOM, target footprint 536870912, growth limit 536870912; giving up on allocation because <1% of heap free after GC.
+	at kotlin.TuplesKt.to(Tuples.kt:44)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processStereo(HarmonicAndDynamicsProcessor.kt:309)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.processPcm16(HarmonicAndDynamicsProcessor.kt:161)
+	at com.music.spotui.audio.HarmonicAndDynamicsProcessor.queueInput(HarmonicAndDynamicsProcessor.kt:126)
+	at androidx.media3.common.audio.AudioProcessingPipeline.processData(AudioProcessingPipeline.java:369)
+	at androidx.media3.common.audio.AudioProcessingPipeline.queueInput(AudioProcessingPipeline.java:239)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.processBuffers(DefaultAudioSink.java:1215)
+	at androidx.media3.exoplayer.audio.DefaultAudioSink.handleBuffer(DefaultAudioSink.java:1076)
+	at androidx.media3.exoplayer.audio.MediaCodecAudioRenderer.processOutputBuffer(MediaCodecAudioRenderer.java:932)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.drainOutputBuffer(MediaCodecRenderer.java:2313)
+	at androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.render(MediaCodecRenderer.java:978)
+	at androidx.media3.exoplayer.RendererHolder.render(RendererHolder.java:418)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.doSomeWork(ExoPlayerImplInternal.java:1484)
+	at androidx.media3.exoplayer.ExoPlayerImplInternal.handleMessage(ExoPlayerImplInternal.java:765)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:138)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.os.HandlerThread.run(HandlerThread.java:139)
+2026-12-01T03:38:15.141-0600 INFO [AppDiagnostics] Launch: version=2.5.7 sdk=37 device=samsung SM-S921U
+2026-12-01T03:38:15.150-0600 INFO [DevConsoleManager] Session v2.5.7 (code 202611270) | Floater=Standby | InAppVol=10% | 3D=Headphone 3D
+2026-12-01T03:38:15.151-0600 INFO [MyApplication] Application startup initialized
+2026-12-01T03:38:15.210-0600 INFO [YtDlpEngine] Embedded yt-dlp initialized inside APK (version=bundled)
+2026-12-01T03:38:15.215-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.216-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.217-0600 WARN [AudioEffects] Deferring hardware attach (sessionId=0); software DSP active
+2026-12-01T03:38:15.260-0600 INFO [MediaAccessibility] MediaAccessibilityService connected (Material 3 Expressive Floater + Game Translation ready)
+2026-12-01T03:38:15.261-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.262-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T03:38:15.286-0600 INFO [AudioEffects] Attached session 601 on Phone Speaker (HW EQ=5b, BT-Safe-Bypass=true, SoftwareDSP=true)
+2026-12-01T03:38:16.009-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() request — timeZone=America/Chicago limit=20
+2026-12-01T03:38:16.009-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted]
+2026-12-01T03:38:16.010-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed (token=[redacted]
+2026-12-01T03:38:16.010-0600 INFO [SpotifyREST:D] GQL POST home (token=[redacted]
+2026-12-01T03:38:16.259-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:16.260-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, waiting 2s (attempt 1/3)
+2026-12-01T03:38:16.335-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed -> 200
+2026-12-01T03:38:17.151-0600 INFO [SpotifyREST:D] GQL POST home -> 200
+2026-12-01T03:38:17.182-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() OK greeting='Good evening'
+2026-12-01T03:38:17.183-0600 INFO [SpotifyREST:D] spotifyHome: parsing 31 raw sections
+2026-12-01T03:38:17.184-0600 INFO [SpotifyREST:D] spotifyHome: parsed 29/31 sections successfully
+2026-12-01T03:38:18.265-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted] [retry 1]
+2026-12-01T03:38:18.341-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:18.342-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, waiting 1s (attempt 2/3)
+2026-12-01T03:38:19.345-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted] [retry 2]
+2026-12-01T03:38:19.457-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T03:38:19.459-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, failing fast (retryAfter=59s)
+2026-12-01T07:22:37.119-0600 INFO [AudioEffects] AudioDeviceCallback -> Bluetooth Headset (SYNC)
+2026-12-01T07:22:37.131-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.418-0600 INFO [MainActivity] onCreate
+2026-12-01T07:39:24.688-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:39:24.890-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.891-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T07:39:24.957-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() request — timeZone=America/Chicago limit=20
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] GQL POST home (token=[redacted]
+2026-12-01T07:39:25.445-0600 INFO [SpotifyREST:D] REST GET me/top/artists (token=[redacted]
+2026-12-01T07:39:25.446-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed (token=[redacted]
+2026-12-01T07:39:25.446-0600 INFO [SpotifyREST:D] GQL POST profileAttributes (token=[redacted]
+2026-12-01T07:39:25.647-0600 INFO [SpotifyREST:D] REST GET me/top/artists -> 429
+2026-12-01T07:39:25.648-0600 INFO [SpotifyREST:W] REST me/top/artists -> 429, failing fast (retryAfter=53s)
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=53s)
+2026-12-01T07:39:25.656-0600 INFO [SpotifyREST:D] GQL POST profileAttributes -> 200
+2026-12-01T07:39:25.657-0600 INFO [SpotifyREST:W] lyrics(6fJMa54yyOspuCI7kc8HDD) HTTP 404
+2026-12-01T07:39:25.786-0600 INFO [SpotifyREST:D] GQL POST queryWhatsNewFeed -> 200
+2026-12-01T07:39:26.333-0600 INFO [SpotifyREST:D] GQL POST home -> 200
+2026-12-01T07:39:26.341-0600 INFO [SpotifyREST:D] spotifyHome: GQL home() OK greeting='Good morning'
+2026-12-01T07:39:26.341-0600 INFO [SpotifyREST:D] spotifyHome: parsing 31 raw sections
+2026-12-01T07:39:26.343-0600 INFO [SpotifyREST:D] spotifyHome: parsed 29/31 sections successfully
+2026-12-01T07:39:40.334-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:39:40.929-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T07:39:41.645-0600 INFO [SongPlayer] Playback PAUSE requested
+2026-12-01T07:39:42.413-0600 DEBUG [UI:BottomNav] Action [switch_tab] — library
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST profileAttributes (token=[redacted]
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:42.453-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:42.677-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:39:42.720-0600 INFO [SpotifyREST:D] REST GET me/top/tracks (token=[redacted]
+2026-12-01T07:39:43.301-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:39:44.417-0600 INFO [AutoUpdater] [BackgroundCheck] SpotUI is up to date (installed v2.5.7 b202611270, latest v2.5.7 b202611270)
+2026-12-01T07:39:44.459-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:D] REST GET me/top/tracks -> 429
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:D] GQL POST profileAttributes -> 200
+2026-12-01T07:39:44.464-0600 INFO [SpotifyREST:W] REST me/top/tracks -> 429, failing fast (retryAfter=34s)
+2026-12-01T07:39:44.466-0600 INFO [SpotifyREST:D] GQL POST libraryV3 (token=[redacted]
+2026-12-01T07:39:44.592-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:46.644-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T07:39:47.191-0600 INFO [SpotifyREST:D] GQL POST libraryV3 -> 200
+2026-12-01T07:39:47.199-0600 INFO [SpotifyREST:D] myPlaylists: 50 raw items, typename counts = {LibraryPseudoPlaylistResponseWrapper=1, PlaylistResponseWrapper=49}
+2026-12-01T07:40:26.854-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T07:41:08.788-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:41:08.797-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T07:41:25.180-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T07:41:25.181-0600 INFO [NovaAc] Staging capacity diagnostic: 2.99 GB free; source estimate 735.0 MB
+2026-12-01T07:41:25.186-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:02:07.395-0600 INFO [AppDiagnostics] Launch: version=2.5.7 sdk=37 device=samsung SM-S921U
+2026-12-01T08:02:07.404-0600 INFO [DevConsoleManager] Session v2.5.7 (code 202611270) | Floater=Standby | InAppVol=10% | 3D=Headphone 3D
+2026-12-01T08:02:07.406-0600 INFO [MyApplication] Application startup initialized
+2026-12-01T08:02:07.471-0600 INFO [AudioEffects] Audio route changed -> Bluetooth Headset (SYNC)
+2026-12-01T08:02:07.476-0600 INFO [YtDlpEngine] Embedded yt-dlp initialized inside APK (version=bundled)
+2026-12-01T08:02:07.507-0600 INFO [MediaAccessibility] MediaAccessibilityService connected (Material 3 Expressive Floater + Game Translation ready)
+2026-12-01T08:02:07.552-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.557-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.558-0600 WARN [AudioEffects] Deferring hardware attach (sessionId=0); software DSP active
+2026-12-01T08:02:07.584-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.586-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:07.600-0600 INFO [AudioEffects] Attached session 977 on Bluetooth Headset (HW EQ=5b, BT-Safe-Bypass=true, SoftwareDSP=true)
+2026-12-01T08:02:09.012-0600 WARN [InnerTube] GET sw.js_data status=-1 durationMs=1570 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:10.564-0600 WARN [InnerTube] GET music_home_html status=-1 durationMs=1545 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:25.578-0600 INFO [MainActivity] onCreate
+2026-12-01T08:02:25.772-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T08:02:25.776-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:02:25.967-0600 INFO [SpotifyREST:E] lyrics(6fJMa54yyOspuCI7kc8HDD) — no token
+2026-12-01T08:02:25.979-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:25.980-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Bluetooth Headset
+2026-12-01T08:02:27.529-0600 WARN [InnerTube] POST search status=-1 durationMs=1525 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:27.646-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:02:28.791-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:02:29.091-0600 WARN [InnerTube] POST search status=-1 durationMs=1523 err=Unable to resolve host "music.youtube.com": No address associated with hostname
+2026-12-01T08:02:30.552-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T08:09:16.018-0600 INFO [SongPlayer] Playback PAUSE requested
+2026-12-01T08:09:17.065-0600 INFO [AudioEffects] Audio route changed -> Phone Speaker (Device Speaker)
+2026-12-01T08:35:09.527-0600 INFO [AutoUpdater] [BackgroundCheck] Checking GitHub releases (app-open) against installed v2.5.7… | repo=[redacted-url] stableOnly=true
+2026-12-01T08:35:09.546-0600 INFO [AutoUpdater] [BackgroundCheck] No matching GitHub release found (app-open)
+2026-12-01T08:35:10.782-0600 DEBUG [UI:BottomNav] Action [switch_tab] — downloads
+2026-12-01T08:35:17.778-0600 DEBUG [UI:BottomNav] Action [switch_tab] — settings
+2026-12-01T08:35:23.856-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:23.899-0600 INFO [HealthScanner] 21-point scan completed in 51ms: 17 OK, 1 WARN, 3 FAIL
+2026-12-01T08:35:30.199-0600 INFO [HealthScanner] 21-point scan completed in 21ms: 17 OK, 2 WARN, 2 FAIL
+2026-12-01T08:35:35.404-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T08:35:35.405-0600 INFO [AudioDsp] Spatial 3D sync: enabled=true profile=Headphone 3D depth=100% advanced8D=true (150%) harmonic=true route=Phone Speaker
+2026-12-01T08:35:35.412-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:36.162-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:36.572-0600 BT_DIAGNOSTIC [BluetoothInspector] BT/Audio route probe: Phone Speaker · 48 kHz
+2026-12-01T08:35:38.036-0600 INFO [SongPlayer] Playback PAUSE requested
+

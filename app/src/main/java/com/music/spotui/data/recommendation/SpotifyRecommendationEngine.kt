@@ -71,6 +71,9 @@ object SpotifyRecommendationEngine {
     /** Builds/refreshes the user's taste profile from their Spotify top tracks/artists. */
     private suspend fun ensureProfileLoaded(): Boolean = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        if (Spotify.isTopEndpointRateLimited(now)) {
+            return@withContext artistAffinityMap.isNotEmpty()
+        }
         if (now - lastProfileFailure < 15 * 60 * 1000) { // 15 minutes cooldown on failure
             return@withContext artistAffinityMap.isNotEmpty()
         }

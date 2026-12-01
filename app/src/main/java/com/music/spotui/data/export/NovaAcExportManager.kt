@@ -3,6 +3,7 @@ package com.music.spotui.data.export
 import android.content.Context
 import android.net.Uri
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -11,6 +12,7 @@ import com.music.spotui.data.preferences.OfflineCollectionsPref
 import com.music.spotui.util.AppDiagnostics
 import org.eclipse.Mrbean.client.MrbeanNovaAcController
 import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -413,6 +415,110 @@ object NovaAcExportManager {
                 "${plan.missingTrackCount} track(s) are not downloaded locally. Download all tracks or choose Include available local audio."
             }
             val ctrlSnap = MrbeanNovaAcController.snapshot(context)
+            if (ctrlSnap.directStreamToDestination && !ctrlSnap.keepRecoveryCopies) {
+                publish(
+                    stage = ExportStage.BUILDING_STAGE,
+                    message = "Direct-streaming NovaAc (x${ctrlSnap.effectiveWorkerCount} workers)",
+                )
+                val createdAt = Instant.now().toString()
+                val includeAudio = plan.mode != AudioPayloadMode.METADATA_ONLY
+                val salt = if (plan.securityMode == ArchiveSecurityMode.WEB_PASSPHRASE) ByteArray(16).also(SecureRandom()::nextBytes) else ByteArray(0)
+                val encryptionKey = if (plan.securityMode == ArchiveSecurityMode.WEB_PASSPHRASE) {
+                    derivePassphraseKey(plan.browserPassphrase.orEmpty(), salt)
+                } else {
+                    getOrCreateKey()
+                }
+                val frameNonce = ByteArray(12).also(SecureRandom()::nextBytes)
+                val header = Header(
+                    formatVersion = FORMAT_VERSION,
+                    appVersion = appVersion(context),
+                    createdAt = createdAt,
+                    collectionName = plan.collectionName,
+                    sourceType = plan.sourceType,
+                    trackCount = plan.songs.size,
+                    payloadBytes = -1L,
+                    includesAudioPayload = includeAudio,
+                    requestedAudioMode = plan.mode.name,
+                    includedAudioTrackCount = plan.availableTrackCount,
+                    missingAudioTrackCount = plan.missingTrackCount,
+                    localAudioBytes = plan.localAudioBytes,
+                    securityMode = plan.securityMode.name,
+                    kdfSaltBase64 = if (salt.isNotEmpty()) Base64.encodeToString(salt, Base64.NO_WRAP) else "",
+                    kdfIterations = if (salt.isNotEmpty()) WEB_KDF_ITERATIONS else 0,
+                    protocol = FRAMED_PROTOCOL,
+                    framePlaintextBytes = ctrlSnap.framePlaintextBytes,
+                )
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                val counters = withDestinationOutput(context, destination, ctrlSnap.deliveryBufferBytes) { rawDest ->
+                    val teeOutput = TeeDigestOutputStream(rawDest, digest)
+                    writeFramedStreamingContainer(
+                        rawOutput = CloseShieldOutputStream(teeOutput),
+                        header = header,
+                        plan = plan,
+                        encryptionKey = encryptionKey,
+                        baseNonce = frameNonce,
+                        payloadBufferBytes = ctrlSnap.archiveBufferBytes,
+                        framePlaintextBytes = ctrlSnap.framePlaintextBytes,
+                        zeroDeflateAudio = ctrlSnap.zeroDeflateAudio,
+                        workerCount = ctrlSnap.effectiveWorkerCount,
+                        profileLabel = if (ctrlSnap.uncappedSpeedMode) "Lightning (Direct)" else "${ctrlSnap.profile.label} (Direct)",
+                        publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
+                            publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, null)
+                        },
+                        shouldCancel = shouldCancel,
+                    )
+                }
+                if (counters.archiveBytesWritten <= 0L) {
+                    cleanupEmptyOrFailedDestination(context, destination)
+                    throw NovaAcExportException(ExportFailureCode.DESTINATION_WRITE_INTERRUPTED, "Direct stream produced 0 bytes; cleaned up empty file")
+                }
+                val directDigest = digest.digest().joinToString("") { "%02x".format(it) }
+                val verified = if (ctrlSnap.skipPostReadbackVerify) {
+                    verifyDestinationNonEmpty(context, destination)
+                } else {
+                    publish(
+                        stage = ExportStage.VERIFYING_DESTINATION,
+                        index = plan.songs.size,
+                        sourceProcessed = counters.sourceBytesCopied,
+                        archiveWritten = counters.archiveBytesWritten,
+                        included = counters.includedAudioTrackCount,
+                        skipped = counters.skippedAudioTrackCount,
+                        message = "Verifying delivered archive",
+                    )
+                    val readback = runCatching {
+                        context.contentResolver.openInputStream(destination)?.use(::sha256Of)
+                    }.getOrNull()
+                    if (readback != null && !readback.equals(directDigest, ignoreCase = true)) {
+                        throw NovaAcExportException(ExportFailureCode.DESTINATION_VERIFICATION_FAILED, "Direct destination verification mismatch")
+                    }
+                    readback != null || verifyDestinationNonEmpty(context, destination)
+                }
+                publish(
+                    stage = ExportStage.COMPLETED,
+                    index = plan.songs.size,
+                    sourceProcessed = counters.sourceBytesCopied,
+                    archiveWritten = counters.archiveBytesWritten,
+                    included = counters.includedAudioTrackCount,
+                    skipped = counters.skippedAudioTrackCount,
+                    message = if (verified) "Direct-streamed & verified (${formatBytes(counters.archiveBytesWritten)})" else "Direct-streamed (${formatBytes(counters.archiveBytesWritten)})",
+                    recovery = null,
+                )
+                MrbeanNovaAcController.finish(context, recoveryId, "NovaAc direct archive completed")
+                return@runCatching FullAudioArchiveResult(
+                    trackCount = plan.songs.size,
+                    includedAudioTrackCount = counters.includedAudioTrackCount,
+                    skippedAudioTrackCount = counters.skippedAudioTrackCount,
+                    archiveBytes = counters.archiveBytesWritten,
+                    estimatedArchiveBytes = plan.estimatedArchiveBytes,
+                    durationMillis = System.currentTimeMillis() - startedAt,
+                    header = header,
+                    archiveSha256 = directDigest,
+                    stagedArchiveBytes = counters.archiveBytesWritten,
+                    deliveryVerified = verified,
+                    recoveryId = null,
+                )
+            }
+
             publish(ExportStage.CHECKING_STAGING, message = "Checking private staging storage (x${ctrlSnap.effectiveWorkerCount} workers)")
             ensureStagingCapacity(context, plan)
             val stage = buildStageArchive(
@@ -496,6 +602,7 @@ object NovaAcExportManager {
                 recoveryId = if (delivery.verified && !retainRecovery) null else recovery.id,
             )
         }.onFailure { error ->
+            cleanupEmptyOrFailedDestination(context, destination)
             val code = (error as? NovaAcExportException)?.code ?: when (error) {
                 is java.util.concurrent.CancellationException -> ExportFailureCode.CANCELLED
                 else -> ExportFailureCode.UNKNOWN
@@ -724,18 +831,20 @@ object NovaAcExportManager {
         publish: (ExportStage, Int, String, Long, Long, Long, Long, Int, Int, String, String?, String?) -> Unit,
         shouldCancel: () -> Boolean,
     ): DeliveryOutcome {
+        val deliveryBufferSize = MrbeanNovaAcController.deliveryBufferBytes(context)
         val copied = try {
-            context.contentResolver.openOutputStream(destination, "w")?.use { destinationOutput ->
+            withDestinationOutput(context, destination, deliveryBufferSize) { destinationOutput ->
                 copyFileToOutput(
                     source = stage.stagedFile,
                     output = destinationOutput,
-                    buffer = ByteArray(MrbeanNovaAcController.deliveryBufferBytes(context)),
+                    buffer = ByteArray(deliveryBufferSize),
                     shouldCancel = shouldCancel,
                 ) { bytes ->
                     publish(ExportStage.DELIVERING_DESTINATION, 0, "Delivering archive", bytes, stage.archiveBytes, 0L, bytes, 0, 0, "Writing staged archive to destination", null, stage.id)
                 }
-            } ?: throw NovaAcExportException(ExportFailureCode.DESTINATION_OPEN_FAILED, "Unable to open the selected archive destination")
+            }
         } catch (error: Throwable) {
+            cleanupEmptyOrFailedDestination(context, destination)
             writeRecoveryRecord(context, stage.id, stage.collectionName, stage.stagedFile, stage.archiveBytes, stage.archiveSha256, error.message ?: error.javaClass.simpleName)
             throw when (error) {
                 is NovaAcExportException -> error
@@ -743,12 +852,13 @@ object NovaAcExportManager {
                 else -> NovaAcExportException(ExportFailureCode.DESTINATION_WRITE_INTERRUPTED, "Destination delivery stopped after ${formatBytes(stage.archiveBytes)} staged: ${error.message ?: error.javaClass.simpleName}", error)
             }
         }
-        if (copied != stage.archiveBytes) {
+        if (copied <= 0L || copied != stage.archiveBytes) {
+            cleanupEmptyOrFailedDestination(context, destination)
             writeRecoveryRecord(context, stage.id, stage.collectionName, stage.stagedFile, stage.archiveBytes, stage.archiveSha256, "Byte count mismatch: copied=$copied")
             throw NovaAcExportException(ExportFailureCode.DESTINATION_WRITE_INTERRUPTED, "Destination received ${formatBytes(copied)} but staged archive requires ${formatBytes(stage.archiveBytes)}")
         }
         if (skipReadbackDigest) {
-            return DeliveryOutcome(bytesCopied = copied, verified = true)
+            return DeliveryOutcome(bytesCopied = copied, verified = verifyDestinationNonEmpty(context, destination))
         }
         publish(ExportStage.VERIFYING_DESTINATION, 0, "Verifying delivered archive", copied, stage.archiveBytes, 0L, copied, 0, 0, "Checking destination readback", null, stage.id)
         val readback = runCatching {
@@ -759,6 +869,85 @@ object NovaAcExportManager {
             throw NovaAcExportException(ExportFailureCode.DESTINATION_VERIFICATION_FAILED, "Destination verification mismatch. The complete archive is retained for retry.")
         }
         return DeliveryOutcome(bytesCopied = copied, verified = readback != null)
+    }
+
+    private inline fun <T> withDestinationOutput(
+        context: Context,
+        destination: Uri,
+        bufferSize: Int,
+        block: (OutputStream) -> T,
+    ): T {
+        val safeBuf = bufferSize.coerceIn(64 * 1024, 16 * 1024 * 1024)
+        if (destination.scheme.equals("file", ignoreCase = true)) {
+            val filePath = destination.path
+            if (!filePath.isNullOrBlank()) {
+                val targetFile = File(filePath)
+                targetFile.parentFile?.mkdirs()
+                FileOutputStream(targetFile).use { fos ->
+                    val buffered = BufferedOutputStream(fos, safeBuf)
+                    val result = block(buffered)
+                    buffered.flush()
+                    runCatching { fos.fd.sync() }
+                    return result
+                }
+            }
+        }
+        val pfd = runCatching {
+            context.contentResolver.openFileDescriptor(destination, "wt")
+                ?: context.contentResolver.openFileDescriptor(destination, "w")
+        }.getOrNull()
+        if (pfd != null) {
+            pfd.use { descriptor ->
+                FileOutputStream(descriptor.fileDescriptor).use { fos ->
+                    val buffered = BufferedOutputStream(fos, safeBuf)
+                    val result = block(buffered)
+                    buffered.flush()
+                    runCatching { descriptor.fileDescriptor.sync() }
+                    return result
+                }
+            }
+        }
+        val fallback = context.contentResolver.openOutputStream(destination, "w")
+            ?: throw NovaAcExportException(ExportFailureCode.DESTINATION_OPEN_FAILED, "Unable to open the selected archive destination")
+        fallback.use { raw ->
+            val buffered = BufferedOutputStream(raw, safeBuf)
+            val result = block(buffered)
+            buffered.flush()
+            return result
+        }
+    }
+
+    private fun verifyDestinationNonEmpty(context: Context, destination: Uri): Boolean = runCatching {
+        if (destination.scheme.equals("file", ignoreCase = true)) {
+            val path = destination.path ?: return@runCatching false
+            return@runCatching File(path).length() > 0L
+        }
+        context.contentResolver.openFileDescriptor(destination, "r")?.use { pfd ->
+            if (pfd.statSize > 0L) return@runCatching true
+        }
+        context.contentResolver.openInputStream(destination)?.use { input ->
+            input.read() >= 0
+        } ?: false
+    }.getOrDefault(false)
+
+    private fun cleanupEmptyOrFailedDestination(context: Context, destination: Uri) {
+        runCatching {
+            if (destination.scheme.equals("file", ignoreCase = true)) {
+                val file = destination.path?.let(::File)
+                if (file != null && file.exists() && file.length() == 0L) {
+                    file.delete()
+                }
+                return@runCatching
+            }
+            val size = context.contentResolver.openFileDescriptor(destination, "r")?.use { it.statSize } ?: -1L
+            if (size == 0L) {
+                if (DocumentsContract.isDocumentUri(context, destination)) {
+                    DocumentsContract.deleteDocument(context.contentResolver, destination)
+                } else {
+                    context.contentResolver.delete(destination, null, null)
+                }
+            }
+        }
     }
 
     private fun copyFileToOutput(
@@ -949,12 +1138,14 @@ object NovaAcExportManager {
      * Writes prepared NovaAc archive to the specified output URI.
      */
     fun writePreparedExport(context: Context, destination: Uri, export: PreparedExport): Result<Unit> = runCatching {
-        context.contentResolver.openOutputStream(destination, "w")?.use { output ->
+        require(export.bytes.isNotEmpty()) { "Prepared NovaAc export payload is empty (0 bytes)" }
+        withDestinationOutput(context, destination, 256 * 1024) { output ->
             output.write(export.bytes)
             output.flush()
-        } ?: error("Unable to open export destination stream")
+        }
         AppDiagnostics.info("NovaAc", "Wrote ${export.trackCount}-track NovaBytecode archive (${export.bytes.size} bytes)")
     }.onFailure {
+        cleanupEmptyOrFailedDestination(context, destination)
         AppDiagnostics.error("NovaAc", "Export failed", it)
     }
 
@@ -1757,8 +1948,9 @@ object NovaAcExportManager {
         try {
             val paired = plan.songs.zip(plan.coverage)
             val futures = arrayOfNulls<java.util.concurrent.Future<PrefetchedTrackPayload?>>(paired.size)
-            val inflightBudget = java.util.concurrent.Semaphore(64 * 1024 * 1024)
-            val maxRamTrackBytes = 20L * 1024L * 1024L
+            val inflightBudgetMb = (effectiveWorkers * 12).coerceIn(32, 256)
+            val inflightBudget = java.util.concurrent.Semaphore(inflightBudgetMb * 1024 * 1024)
+            val maxRamTrackBytes = 64L * 1024L * 1024L
 
             fun submitPrefetch(idx: Int) {
                 val exec = parallelExecutor ?: return
@@ -1795,7 +1987,7 @@ object NovaAcExportManager {
             }
 
             // Prime lookahead queue across workers
-            val lookaheadWindow = (effectiveWorkers * 2).coerceIn(2, 24)
+            val lookaheadWindow = (effectiveWorkers * 3).coerceIn(4, 48)
             if (parallelExecutor != null) {
                 for (i in 0 until minOf(lookaheadWindow, paired.size)) {
                     submitPrefetch(i)
@@ -1804,12 +1996,12 @@ object NovaAcExportManager {
 
             FramedCipherOutputStream(countingOutput, encryptionKey, baseNonce, headerBytes, framePlaintextBytes).use { frameOutput ->
                 val gzipStream: GZIPOutputStream = if (zeroDeflateAudio) {
-                    NoDeflateGzipOutputStream(frameOutput, effectiveBuffer.coerceAtMost(2 * 1024 * 1024))
+                    NoDeflateGzipOutputStream(frameOutput, effectiveBuffer.coerceAtMost(4 * 1024 * 1024))
                 } else {
-                    GZIPOutputStream(frameOutput, effectiveBuffer.coerceAtMost(2 * 1024 * 1024))
+                    GZIPOutputStream(frameOutput, effectiveBuffer.coerceAtMost(4 * 1024 * 1024))
                 }
                 gzipStream.use { gzipOutput ->
-                    DataOutputStream(gzipOutput).use { out ->
+                    DataOutputStream(BufferedOutputStream(gzipOutput, 256 * 1024)).use { out ->
                         out.writeByte(OP_META_NAME.toInt())
                         out.writeUTF(plan.collectionName)
                         out.writeByte(OP_META_SOURCE.toInt())

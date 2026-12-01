@@ -3549,17 +3549,33 @@ object SongPlayer {
      *  and fires a crossfade/gapless handoff as the current track approaches its end. */
     private var posSaveTick = 0
     @Volatile private var lastPreQueueTriggerQuery: String? = null
+    @Volatile private var cachedAudioManager: AudioManager? = null
+    @Volatile private var cachedPauseOnZeroVolume: Boolean = false
+    @Volatile private var cachedCrossfadeMs: Int = 0
 
     private fun startPositionWatch() {
         positionWatchJob?.cancel()
         positionWatchJob = scope.launch {
+            var lastPrefsSyncTick = -1
+            var tickCounter = 0
             while (isActive) {
                 kotlinx.coroutines.delay(250)
                 val ctx = appCtx ?: continue
-                // Persist position & update DevConsole telemetry every ~2s
                 val p = player ?: continue
-                val (playing, pos, dur, bufPos) = withContext(Dispatchers.Main) {
-                    val cur = player ?: return@withContext listOf(false, -1L, -1L, -1L)
+                tickCounter++
+                if (lastPrefsSyncTick < 0 || tickCounter - lastPrefsSyncTick >= 4) {
+                    lastPrefsSyncTick = tickCounter
+                    cachedPauseOnZeroVolume = com.music.spotui.data.preferences.isPauseOnZeroVolume(ctx)
+                    cachedCrossfadeMs = com.music.spotui.data.preferences.getCrossfadeMs(ctx)
+                }
+
+                var playing = false
+                var pos = -1L
+                var dur = -1L
+                var bufPos = -1L
+                var needsPreQueue = false
+                withContext(Dispatchers.Main) {
+                    val cur = player ?: return@withContext
                     lastKnownSessionId = cur.audioSessionId
                     lastKnownPlaybackState = cur.playbackState
                     lastKnownPlayWhenReady = cur.playWhenReady
@@ -3567,16 +3583,14 @@ object SongPlayer {
                     lastKnownBufferedPct = cur.bufferedPercentage
                     lastKnownMediaItemCount = cur.mediaItemCount
                     if (cur.isPlaying) {
-                        val cp = cur.currentPosition.coerceAtLeast(0L)
-                        val d = cur.duration.coerceAtLeast(0L)
-                        lastKnownPositionMs = cp
-                        lastKnownDurationMs = d
-                        listOf(true, cp, d, cur.bufferedPosition)
-                    } else {
-                        listOf(false, -1L, -1L, -1L)
+                        playing = true
+                        pos = cur.currentPosition.coerceAtLeast(0L)
+                        dur = cur.duration.coerceAtLeast(0L)
+                        bufPos = cur.bufferedPosition.coerceAtLeast(0L)
+                        lastKnownPositionMs = pos
+                        lastKnownDurationMs = dur
+                        needsPreQueue = cur.currentMediaItemIndex >= cur.mediaItemCount - 1
                     }
-                }.let { list ->
-                    QuadState(list[0] as Boolean, list[1] as Long, list[2] as Long, list[3] as Long)
                 }
 
                 if (++posSaveTick % 8 == 0 && !webPlaybackActive() && playing && pos > 0) {
@@ -3587,8 +3601,10 @@ object SongPlayer {
                 }
 
                 // Pause on Zero Volume
-                if (playing && com.music.spotui.data.preferences.isPauseOnZeroVolume(ctx)) {
-                    val am = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                if (playing && cachedPauseOnZeroVolume) {
+                    val am = cachedAudioManager
+                        ?: (ctx.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager)
+                            ?.also { cachedAudioManager = it }
                     if (am != null && am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0) {
                         withContext(Dispatchers.Main) { pause() }
                         continue
@@ -3602,7 +3618,7 @@ object SongPlayer {
                 }
 
                 if (isCrossfading) continue
-                val crossfadeMs = com.music.spotui.data.preferences.getCrossfadeMs(ctx)
+                val crossfadeMs = cachedCrossfadeMs
                 val state = boundState ?: continue
                 if (state.repeat.value == RepeatMode.ONE) continue // repeat-one loops the same track
                 if (!playing || dur <= 0 || pos < 0) continue
@@ -3615,9 +3631,6 @@ object SongPlayer {
                     // Ensure the upcoming track is resolved & queued in ExoPlayer ~20s prior
                     // to track end so background track transitions occur gaplessly without
                     // passing through STATE_ENDED while the screen is locked.
-                    val needsPreQueue = withContext(Dispatchers.Main) {
-                        p.currentMediaItemIndex >= p.mediaItemCount - 1
-                    }
                     val curQuery = loadedQuery
                     if (needsPreQueue && curQuery != null && curQuery != lastPreQueueTriggerQuery) {
                         lastPreQueueTriggerQuery = curQuery
@@ -3627,13 +3640,6 @@ object SongPlayer {
             }
         }
     }
-
-    private data class QuadState(
-        val playing: Boolean,
-        val pos: Long,
-        val dur: Long,
-        val bufPos: Long,
-    )
 
     /** Begin blending the current track into the next queue item. */
     private fun triggerCrossfade(ctx: Context, configuredMs: Int, gaplessOnly: Boolean = false) {
@@ -4000,23 +4006,40 @@ object SongPlayer {
 
     fun isCurrentTrackLiked(context: Context): Boolean {
         val appContext = context.applicationContext
-        val id = boundState?.songId?.value ?: com.music.spotui.data.preferences.loadLastPlayback(appContext)?.first?.id ?: 0
+        val last = com.music.spotui.data.preferences.loadLastPlayback(appContext)
+        val id = boundState?.songId?.value ?: last?.first?.id ?: 0
         if (id <= 0) return false
-        return com.music.spotui.data.preferences.isSongLiked(appContext, id.toString())
+        val activeSong = boundState?.queue?.value?.firstOrNull { it.id == id } ?: last?.first?.takeIf { it.id == id }
+        return if (activeSong != null) {
+            com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(appContext, activeSong)
+        } else {
+            com.music.spotui.data.preferences.isSongLiked(appContext, id.toString())
+        }
     }
 
     fun toggleCurrentTrackLike(context: Context): Boolean {
         val appContext = context.applicationContext
-        val id = boundState?.songId?.value ?: com.music.spotui.data.preferences.loadLastPlayback(appContext)?.first?.id ?: 0
+        val last = com.music.spotui.data.preferences.loadLastPlayback(appContext)
+        val id = boundState?.songId?.value ?: last?.first?.id ?: 0
         if (id <= 0) return false
-        val key = id.toString()
-        val wasLiked = com.music.spotui.data.preferences.isSongLiked(appContext, key)
-        if (wasLiked) {
-            com.music.spotui.data.preferences.removeLikedSongId(appContext, key)
+        val activeSong = boundState?.queue?.value?.firstOrNull { it.id == id } ?: last?.first?.takeIf { it.id == id }
+        val wasLiked = if (activeSong != null) {
+            com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(appContext, activeSong)
         } else {
-            com.music.spotui.data.preferences.addLikedSongId(appContext, key)
+            com.music.spotui.data.preferences.isSongLiked(appContext, id.toString())
         }
         val nowLiked = !wasLiked
+        if (activeSong != null) {
+            if (nowLiked) com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(appContext, activeSong)
+            else com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(appContext, activeSong)
+            if (activeSong.spotifyTrackId.isNotBlank()) {
+                com.music.spotui.data.api.SpotifySync.setTrackSaved(appContext, activeSong.spotifyTrackId, nowLiked)
+            }
+        } else {
+            val key = id.toString()
+            if (nowLiked) com.music.spotui.data.preferences.addLikedSongId(appContext, key)
+            else com.music.spotui.data.preferences.removeLikedSongId(appContext, key)
+        }
         boundState?.updateLikeState(nowLiked)
         com.music.spotui.ui.notification.PlaybackService.notifyPlaybackStateChanged(appContext)
         return nowLiked

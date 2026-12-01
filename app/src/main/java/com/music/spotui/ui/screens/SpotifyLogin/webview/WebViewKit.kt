@@ -3,6 +3,7 @@ package com.music.spotui.ui.screens.SpotifyLogin.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.ApplicationInfo
+import android.graphics.Color
 import android.os.Build
 import android.util.Log
 import android.view.View
@@ -17,10 +18,10 @@ import com.music.spotui.ui.screens.SpotifyLogin.helper.resolveLoginUserAgent
 
 /**
  * Login-focused WebView Kit:
- * - Hardware/software layer rendering for smooth Chromium sign-in pages (prevents black screens)
- * - Fire TV / Amazon Chromium & active WebView provider diagnostics
+ * - Safe Chromium compositor layer handling (avoids pre-attach LAYER_TYPE_HARDWARE black frames)
+ * - Opaque white canvas + ForceDark/AlgorithmicDarkening suppression for OAuth/CAPTCHA pages
+ * - Blank-frame paint watchdog with automatic invalidate & software-layer recovery
  * - Third-party cookies, DOM storage, mixed-content compatibility, and multi-window OAuth SSO support
- * - User-Agent switching (System / Mobile Chrome / Desktop Chrome) and cookie/storage helpers
  */
 object WebViewKit {
     private const val TAG = "WebViewKit"
@@ -79,15 +80,19 @@ object WebViewKit {
             )
         }
 
+        // Keep opaque white canvas so OAuth/YouTube/CAPTCHA pages that omit body background
+        // never render dark text against a dark surface or blank compositor texture.
+        webView.setBackgroundColor(Color.WHITE)
+
         val isHardwareAccelerated =
             (context.applicationInfo.flags and ApplicationInfo.FLAG_HARDWARE_ACCELERATED) != 0
 
-        if (!isFireTV) {
-            if (isHardwareAccelerated) {
-                webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
-            } else {
-                webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            }
+        // Avoid forcing LAYER_TYPE_HARDWARE prior to attach (known Chromium black-screen bug inside AndroidView).
+        // Let HWUI accelerate naturally via LAYER_TYPE_NONE, or fall back to software on Fire TV / non-HW devices.
+        if (isFireTV || !isHardwareAccelerated) {
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        } else {
+            webView.setLayerType(View.LAYER_TYPE_NONE, null)
         }
 
         runCatching {
@@ -118,7 +123,43 @@ object WebViewKit {
             cacheMode = if (incognito) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
             textZoom = textZoomPercent.coerceIn(50, 200)
             userAgentString = resolveLoginUserAgent(context, uaProfile)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { isAlgorithmicDarkeningAllowed = false }
+            }
+            @Suppress("DEPRECATION")
+            if (Build.VERSION.SDK_INT in Build.VERSION_CODES.Q..Build.VERSION_CODES.S_V2) {
+                runCatching { forceDark = WebSettings.FORCE_DARK_OFF }
+            }
         }
+    }
+
+    /**
+     * Nudges Chromium compositor after navigation finishes and falls back to software layer
+     * if the WebView surface height stays unmeasured or blank on problematic GPU drivers.
+     */
+    fun attachBlankRenderWatchdog(webView: WebView?) {
+        val target = webView ?: return
+        target.invalidate()
+        target.post {
+            target.requestLayout()
+            target.invalidate()
+        }
+        target.postDelayed({
+            runCatching {
+                if (target.isAttachedToWindow) {
+                    target.evaluateJavascript(
+                        "(function(){return document.body ? document.body.innerText.length + ':' + document.body.children.length : '0:0';})()",
+                    ) { result ->
+                        if (result == "null" || result == "\"0:0\"") {
+                            Log.w(TAG, "[WebView] Blank DOM frame detected — forcing software compositor refresh")
+                            target.setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+                            target.invalidate()
+                        }
+                    }
+                }
+            }
+        }, 1200L)
     }
 
     fun flushCookies() {

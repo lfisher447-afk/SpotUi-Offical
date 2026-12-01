@@ -76,6 +76,10 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
     private var maxGainReductionDb = 0f
     private var telemetryCounter = 0
 
+    // Scratch stereo slots to avoid allocating ~48,000 Pair<Float, Float> objects/sec
+    private var outL = 0f
+    private var outR = 0f
+
     @Volatile
     var processedFrames: Long = 0L
         private set
@@ -109,7 +113,10 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
         if (bytes == 0) return
 
         if (channelCount !in 1..2 || !hasActiveProcessing()) {
-            _telemetry.value = _telemetry.value.copy(active = false, gainReductionDb = 0f)
+            val curTelemetry = _telemetry.value
+            if (curTelemetry.active || curTelemetry.gainReductionDb != 0f) {
+                _telemetry.value = curTelemetry.copy(active = false, gainReductionDb = 0f)
+            }
             val output = replaceOutputBuffer(bytes)
             val pos = inputBuffer.position()
             for (i in 0 until bytes) output.put(inputBuffer.get(pos + i))
@@ -139,15 +146,15 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
     private fun processFloat(input: ByteBuffer, output: ByteBuffer) {
         if (channelCount == 2) {
             while (input.remaining() >= 8) {
-                val (l, r) = processStereo(input.float, input.float)
-                output.putFloat(l)
-                output.putFloat(r)
+                processStereo(input.float, input.float)
+                output.putFloat(outL)
+                output.putFloat(outR)
                 processedFrames++
             }
         } else {
             while (input.remaining() >= 4) {
-                val (l, _) = processStereo(input.float, 0f)
-                output.putFloat(l)
+                processStereo(input.float, 0f)
+                output.putFloat(outL)
                 processedFrames++
             }
         }
@@ -158,16 +165,16 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
             while (input.remaining() >= 4) {
                 val lIn = input.short.toFloat() / Short.MAX_VALUE
                 val rIn = input.short.toFloat() / Short.MAX_VALUE
-                val (l, r) = processStereo(lIn, rIn)
-                output.putShort((l.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
-                output.putShort((r.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+                processStereo(lIn, rIn)
+                output.putShort((outL.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+                output.putShort((outR.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
                 processedFrames++
             }
         } else {
             while (input.remaining() >= 2) {
                 val s = input.short.toFloat() / Short.MAX_VALUE
-                val (l, _) = processStereo(s, s)
-                output.putShort((l.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
+                processStereo(s, s)
+                output.putShort((outL.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort())
                 processedFrames++
             }
         }
@@ -178,16 +185,16 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
             while (input.remaining() >= 6) {
                 val lIn = readPcm24(input)
                 val rIn = readPcm24(input)
-                val (l, r) = processStereo(lIn, rIn)
-                writePcm24(output, l)
-                writePcm24(output, r)
+                processStereo(lIn, rIn)
+                writePcm24(output, outL)
+                writePcm24(output, outR)
                 processedFrames++
             }
         } else {
             while (input.remaining() >= 3) {
                 val s = readPcm24(input)
-                val (l, _) = processStereo(s, s)
-                writePcm24(output, l)
+                processStereo(s, s)
+                writePcm24(output, outL)
                 processedFrames++
             }
         }
@@ -198,22 +205,22 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
             while (input.remaining() >= 8) {
                 val lIn = (input.int.toDouble() / 2147483647.0).toFloat()
                 val rIn = (input.int.toDouble() / 2147483647.0).toFloat()
-                val (l, r) = processStereo(lIn, rIn)
-                output.putInt((l.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
-                output.putInt((r.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
+                processStereo(lIn, rIn)
+                output.putInt((outL.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
+                output.putInt((outR.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
                 processedFrames++
             }
         } else {
             while (input.remaining() >= 4) {
                 val s = (input.int.toDouble() / 2147483647.0).toFloat()
-                val (l, _) = processStereo(s, s)
-                output.putInt((l.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
+                processStereo(s, s)
+                output.putInt((outL.coerceIn(-1f, 1f).toDouble() * 2147483647.0).roundToInt())
                 processedFrames++
             }
         }
     }
 
-    private fun processStereo(rawL: Float, rawR: Float): Pair<Float, Float> {
+    private fun processStereo(rawL: Float, rawR: Float) {
         val inL = if (rawL.isFinite()) rawL.coerceIn(-2f, 2f) else 0f
         val inR = if (rawR.isFinite()) rawR.coerceIn(-2f, 2f) else 0f
 
@@ -306,7 +313,8 @@ class HarmonicAndDynamicsProcessor : BaseAudioProcessor() {
         val instPower = (l * l + r * r) * 0.5f
         rmsPowerMeter += (instPower - rmsPowerMeter) * 0.002f
 
-        return l.coerceIn(-0.998f, 0.998f) to r.coerceIn(-0.998f, 0.998f)
+        outL = l.coerceIn(-0.998f, 0.998f)
+        outR = r.coerceIn(-0.998f, 0.998f)
     }
 
     private fun readAlignInterp(buf: FloatArray, delaySamples: Float): Float {

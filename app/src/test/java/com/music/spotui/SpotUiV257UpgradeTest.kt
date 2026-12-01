@@ -259,14 +259,12 @@ class SpotUiV257UpgradeTest {
         AuthWebStudioEngine.toggleBlocklistRule("blocked-tracker.example")
         assertTrue(AuthWebStudioEngine.shouldAllowUrl("https://cdn.blocked-tracker.example/pixel.js"))
 
-        AuthWebStudioEngine.recordStreamCandidate(
-            url = "https://cdn.example.com/audio/stream.m3u8",
-            mimeType = "video",
-            title = "Live HLS",
-        )
-        assertTrue(AuthWebStudioEngine.state.value.streams.any { it.url.endsWith("stream.m3u8") })
+        AuthWebStudioEngine.recordPageTiming("https://accounts.spotify.com/authorize", 420L)
+        AuthWebStudioEngine.updateTabCount(3)
+        assertEquals(3, AuthWebStudioEngine.state.value.activeTabCount)
+        assertEquals(420L, AuthWebStudioEngine.state.value.lastLoadMs)
 
         AuthWebStudioEngine.runTerminalCommand("/status", "https://open.spotify.com", null)
-        assertTrue(AuthWebStudioEngine.state.value.terminalLines.first().startsWith("Status:"))
+        assertTrue(AuthWebStudioEngine.state.value.terminalLines.any { it.contains("Status: tabs=3") })
     }
 }

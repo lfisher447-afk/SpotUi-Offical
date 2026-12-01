@@ -33,6 +33,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +45,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -156,9 +158,10 @@ internal fun FloaterExpressiveConsole(
             .fillMaxWidth()
             .then(if (state.isDrawerExpanded) Modifier.fillMaxHeight() else Modifier),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (state.isDrawerExpanded) Modifier.fillMaxHeight() else Modifier)
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
@@ -169,13 +172,9 @@ internal fun FloaterExpressiveConsole(
                     ),
                 ),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .then(if (state.isDrawerExpanded) Modifier.fillMaxHeight() else Modifier)
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
+            val useTwoPaneLandscape = maxWidth >= 500.dp && state.isDrawerExpanded && state.floaterEq3dEnabled
+
+            val headerBar: @Composable () -> Unit = {
                 // ── 1. Expressive Header + Drag Handle ───────────────────────────────────
                 Row(
                     modifier = Modifier
@@ -330,7 +329,13 @@ internal fun FloaterExpressiveConsole(
                         )
                     }
                 }
+            }
 
+            val playerDeckSection: @Composable () -> Unit = {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
                 // ── 2. Expressive Now-Playing Hero Card + LinearWavyProgressIndicator ────
                 Surface(
                     color = cs.surfaceContainerHigh,
@@ -671,13 +676,16 @@ internal fun FloaterExpressiveConsole(
                         }
                     }
                 }
+                }
+            }
 
+            val studioDrawerSection: @Composable (Modifier) -> Unit = { drawerModifier ->
                 // ── 5. Expandable Material 3 Expressive Studio + Game Drawer ─────────────
                 AnimatedVisibility(
                     visible = state.isDrawerExpanded && state.floaterEq3dEnabled,
                     enter = expandVertically(spring(dampingRatio = Spring.DampingRatioLowBouncy)) + fadeIn(),
                     exit = shrinkVertically() + fadeOut(),
-                    modifier = Modifier.weight(1f, fill = true),
+                    modifier = drawerModifier,
                 ) {
                     Surface(
                         color = cs.surfaceContainer,
@@ -798,15 +806,21 @@ internal fun FloaterExpressiveConsole(
                                             },
                                             color = if (isSelected) cs.primaryContainer else cs.surfaceContainerHigh,
                                             shape = CircleShape,
-                                            modifier = Modifier.testTag("floater_pinned_tab_${tabItem.key}"),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("floater_pinned_tab_${tabItem.key}"),
                                         ) {
-                                            Text(
-                                                text = tabItem.label,
-                                                color = if (isSelected) cs.onPrimaryContainer else cs.onSurfaceVariant,
-                                                fontSize = 10.sp,
-                                                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                                            )
+                                            Box(
+                                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                Text(
+                                                    text = tabItem.label,
+                                                    color = if (isSelected) cs.onPrimaryContainer else cs.onSurfaceVariant,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                                )
+                                            }
                                         }
                                     }
                                 }
@@ -844,6 +858,42 @@ internal fun FloaterExpressiveConsole(
                             }
                         }
                     }
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (state.isDrawerExpanded) Modifier.fillMaxHeight() else Modifier)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                headerBar()
+                if (useTwoPaneLandscape) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f, fill = true)
+                            .fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(min = 240.dp, max = 300.dp)
+                                .fillMaxHeight()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            playerDeckSection()
+                        }
+                        studioDrawerSection(
+                            Modifier
+                                .weight(1f, fill = true)
+                                .fillMaxHeight(),
+                        )
+                    }
+                } else {
+                    playerDeckSection()
+                    studioDrawerSection(Modifier.weight(1f, fill = true))
                 }
             }
 
@@ -1003,34 +1053,46 @@ internal fun TranslationBubbleOverlayContent(
                         onClick = { onBubbleTextSizeDelta(-1f) },
                         color = cs.surfaceContainerHigh,
                         shape = CircleShape,
-                        modifier = Modifier.testTag("bubble_text_smaller"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bubble_text_smaller"),
                     ) {
-                        Text(
-                            text = "A-",
-                            color = cs.onSurface,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "A-",
+                                color = cs.onSurface,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                     Surface(
                         onClick = { onBubbleTextSizeDelta(1f) },
                         color = cs.surfaceContainerHigh,
                         shape = CircleShape,
-                        modifier = Modifier.testTag("bubble_text_larger"),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("bubble_text_larger"),
                     ) {
-                        Text(
-                            text = "A+",
-                            color = cs.primary,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
-                        )
+                        Box(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "A+",
+                                color = cs.primary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                            )
+                        }
                     }
 
                     Box(
                         modifier = Modifier
-                            .size(26.dp)
+                            .size(48.dp)
                             .clip(CircleShape)
                             .background(cs.surfaceContainerHigh)
                             .clickable(onClick = onDismissBubble)
@@ -1041,7 +1103,7 @@ internal fun TranslationBubbleOverlayContent(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Hide Translation Bubble",
                             tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(14.dp),
+                            modifier = Modifier.size(16.dp),
                         )
                     }
                 }

@@ -62,6 +62,7 @@ import com.music.spotui.data.api.Api
 import com.music.spotui.data.api.ModuleLibsBridge
 import com.music.spotui.data.api.SpotifySync
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.data.preferences.LocalPlaylist
 import com.music.spotui.data.preferences.LocalPlaylistPref
 import com.music.spotui.data.preferences.addLikedSongId
@@ -87,7 +88,9 @@ fun SavedInSheet(
     onLikedChanged: (Boolean) -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var liked by remember { mutableStateOf(isSongLiked(context, song.id.toString())) }
+    var liked by remember(song.id, song.spotifyTrackId, song.url) {
+        mutableStateOf(LocalLikedSongsStore.isSongLiked(context, song))
+    }
     var localPlaylists by remember { mutableStateOf<List<LocalPlaylist>>(emptyList()) }
     var remotePlaylists by remember { mutableStateOf<List<SpotifyPlaylist>?>(null) }
     // playlistId → does it contain this track (filled lazily/locally per row).
@@ -255,8 +258,8 @@ fun SavedInSheet(
                     ) {
                         liked = !liked
                         UiSoundEngine.playToggleSound(context, liked)
-                        if (liked) addLikedSongId(context, song.id.toString())
-                        else removeLikedSongId(context, song.id.toString())
+                        if (liked) LocalLikedSongsStore.addLikedSong(context, song)
+                        else LocalLikedSongsStore.removeLikedSong(context, song)
                         if (song.spotifyTrackId.isNotBlank()) {
                             SpotifySync.setTrackSaved(context, song.spotifyTrackId, liked)
                         }

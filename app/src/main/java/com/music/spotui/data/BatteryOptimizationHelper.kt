@@ -9,9 +9,37 @@ import android.provider.Settings
 
 object BatteryOptimizationHelper {
 
+    data class BatteryStatusSummary(
+        val isIgnoringOptimization: Boolean,
+        val isPowerSaveMode: Boolean,
+        val isInteractive: Boolean,
+        val manufacturerTip: Pair<String, String>?,
+        val recommendation: String,
+    )
+
     fun isIgnoringBatteryOptimization(context: Context): Boolean {
-        val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return true
         return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    fun inspectStatus(context: Context): BatteryStatusSummary {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        val ignoring = runCatching { pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true }.getOrDefault(true)
+        val powerSave = runCatching { pm?.isPowerSaveMode ?: false }.getOrDefault(false)
+        val interactive = runCatching { pm?.isInteractive ?: true }.getOrDefault(true)
+        val tip = getManufacturerTips()
+        val rec = when {
+            !ignoring -> "Enable 'Unrestricted' battery mode so background audio, NovaAc exports, and Floater overlay stay uninterrupted."
+            powerSave -> "Android Battery Saver is active and may throttle background workers."
+            else -> "Unrestricted background execution healthy."
+        }
+        return BatteryStatusSummary(
+            isIgnoringOptimization = ignoring,
+            isPowerSaveMode = powerSave,
+            isInteractive = interactive,
+            manufacturerTip = tip,
+            recommendation = rec,
+        )
     }
 
     fun buildRequestOptimizationIntent(context: Context): Intent =

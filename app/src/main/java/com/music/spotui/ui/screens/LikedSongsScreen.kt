@@ -189,7 +189,7 @@ fun LikedSongsScreen(navController: NavController) {
             onDismiss = {
                 // If the song was unliked in the menu, drop it from the list right
                 // away (the Spotify-side removal is already in flight).
-                if (!com.music.spotui.data.preferences.isSongLiked(context, sel.id.toString())) {
+                if (!com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, sel)) {
                     likedSongsViewModel.removeLocally(sel.id)
                 }
                 menuSong = null
@@ -676,10 +676,27 @@ fun LikedSongsScreen(navController: NavController) {
                                 contentDescription = ""
                             )
                             Column(modifier = Modifier.padding(start = 12.dp).weight(1f)) {
+                                val isVideoItem = song.isVideo || song.mediaType.equals("video", ignoreCase = true)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     if (song.explicit) {
                                         com.music.spotui.ui.components.ExplicitBadge()
                                         Spacer(Modifier.width(4.dp))
+                                    }
+                                    if (isVideoItem) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(4.dp))
+                                                .background(Color(0xFF2B3A4D))
+                                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                                        ) {
+                                            Text(
+                                                text = "Video",
+                                                color = Color(0xFF8AB4F8),
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                        Spacer(Modifier.width(5.dp))
                                     }
                                     Text(
                                         text = song.title,
@@ -690,7 +707,7 @@ fun LikedSongsScreen(navController: NavController) {
                                     )
                                 }
                                 Text(
-                                    text = song.singer,
+                                    text = if (isVideoItem) "Video • ${song.singer}" else song.singer,
                                     color = Color.Gray,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,

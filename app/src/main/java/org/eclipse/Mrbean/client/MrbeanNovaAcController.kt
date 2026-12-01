@@ -18,6 +18,7 @@ object MrbeanNovaAcController {
     private const val KEY_WORKER_COUNT = "worker_count"
     private const val KEY_UNCAPPED_SPEED = "uncapped_speed_mode"
     private const val KEY_SKIP_READBACK_VERIFY = "skip_post_readback_verify"
+    private const val KEY_DIRECT_STREAM = "direct_stream_to_destination"
     private const val KEY_LAST_SUMMARY = "last_summary"
 
     const val MIN_WORKERS = 1
@@ -43,6 +44,7 @@ object MrbeanNovaAcController {
         val configuredWorkerCount: Int = 0, // 0 = Auto (cores-scaled 4..16)
         val uncappedSpeedMode: Boolean = false,
         val skipPostReadbackVerify: Boolean = false,
+        val directStreamToDestination: Boolean = true,
     ) {
         val archiveBufferBytes: Int
             get() = when {
@@ -115,6 +117,7 @@ object MrbeanNovaAcController {
             configuredWorkerCount = p.getInt(KEY_WORKER_COUNT, 0).coerceIn(0, MAX_WORKERS),
             uncappedSpeedMode = p.getBoolean(KEY_UNCAPPED_SPEED, false),
             skipPostReadbackVerify = p.getBoolean(KEY_SKIP_READBACK_VERIFY, false),
+            directStreamToDestination = p.getBoolean(KEY_DIRECT_STREAM, true),
         )
     }
 
@@ -135,6 +138,9 @@ object MrbeanNovaAcController {
 
     fun setSkipPostReadbackVerify(context: Context, skip: Boolean) =
         prefs(context).edit().putBoolean(KEY_SKIP_READBACK_VERIFY, skip).apply()
+
+    fun setDirectStreamToDestination(context: Context, direct: Boolean) =
+        prefs(context).edit().putBoolean(KEY_DIRECT_STREAM, direct).apply()
 
     fun archiveBufferBytes(context: Context): Int = snapshot(context).archiveBufferBytes
 

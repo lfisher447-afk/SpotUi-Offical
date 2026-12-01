@@ -240,14 +240,29 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         currentOrientation = newConfig.orientation
+        val wm = windowManager ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager).also {
+            windowManager = it
+        }
+        val metrics = resources.displayMetrics
+
+        // Re-clamp floating game translation bubble even when main overlay is hidden
+        val bView = bubbleView
+        val bParams = bubbleParams
+        if (bView != null && bParams != null) {
+            val bubbleW = dpToPx(GameTranslatorEngine.bubbleWidthDpFlow.value.roundToInt().coerceIn(160, 420))
+            val maxBX = (metrics.widthPixels - bubbleW - dpToPx(8)).coerceAtLeast(dpToPx(8))
+            val maxBY = (metrics.heightPixels - dpToPx(110)).coerceAtLeast(dpToPx(12))
+            bParams.x = bParams.x.coerceIn(dpToPx(4), maxBX)
+            bParams.y = bParams.y.coerceIn(dpToPx(8), maxBY)
+            runCatching { if (bView.isAttachedToWindow) wm?.updateViewLayout(bView, bParams) }
+        }
+
         val view = overlayView ?: return
         val params = overlayParams ?: return
-        val wm = windowManager ?: return
-
         applyOrientationPlacement(params, newConfig.orientation, isDrawerExpanded)
         updateWindowFocusableMode(params)
         runCatching {
-            if (view.isAttachedToWindow) wm.updateViewLayout(view, params)
+            if (view.isAttachedToWindow) wm?.updateViewLayout(view, params)
         }
         refreshUiState()
     }
@@ -1113,8 +1128,10 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         val v = overlayView ?: return
         val p = overlayParams ?: return
         val metrics = resources.displayMetrics
-        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(600))
-        val minW = dpToPx(292)
+        val isLandscape = currentOrientation == Configuration.ORIENTATION_LANDSCAPE
+        val maxCapDp = if (isLandscape && isDrawerExpanded) 780 else 600
+        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp))
+        val minW = dpToPx(if (isLandscape && isDrawerExpanded) 460 else 292)
 
         val deltaX = if (isLeftCorner) -dxPx else dxPx
         val newW = (p.width + deltaX.roundToInt()).coerceIn(minW, maxW)
@@ -1125,9 +1142,10 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         p.width = newW
 
         if (isDrawerExpanded) {
-            val baseH = if (p.height > 0) p.height else v.height.coerceAtLeast(dpToPx(320))
-            val maxH = (metrics.heightPixels - p.y - dpToPx(8)).coerceAtLeast(dpToPx(280))
-            p.height = (baseH + dyPx.roundToInt()).coerceIn(dpToPx(280), maxH)
+            val minH = dpToPx(if (isLandscape) 232 else 280)
+            val baseH = if (p.height > 0) p.height else v.height.coerceAtLeast(dpToPx(300))
+            val maxH = (metrics.heightPixels - p.y - dpToPx(8)).coerceAtLeast(minH)
+            p.height = (baseH + dyPx.roundToInt()).coerceIn(minH, maxH)
         }
         runCatching { if (v.isAttachedToWindow) windowManager?.updateViewLayout(v, p) }
         refreshUiState()
@@ -1354,9 +1372,16 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
         val prefix = if (isLandscape) KEY_LANDSCAPE_PREFIX else KEY_PORTRAIT_PREFIX
         val metrics = resources.displayMetrics
-        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(600))
-        val minW = dpToPx(292)
-        val defW = dpToPx(if (isLandscape) 400 else 360).coerceIn(minW, maxW)
+        val maxCapDp = if (isLandscape && expanded) 780 else 600
+        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp))
+        val minW = dpToPx(if (isLandscape && expanded) 460 else 292).coerceAtMost(maxW)
+        val defW = dpToPx(
+            when {
+                isLandscape && expanded -> 660
+                isLandscape -> 420
+                else -> 360
+            },
+        ).coerceIn(minW, maxW)
         val keyW = if (expanded) "${prefix}_w_exp" else "${prefix}_w_comp"
         val fallback = if (expanded) prefs.getInt("${prefix}_w_comp", defW) else defW
         return prefs.getInt(keyW, fallback).coerceIn(minW, maxW)
@@ -1366,9 +1391,9 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
         val prefix = if (isLandscape) KEY_LANDSCAPE_PREFIX else KEY_PORTRAIT_PREFIX
         val metrics = resources.displayMetrics
-        val maxH = (metrics.heightPixels - dpToPx(32)).coerceAtLeast(dpToPx(280))
-        val minH = dpToPx(280)
-        val defH = dpToPx(if (isLandscape) 320 else 480).coerceIn(minH, maxH)
+        val minH = dpToPx(if (isLandscape) 232 else 280)
+        val maxH = (metrics.heightPixels - dpToPx(24)).coerceAtLeast(minH)
+        val defH = dpToPx(if (isLandscape) 310 else 480).coerceIn(minH, maxH)
         return prefs.getInt("${prefix}_h_exp", defH).coerceIn(minH, maxH)
     }
 

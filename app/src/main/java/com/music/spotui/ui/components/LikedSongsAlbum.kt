@@ -54,6 +54,7 @@ import com.bumptech.glide.integration.compose.placeholder
 import com.music.spotui.R
 import com.music.spotui.data.entity.AlbumsModel
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.LocalLikedSongsStore
 import com.music.spotui.data.preferences.addLikedSongId
 import com.music.spotui.data.preferences.getLikedSongIds
 import com.music.spotui.data.preferences.getSongsByIds
@@ -258,11 +259,11 @@ fun LikedSongsScreen(
 
             if(likedSongs.isNotEmpty()){
                 repeat(likedSongs.size) {song ->
-
-                    var isLiked by remember {
-                        mutableStateOf(isSongLiked(context, likedSongs[song].id.toString()))
+                    val currentItem = likedSongs[song]
+                    var isLiked by remember(currentItem.id, currentItem.spotifyTrackId, currentItem.url) {
+                        mutableStateOf(LocalLikedSongsStore.isSongLiked(context, currentItem))
                     }
-                    var showSavedIn by remember { mutableStateOf(false) }
+                    var showSavedIn by remember(currentItem.id) { mutableStateOf(false) }
                     if (showSavedIn) {
                         SavedInSheet(
                             song = likedSongs[song],
@@ -348,12 +349,10 @@ fun LikedSongsScreen(
                                         interactionSource = remember { MutableInteractionSource() },
                                         indication = null,
                                         onClick = {
-                                            if (isLiked) {
-                                                removeLikedSongId(context, songId.toString())
-                                            } else {
-                                                addLikedSongId(context, songId.toString())
-                                            }
-                                            //isLiked = isSongLiked(context, songId.toString())
+                                            val next = !isLiked
+                                            if (next) LocalLikedSongsStore.addLikedSong(context, likedSongs[song])
+                                            else LocalLikedSongsStore.removeLikedSong(context, likedSongs[song])
+                                            isLiked = next
                                             albumViewModel.updateLikeState(!albumViewModel.likeState.value)
                                         },
                                         onLongClick = { showSavedIn = true },
