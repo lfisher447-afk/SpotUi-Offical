@@ -36,7 +36,22 @@ object ParallelNovaAcPipeline {
     fun computeMemoryBudgetBytes(context: Context? = null): Long {
         val rtMax = Runtime.getRuntime().maxMemory().takeIf { it in 1L..Long.MAX_VALUE / 2 }
             ?: (256L * 1024L * 1024L)
-        return (rtMax / 4L).coerceIn(16L * 1024L * 1024L, 128L * 1024L * 1024L)
+        if (context == null) {
+            return (rtMax / 6L).coerceIn(16L * 1024L * 1024L, 85L * 1024L * 1024L)
+        }
+        val mode = runCatching {
+            com.music.spotui.data.preferences.getHeapPerformanceMode(context)
+        }.getOrDefault(com.music.spotui.data.preferences.HeapPerformanceMode.ADAPTIVE)
+        val pct = runCatching {
+            com.music.spotui.data.preferences.getEffectivePipelineHeapPct(context)
+        }.getOrDefault(mode.defaultPipelineSharePct)
+        val rawBudget = (rtMax * pct.toLong()) / 100L
+        val maxCap = when (mode) {
+            com.music.spotui.data.preferences.HeapPerformanceMode.DEDICATED_MAX,
+            com.music.spotui.data.preferences.HeapPerformanceMode.CUSTOM -> (rtMax * 65L) / 100L
+            else -> 88L * 1024L * 1024L
+        }
+        return rawBudget.coerceIn(16L * 1024L * 1024L, maxCap.coerceAtLeast(16L * 1024L * 1024L))
     }
 
     /**
@@ -573,6 +588,7 @@ object ParallelNovaAcPipeline {
         aadHeader: ByteArray,
         maxFrameBytes: Int,
         workerCount: Int = 4,
+        memoryBudgetBytes: Long = computeMemoryBudgetBytes(),
         shouldCancel: () -> Boolean = { false },
     ): InputStream {
         val queue = ArrayBlockingQueue<ByteArray>(8)
@@ -590,6 +606,7 @@ object ParallelNovaAcPipeline {
                         aadHeader = aadHeader,
                         maxFrameBytes = maxFrameBytes,
                         workerCount = workerCount,
+                        memoryBudgetBytes = memoryBudgetBytes,
                         shouldCancel = { shouldCancel() || producerClosed.get() },
                     ) { buffer, length, _ ->
                         if (length > 0 && !producerClosed.get()) {

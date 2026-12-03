@@ -232,16 +232,36 @@ object MediaNotificationAdapter {
         if (!songId.isNullOrBlank()) {
             val f1 = File(dir, "${songId}_cover.jpg")
             if (f1.exists() && f1.length() > 0L) {
-                return runCatching { BitmapFactory.decodeFile(f1.absolutePath) }.getOrNull()
+                return decodeSampledBitmapFile(f1.absolutePath, maxPx = 256)
             }
             val f2 = File(dir, "$songId.jpg")
             if (f2.exists() && f2.length() > 0L) {
-                return runCatching { BitmapFactory.decodeFile(f2.absolutePath) }.getOrNull()
+                return decodeSampledBitmapFile(f2.absolutePath, maxPx = 256)
             }
         }
         if (coverUri.startsWith("/")) {
-            return runCatching { BitmapFactory.decodeFile(coverUri) }.getOrNull()
+            return decodeSampledBitmapFile(coverUri, maxPx = 256)
         }
         return null
     }
+
+    private fun decodeSampledBitmapFile(path: String, maxPx: Int): Bitmap? = runCatching {
+        val file = File(path)
+        if (!file.exists() || file.length() <= 0L) return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        var sampleSize = 1
+        if (srcW > 0 && srcH > 0) {
+            while ((srcW / sampleSize) > maxPx || (srcH / sampleSize) > maxPx) {
+                sampleSize *= 2
+            }
+        }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
+        BitmapFactory.decodeFile(path, opts)
+    }.getOrNull()
 }

@@ -129,9 +129,13 @@ object ThemePreferences {
     }
 
     fun importImage(context: Context, source: Uri): Result<SpotuiThemeSpec> = runCatching {
-        val bitmap = context.contentResolver.openInputStream(source)?.use(BitmapFactory::decodeStream)
+        val bitmap = decodeSampledUriBitmap(context, source, maxDimPx = 512)
             ?: error("Unable to decode the selected image")
-        val palette = Palette.from(bitmap).maximumColorCount(24).generate()
+        val palette = try {
+            Palette.from(bitmap).maximumColorCount(24).generate()
+        } finally {
+            bitmap.recycle()
+        }
         val primary = palette.vibrantSwatch?.rgb
             ?: palette.dominantSwatch?.rgb
             ?: palette.mutedSwatch?.rgb
@@ -149,6 +153,28 @@ object ThemePreferences {
         prefs(context).edit().putString(KEY_IMAGE_URI, source.toString()).apply()
         saveCustomSpec(context, spec, ExpressiveThemePreset.IMAGE_DERIVED, spec.sourceDescription)
         spec
+    }
+
+    private fun decodeSampledUriBitmap(context: Context, source: Uri, maxDimPx: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(source)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, bounds)
+        } ?: return null
+        val srcW = bounds.outWidth
+        val srcH = bounds.outHeight
+        var sampleSize = 1
+        if (srcW > 0 && srcH > 0) {
+            while ((srcW / sampleSize) > maxDimPx || (srcH / sampleSize) > maxDimPx) {
+                sampleSize *= 2
+            }
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        }
+        return context.contentResolver.openInputStream(source)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
     }
 
     fun resetCustomTheme(context: Context) {

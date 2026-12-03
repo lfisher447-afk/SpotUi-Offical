@@ -37,12 +37,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.widget.Toast
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.spotui.MyApplication
 import com.music.spotui.data.preferences.getDnsPreset
+import com.music.spotui.data.preferences.getHeapPerformanceMode
+import com.music.spotui.data.preferences.getMediaDiskCacheLimitMb
 import com.music.spotui.ui.screens.DevToggleRow
 import com.music.spotui.ui.screens.DiagnosticBadge
 import com.music.spotui.ui.theme.AppPalette
@@ -68,6 +72,11 @@ internal fun DiagnosticsTelemetrySparklinesPanel(
     onHighPerfBuf: (Boolean) -> Unit,
     onWatchdogOn: (Boolean) -> Unit,
 ) {
+    val ctx = LocalContext.current
+    val heapMode = getHeapPerformanceMode(ctx)
+    val diskLimitMb = getMediaDiskCacheLimitMb(ctx)
+    val diskQuotaText = if (diskLimitMb <= 0) "Unlimited" else "${diskLimitMb} MB"
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
         contentPadding = PaddingValues(vertical = 12.dp),
@@ -81,18 +90,33 @@ internal fun DiagnosticsTelemetrySparklinesPanel(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Column {
-                            Text("REAL-TIME TELEMETRY ENGINE", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
-                            Text("${snap.heapUsedMb.toInt()} / ${snap.heapMaxMb.toInt()} MB Heap · ${snap.activeThreads} Threads", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text("REAL-TIME TELEMETRY ENGINE", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("${snap.heapUsedMb.toInt()} / ${snap.heapMaxMb.toInt()} MB Heap · ${snap.activeThreads} Threads", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        Text("Tier: ${heapMode.label} · Disk Cache: $diskQuotaText", color = Color(0xFF9EA8BC), fontSize = 11.sp)
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val summary = MyApplication.trimMemoryCaches(ctx, aggressive = true)
+                                onSampleNow()
+                                Toast.makeText(ctx, summary, Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("diagnostics_free_ram_button"),
+                        ) {
+                            Text("Free RAM", color = Color(0xFF81C784), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            OutlinedButton(onClick = onSampleNow, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text("Sample", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
-                            OutlinedButton(onClick = onResetSeries, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Text("Reset", color = Color.White, fontSize = 11.sp)
-                            }
+                        OutlinedButton(
+                            onClick = onSampleNow,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("diagnostics_sample_now_button"),
+                        ) {
+                            Text("Sample", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        }
+                        OutlinedButton(
+                            onClick = onResetSeries,
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("diagnostics_reset_series_button"),
+                        ) {
+                            Text("Reset", color = Color.White, fontSize = 11.sp)
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

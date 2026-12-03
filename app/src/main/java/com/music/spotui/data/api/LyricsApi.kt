@@ -84,6 +84,38 @@ object LyricsApi {
         cache.remove(cacheKey(title, artist))
     }
 
+    /** Evict stale/excess in-memory lyrics and track id mappings under memory pressure. */
+    fun trimCache(aggressive: Boolean = false): Int {
+        var removed = 0
+        if (aggressive) {
+            removed += cache.size + trackIds.size
+            cache.clear()
+            trackIds.clear()
+            return removed
+        }
+        val iter = cache.entries.iterator()
+        while (iter.hasNext()) {
+            val entry = iter.next()
+            if (entry.value is Miss) {
+                iter.remove()
+                removed++
+            }
+        }
+        if (cache.size > 60) {
+            val overflow = cache.keys.take(cache.size - 60)
+            for (k in overflow) {
+                if (cache.remove(k) != null) removed++
+            }
+        }
+        if (trackIds.size > 250) {
+            val overflow = trackIds.keys.take(trackIds.size - 250)
+            for (k in overflow) {
+                if (trackIds.remove(k) != null) removed++
+            }
+        }
+        return removed
+    }
+
     /** Warm the cache for a track in the background (call when playback starts). */
     fun prefetch(title: String, artist: String, album: String, durationSec: Int = 0) {
         if (title.isBlank()) return

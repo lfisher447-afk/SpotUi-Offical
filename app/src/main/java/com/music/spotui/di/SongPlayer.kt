@@ -268,6 +268,65 @@ object SongPlayer {
     private val alternativeKeyRegistry = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val alternativeVideoIdCache = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    /**
+     * Trims in-memory resolution/metadata maps while keeping the active playing track keys intact.
+     * Called by MyApplication.onTrimMemory / Developer Console memory cleanups.
+     */
+    fun trimMemoryCaches(aggressive: Boolean = false): Int {
+        val activeKeys = hashSetOf<String>().apply {
+            currentRequest.takeIf { it.isNotBlank() }?.let(::add)
+            loadedQuery?.takeIf { it.isNotBlank() }?.let(::add)
+        }
+        var trimmed = 0
+        fun trimStringMap(map: java.util.concurrent.ConcurrentHashMap<String, *>, maxKeep: Int) {
+            if (aggressive) {
+                val iter = map.keys.iterator()
+                while (iter.hasNext()) {
+                    val k = iter.next()
+                    if (k !in activeKeys && activeKeys.none { a -> k.startsWith(a) }) {
+                        iter.remove()
+                        trimmed++
+                    }
+                }
+            } else if (map.size > maxKeep) {
+                val excess = map.size - maxKeep
+                var count = 0
+                val iter = map.keys.iterator()
+                while (iter.hasNext() && count < excess) {
+                    val k = iter.next()
+                    if (k !in activeKeys && activeKeys.none { a -> k.startsWith(a) }) {
+                        iter.remove()
+                        trimmed++
+                        count++
+                    }
+                }
+            }
+        }
+        trimStringMap(streamCache, 32)
+        trimStringMap(sourceCache, 32)
+        trimStringMap(qualityCache, 32)
+        trimStringMap(videoCandidatesCache, 24)
+        trimStringMap(alternativeKeyRegistry, 48)
+        trimStringMap(alternativeVideoIdCache, 48)
+        if (aggressive) {
+            trimmed += downloadProgress.size
+            downloadProgress.clear()
+            trimmed += metadataRegistry.size / 2
+            trimStringMap(metadataRegistry, 0)
+            trimStringMap(explicitRegistry, 0)
+            trimStringMap(durationRegistry, 0)
+            trimStringMap(trackIdRegistry, 0)
+            trimStringMap(isrcRegistry, 0)
+        } else {
+            trimStringMap(metadataRegistry, 96)
+            trimStringMap(explicitRegistry, 128)
+            trimStringMap(durationRegistry, 128)
+            trimStringMap(trackIdRegistry, 128)
+            trimStringMap(isrcRegistry, 128)
+        }
+        return trimmed
+    }
+
     /** Register query→spotifyTrackId pairs so lossless can be resolved by query. */
     fun registerLossless(pairs: List<Pair<String, String>>) {
         pairs.forEach { (query, spotifyId) ->
@@ -1159,6 +1218,7 @@ object SongPlayer {
 
     @Volatile private var mediaCache: androidx.media3.datasource.cache.SimpleCache? = null
     @Volatile private var mediaCacheInitFailed = false
+    @Volatile private var mediaCacheLimitMb: Int = Int.MIN_VALUE
 
     fun warmupMediaCacheAsync(context: Context) {
         val appContext = context.applicationContext
@@ -1167,16 +1227,40 @@ object SongPlayer {
         }
     }
 
+    /** Rebuilds the disk media cache with the newly selected quota if the player is currently idle. */
+    fun resetMediaCacheIfIdle(context: Context): Boolean {
+        val desiredLimitMb = com.music.spotui.data.preferences.getMediaDiskCacheLimitMb(context)
+        if (mediaCacheLimitMb == desiredLimitMb && mediaCache != null) return false
+        if (isPlaying()) return false
+        synchronized(mediaCacheLock) {
+            runCatching { mediaCache?.release() }
+            mediaCache = null
+            mediaCacheLimitMb = Int.MIN_VALUE
+            mediaCacheInitFailed = false
+        }
+        warmupMediaCacheAsync(context)
+        return true
+    }
+
+    private fun buildCacheEvictor(limitMb: Int): androidx.media3.datasource.cache.CacheEvictor =
+        if (limitMb <= 0) {
+            androidx.media3.datasource.cache.NoOpCacheEvictor()
+        } else {
+            androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(limitMb.toLong() * 1024L * 1024L)
+        }
+
     private fun mediaCache(context: Context): androidx.media3.datasource.cache.SimpleCache? {
         if (mediaCacheInitFailed) return null
+        val desiredLimitMb = com.music.spotui.data.preferences.getMediaDiskCacheLimitMb(context)
         return mediaCache ?: synchronized(mediaCacheLock) {
             if (mediaCacheInitFailed) return null
             mediaCache ?: runCatching {
                 val dir = java.io.File(context.cacheDir, "media")
                 if (!dir.exists()) dir.mkdirs()
+                mediaCacheLimitMb = desiredLimitMb
                 androidx.media3.datasource.cache.SimpleCache(
                     dir,
-                    androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(256L * 1024 * 1024),
+                    buildCacheEvictor(desiredLimitMb),
                     androidx.media3.database.StandaloneDatabaseProvider(context),
                 )
             }.getOrElse { error ->
@@ -1185,9 +1269,10 @@ object SongPlayer {
                     val dir = java.io.File(context.cacheDir, "media")
                     dir.deleteRecursively()
                     dir.mkdirs()
+                    mediaCacheLimitMb = desiredLimitMb
                     androidx.media3.datasource.cache.SimpleCache(
                         dir,
-                        androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor(256L * 1024 * 1024),
+                        buildCacheEvictor(desiredLimitMb),
                         androidx.media3.database.StandaloneDatabaseProvider(context),
                     )
                 }.getOrElse {
@@ -3558,6 +3643,7 @@ object SongPlayer {
         positionWatchJob = scope.launch {
             var lastPrefsSyncTick = -1
             var tickCounter = 0
+            var lastDiagnosticsPosSec = -1L
             while (isActive) {
                 kotlinx.coroutines.delay(250)
                 val ctx = appCtx ?: continue
@@ -3567,6 +3653,16 @@ object SongPlayer {
                     lastPrefsSyncTick = tickCounter
                     cachedPauseOnZeroVolume = com.music.spotui.data.preferences.isPauseOnZeroVolume(ctx)
                     cachedCrossfadeMs = com.music.spotui.data.preferences.getCrossfadeMs(ctx)
+                }
+
+                // Avoid 4Hz Main-thread coroutine hops when idle/paused
+                if (!lastKnownIsPlaying &&
+                    !lastKnownPlayWhenReady &&
+                    !isCrossfading &&
+                    lastKnownPlaybackState != Player.STATE_BUFFERING &&
+                    tickCounter % 4 != 0
+                ) {
+                    continue
                 }
 
                 var playing = false
@@ -3595,8 +3691,12 @@ object SongPlayer {
 
                 if (++posSaveTick % 8 == 0 && !webPlaybackActive() && playing && pos > 0) {
                     com.music.spotui.data.preferences.saveLastPosition(ctx, pos)
-                    com.music.spotui.util.DevConsoleManager.updateDiagnostics {
-                        copy(currentPositionMs = pos, bufferPositionMs = bufPos.coerceAtLeast(0L))
+                    val posSec = pos / 1000L
+                    if (posSec != lastDiagnosticsPosSec) {
+                        lastDiagnosticsPosSec = posSec
+                        com.music.spotui.util.DevConsoleManager.updateDiagnostics {
+                            copy(currentPositionMs = pos, bufferPositionMs = bufPos.coerceAtLeast(0L))
+                        }
                     }
                 }
 

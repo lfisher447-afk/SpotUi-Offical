@@ -8,13 +8,17 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -33,12 +37,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.music.spotui.MyApplication
+import com.music.spotui.data.export.ParallelNovaAcPipeline
 import com.music.spotui.data.preferences.AudioFocusMode
 import com.music.spotui.data.preferences.BufferProfile
+import com.music.spotui.data.preferences.HeapPerformanceMode
 import com.music.spotui.data.preferences.getAudioFocusMode
 import com.music.spotui.data.preferences.getBufferProfile
+import com.music.spotui.data.preferences.getCustomPipelineHeapPct
+import com.music.spotui.data.preferences.getEffectivePipelineHeapPct
+import com.music.spotui.data.preferences.getHeapAlertThresholdPct
+import com.music.spotui.data.preferences.getHeapPerformanceMode
+import com.music.spotui.data.preferences.getMediaDiskCacheLimitMb
 import com.music.spotui.data.preferences.getSeekStepSeconds
 import com.music.spotui.data.preferences.isAudioOffloadEnabled
+import com.music.spotui.data.preferences.isAutoMemoryTrimEnabled
 import com.music.spotui.data.preferences.isAutoResumeOnBluetooth
 import com.music.spotui.data.preferences.isAutoSkipUnavailable
 import com.music.spotui.data.preferences.isAutoplayRadioEnabled
@@ -50,12 +63,17 @@ import com.music.spotui.data.preferences.isPauseOnZeroVolume
 import com.music.spotui.data.preferences.isSpectrumVisualizerEnabled
 import com.music.spotui.data.preferences.setAudioFocusMode
 import com.music.spotui.data.preferences.setAudioOffloadEnabled
+import com.music.spotui.data.preferences.setAutoMemoryTrimEnabled
 import com.music.spotui.data.preferences.setAutoResumeOnBluetooth
 import com.music.spotui.data.preferences.setAutoSkipUnavailable
 import com.music.spotui.data.preferences.setAutoplayRadioEnabled
 import com.music.spotui.data.preferences.setBufferProfile
+import com.music.spotui.data.preferences.setCustomPipelineHeapPct
 import com.music.spotui.data.preferences.setFadeInOnPlay
 import com.music.spotui.data.preferences.setFloatAudioOutput
+import com.music.spotui.data.preferences.setHeapAlertThresholdPct
+import com.music.spotui.data.preferences.setHeapPerformanceMode
+import com.music.spotui.data.preferences.setMediaDiskCacheLimitMb
 import com.music.spotui.data.preferences.setMiniPlayerProgressVisible
 import com.music.spotui.data.preferences.setPauseOnUnplugEnabled
 import com.music.spotui.data.preferences.setPauseOnZeroVolume
@@ -88,6 +106,13 @@ fun PlaybackAndToolsSection(
     var abStart by remember { mutableStateOf(SongPlayer.abLoopStartMs) }
     var abEnd by remember { mutableStateOf(SongPlayer.abLoopEndMs) }
     var sleepEndAt by remember { mutableStateOf(SongPlayer.sleepTimerEndAt) }
+
+    var heapMode by remember { mutableStateOf(getHeapPerformanceMode(context)) }
+    var customHeapPct by remember { mutableStateOf(getCustomPipelineHeapPct(context)) }
+    var diskCacheMb by remember { mutableStateOf(getMediaDiskCacheLimitMb(context)) }
+    var heapAlertPct by remember { mutableStateOf(getHeapAlertThresholdPct(context)) }
+    var autoTrimMemory by remember { mutableStateOf(isAutoMemoryTrimEnabled(context)) }
+    var heapRefreshTick by remember { mutableStateOf(0) }
 
     Column(
         modifier = modifier
@@ -436,6 +461,203 @@ fun PlaybackAndToolsSection(
                         .heightIn(min = 48.dp)
                         .testTag("queue_trim_played_button"),
                 ) { Text("Trim Played", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+            }
+        }
+
+        // Dedicated Heap, Memory & Cache Performance Engine
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0xFF22222B))
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val runtimeStats = remember(heapRefreshTick, heapMode, customHeapPct, diskCacheMb) {
+                val rt = Runtime.getRuntime()
+                val maxMb = (rt.maxMemory() / (1024L * 1024L)).coerceAtLeast(1L)
+                val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L)).coerceAtLeast(0L)
+                val pipelineMb = (ParallelNovaAcPipeline.computeMemoryBudgetBytes(context) / (1024L * 1024L)).coerceAtLeast(1L)
+                Triple(usedMb, maxMb, pipelineMb)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Memory, Heap & Dedicated Cache", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "${runtimeStats.first}/${runtimeStats.second} MB",
+                    color = AppPalette,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Text(
+                "Android OS sets a ${runtimeStats.second} MB largeHeap ceiling per process; SpotUI now unlocks your internal pipeline RAM (${getEffectivePipelineHeapPct(context)}% = ${runtimeStats.third} MB) and disk cache quota.",
+                color = Color(0xFF9FA9BC),
+                fontSize = 11.sp,
+            )
+            Text("Heap Speed Tier", color = Color(0xFFB3B3B3), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                HeapPerformanceMode.entries.forEach { mode ->
+                    val selected = heapMode == mode
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) AppPalette else Color.White.copy(alpha = 0.08f))
+                            .clickable {
+                                heapMode = mode
+                                setHeapPerformanceMode(context, mode)
+                                autoTrimMemory = isAutoMemoryTrimEnabled(context)
+                                heapRefreshTick++
+                            }
+                            .testTag("heap_mode_${mode.name.lowercase()}")
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            mode.label,
+                            color = if (selected) Color.Black else Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+            }
+            Text(heapMode.detail, color = Color(0xFF9FA9BC), fontSize = 11.sp)
+
+            if (heapMode == HeapPerformanceMode.CUSTOM) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Custom Pipeline Heap Share", color = Color(0xFFDCE2EF), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("${customHeapPct}% (~${runtimeStats.third} MB)", color = AppPalette, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = customHeapPct.toFloat(),
+                        onValueChange = { raw ->
+                            val rounded = raw.toInt().coerceIn(10, 65)
+                            customHeapPct = rounded
+                            setCustomPipelineHeapPct(context, rounded)
+                        },
+                        valueRange = 10f..65f,
+                        colors = SliderDefaults.colors(thumbColor = AppPalette, activeTrackColor = AppPalette),
+                        modifier = Modifier.fillMaxWidth().testTag("custom_heap_pct_slider"),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(15, 30, 45, 60).forEach { pct ->
+                            val selected = customHeapPct == pct
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (selected) AppPalette else Color(0xFF2E303C))
+                                    .clickable {
+                                        customHeapPct = pct
+                                        setCustomPipelineHeapPct(context, pct)
+                                    }
+                                    .testTag("custom_heap_pct_${pct}"),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text("${pct}%", color = if (selected) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+            Text("Media Disk Cache Quota", color = Color(0xFFB3B3B3), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(256 to "256 MB", 512 to "512 MB", 1024 to "1 GB", 2048 to "2 GB", 0 to "Unlimited").forEach { (limitMb, label) ->
+                    val selected = diskCacheMb == limitMb
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (selected) AppPalette else Color(0xFF2E303C))
+                            .clickable {
+                                diskCacheMb = limitMb
+                                setMediaDiskCacheLimitMb(context, limitMb)
+                                val rebuilt = SongPlayer.resetMediaCacheIfIdle(context)
+                                val msg = if (rebuilt) "Disk cache set to $label" else "Disk cache set to $label (applies on next idle)"
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            }
+                            .testTag("media_disk_cache_${limitMb}")
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (selected) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Text("Heap Saturation Alert Threshold", color = Color(0xFFB3B3B3), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                listOf(82 to "82%", 90 to "90%", 95 to "95%", 0 to "Off").forEach { (pct, label) ->
+                    val selected = heapAlertPct == pct
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (selected) AppPalette else Color(0xFF2E303C))
+                            .clickable {
+                                heapAlertPct = pct
+                                setHeapAlertThresholdPct(context, pct)
+                            }
+                            .testTag("heap_alert_threshold_${pct}"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, color = if (selected) Color.Black else Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            EngineToggleRow(
+                title = "Auto-Trim Caches in Background",
+                subtitle = "Releases artwork, logs, and query maps when Android flags memory pressure",
+                checked = autoTrimMemory,
+                tag = "auto_memory_trim_switch",
+            ) {
+                autoTrimMemory = it
+                setAutoMemoryTrimEnabled(context, it)
+            }
+
+            Button(
+                onClick = {
+                    val summary = MyApplication.trimMemoryCaches(context, aggressive = true)
+                    heapRefreshTick++
+                    Toast.makeText(context, summary, Toast.LENGTH_SHORT).show()
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2E303C), contentColor = AppPalette),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("free_ram_now_button"),
+            ) {
+                Text("Free RAM Now (Trim In-Memory Caches)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         }
 

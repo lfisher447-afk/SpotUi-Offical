@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BluetoothAudio
@@ -441,7 +442,7 @@ internal fun CrashAndGeometryInspectorPanel(
         item(key = "thread_header") {
             Text("LIVE JVM THREAD SNAPSHOT (${threads.size} SAMPLED)", color = Color(0xFF9EA8BC), fontSize = 11.sp, fontWeight = FontWeight.Bold)
         }
-        items(threads.take(20), key = { "${it.name}_${it.topFrame}" }) { t ->
+        itemsIndexed(threads.take(20), key = { index, t -> "thread_${index}_${t.name}_${t.topFrame}" }) { _, t ->
             Row(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF141822)).padding(horizontal = 10.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,

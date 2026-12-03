@@ -1,7 +1,10 @@
 package com.music.spotui
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import com.metrolist.innertube.YouTube
@@ -33,6 +36,50 @@ class MyApplication : Application(), Configuration.Provider {
 
         val instanceOrNull: MyApplication?
             get() = runCatching { if (::instance.isInitialized) instance else null }.getOrNull()
+
+        /**
+         * Safely trims in-memory image, log, lyrics, player, and browse caches across SpotUI subsystems.
+         * Safe to call from both UI buttons, FaultDetectionEngine auto-fix, or Android onTrimMemory.
+         */
+        @JvmStatic
+        fun trimMemoryCaches(context: Context, aggressive: Boolean = false): String {
+            val appCtx = context.applicationContext ?: context
+            val logsTrimmed = runCatching {
+                com.music.spotui.util.DevConsoleManager.trimForMemoryPressure(if (aggressive) 120 else 350)
+            }.getOrDefault(0)
+            val playerTrimmed = runCatching {
+                com.music.spotui.di.SongPlayer.trimMemoryCaches(aggressive)
+            }.getOrDefault(0)
+            val artTrimmedKb = runCatching {
+                com.music.spotui.util.ArtworkHelper.trimCache(aggressive)
+            }.getOrDefault(0)
+            val lyricsTrimmed = runCatching {
+                com.music.spotui.data.api.LyricsApi.trimCache(aggressive)
+            }.getOrDefault(0)
+            val serviceTrimmed = runCatching {
+                com.music.spotui.ui.notification.PlaybackService.trimCaches(aggressive)
+            }.getOrDefault(0)
+            if (aggressive) {
+                runCatching { Api.HomeCache.clear() }
+            }
+            val glideAction = Runnable {
+                runCatching {
+                    val glide = com.bumptech.glide.Glide.get(appCtx)
+                    if (aggressive) {
+                        glide.clearMemory()
+                    } else {
+                        glide.trimMemory(ComponentCallbacks2.TRIM_MEMORY_MODERATE)
+                    }
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                glideAction.run()
+            } else {
+                runCatching { Handler(Looper.getMainLooper()).post(glideAction) }
+            }
+            val modeLabel = if (aggressive) "aggressive" else "moderate"
+            return "Trimmed memory caches ($modeLabel): logs=$logsTrimmed, player=$playerTrimmed, artKb=$artTrimmedKb, lyrics=$lyricsTrimmed, service=$serviceTrimmed"
+        }
     }
 
     override fun attachBaseContext(base: Context?) {
@@ -162,5 +209,26 @@ class MyApplication : Application(), Configuration.Provider {
                 .onFailure { AppDiagnostics.warning("NewPipe", "Playback pipeline warm-up failed", it) }
             com.music.spotui.engine.YtDlpEngine.warmupAsync(applicationContext)
         }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+            level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
+        val moderate = level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
+            level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||
+            level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN
+        if (!critical && (!moderate || !com.music.spotui.data.preferences.isAutoMemoryTrimEnabled(this))) {
+            return
+        }
+        val summary = trimMemoryCaches(this, aggressive = critical)
+        AppDiagnostics.info("MemoryTrim", "onTrimMemory($level) -> $summary")
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        val summary = trimMemoryCaches(this, aggressive = true)
+        AppDiagnostics.warning("MemoryTrim", "onLowMemory -> $summary")
     }
 }

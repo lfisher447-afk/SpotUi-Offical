@@ -93,7 +93,9 @@ object DevConsoleManager {
     )
 
     private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-    private const val MAX_LOGS = 2000
+    private const val MAX_LOGS = 1000
+    private const val MAX_EXCEPTION_CHARS = 2500
+    private const val TRUNCATION_SUFFIX = "…[truncated]"
     private val nextEntryId = java.util.concurrent.atomic.AtomicLong(1L)
     private val initialized = AtomicBoolean(false)
     private val logLock = Any()
@@ -131,7 +133,7 @@ object DevConsoleManager {
                 timestamp = formatNow(),
                 level = LogLevel.INFO,
                 tag = "DevConsoleManager",
-                message = "Dedicated v${BuildConfig.VERSION_NAME} Logger ready (2,000-entry ring buffer, 8 channels, live telemetry).",
+                message = "Dedicated v${BuildConfig.VERSION_NAME} Logger ready (1,000-entry bounded ring buffer, 8 channels, live telemetry).",
                 category = LogCategory.SYSTEM,
             ),
         )
@@ -225,6 +227,15 @@ object DevConsoleManager {
         dateFormat.format(Date())
     }.getOrDefault("00:00:00.000")
 
+    private fun formatTruncatedStack(exception: Throwable?): String? {
+        val raw = exception?.stackTraceToString() ?: return null
+        return if (raw.length <= MAX_EXCEPTION_CHARS) {
+            raw
+        } else {
+            raw.take(MAX_EXCEPTION_CHARS) + TRUNCATION_SUFFIX
+        }
+    }
+
     fun log(
         level: LogLevel,
         tag: String,
@@ -237,7 +248,7 @@ object DevConsoleManager {
             level = level,
             tag = tag,
             message = message,
-            exceptionDetails = exception?.stackTraceToString(),
+            exceptionDetails = formatTruncatedStack(exception),
             category = category,
         )
         appendInMemoryEntry(entry)
@@ -267,7 +278,7 @@ object DevConsoleManager {
                 level = mapped,
                 tag = tag,
                 message = message,
-                exceptionDetails = exception?.stackTraceToString(),
+                exceptionDetails = formatTruncatedStack(exception),
                 category = inferCategory(tag, mapped),
             ),
         )
@@ -342,6 +353,21 @@ object DevConsoleManager {
 
     fun updateDiagnostics(update: PlaybackDiagnostics.() -> PlaybackDiagnostics) {
         _diagnostics.value = _diagnostics.value.update()
+    }
+
+    fun trimForMemoryPressure(keepRecent: Int = 120): Int {
+        val target = keepRecent.coerceAtLeast(0)
+        var removed = 0
+        val snapshot: List<LogEntry>
+        synchronized(logLock) {
+            while (ringBuffer.size > target) {
+                ringBuffer.removeFirst()
+                removed++
+            }
+            snapshot = ArrayList(ringBuffer)
+        }
+        _logs.value = snapshot
+        return removed
     }
 
     fun clearLogs() {

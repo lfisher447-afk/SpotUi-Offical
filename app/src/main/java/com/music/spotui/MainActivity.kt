@@ -84,9 +84,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Perform background auto-backup if a backup directory is configured.
-        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-            runCatching { com.music.spotui.util.BackupHelper.performAutoBackup(applicationContext) }
+        // Perform throttled background auto-backup if due and a backup directory is configured.
+        lifecycleScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            runCatching { com.music.spotui.util.BackupHelper.performAutoBackupIfDue(applicationContext, force = false) }
                 .onFailure { AppDiagnostics.warning("Backup", "Automatic backup failed", it) }
         }
 

@@ -82,6 +82,8 @@ object BackupHelper {
     private const val TAG = "BackupHelper"
     private const val AUTO_BACKUP_FILENAME = "spotui_autobackup.json"
     private const val CURRENT_BACKUP_VERSION = 2
+    private const val AUTO_BACKUP_INTERVAL_MS = 6L * 60L * 60L * 1000L
+    private val autoBackupInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private val roomJson = Json {
         ignoreUnknownKeys = true
@@ -106,6 +108,7 @@ object BackupHelper {
         includeRoomDatabase: Boolean = true,
         includeSessionSecrets: Boolean = false,
         settingsCategories: Set<SettingsExportCategory> = SettingsExportCategory.defaultExportCategories,
+        prettyPrint: Boolean = true,
     ): String = withContext(Dispatchers.IO) {
         val appCtx = context.applicationContext
         val root = JSONObject().apply {
@@ -267,7 +270,7 @@ object BackupHelper {
             }
             put("data", data)
         }
-        root.toString(2)
+        if (prettyPrint) root.toString(2) else root.toString()
     }
 
     private suspend fun buildRoomSnapshotJson(context: Context): JSONObject = withContext(Dispatchers.IO) {
@@ -459,12 +462,41 @@ object BackupHelper {
         }
     }
 
+    suspend fun performAutoBackupIfDue(
+        context: Context,
+        force: Boolean = false,
+        minIntervalMs: Long = AUTO_BACKUP_INTERVAL_MS,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val appCtx = context.applicationContext
+        if (!BackupPref.isAutoBackupEnabled(appCtx)) return@withContext false
+        if (BackupPref.getDirectoryUri(appCtx).isNullOrBlank()) return@withContext false
+        val now = System.currentTimeMillis()
+        val lastMs = BackupPref.getLastAutoBackupMs(appCtx)
+        if (!force && lastMs > 0L && (now - lastMs) < minIntervalMs) {
+            return@withContext false
+        }
+        if (!autoBackupInFlight.compareAndSet(false, true)) {
+            return@withContext false
+        }
+        try {
+            val success = performAutoBackup(appCtx)
+            if (success) {
+                BackupPref.setLastAutoBackupMs(appCtx, System.currentTimeMillis())
+            }
+            success
+        } finally {
+            autoBackupInFlight.set(false)
+        }
+    }
+
     suspend fun performAutoBackup(context: Context): Boolean = withContext(Dispatchers.IO) {
-        if (!BackupPref.isAutoBackupEnabled(context)) return@withContext false
-        BackupPref.getDirectoryUri(context) ?: return@withContext false
-        val json = createFullBackupJson(context)
-        val success = writeBackupToDirectory(context, AUTO_BACKUP_FILENAME, json)
+        val appCtx = context.applicationContext
+        if (!BackupPref.isAutoBackupEnabled(appCtx)) return@withContext false
+        BackupPref.getDirectoryUri(appCtx) ?: return@withContext false
+        val json = createFullBackupJson(appCtx, prettyPrint = false)
+        val success = writeBackupToDirectory(appCtx, AUTO_BACKUP_FILENAME, json)
         if (success) {
+            BackupPref.setLastAutoBackupMs(appCtx, System.currentTimeMillis())
             Log.d(TAG, "Auto-backup v$CURRENT_BACKUP_VERSION performed successfully")
         }
         success

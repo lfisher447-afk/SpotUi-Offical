@@ -46,6 +46,19 @@ enum class BufferProfile(val label: String, val detail: String, val minMs: Int, 
     LOW_LATENCY("Low Latency", "Instant start & fast seeking", 1500, 12000, 750, 1500),
     BALANCED("Balanced", "Smooth streaming with smart memory use", 4000, 30000, 1500, 3000),
     HIGH_STABILITY("High Stability", "Extra anti-stutter buffer for background & weak networks", 8000, 60000, 2500, 5000),
+    DEDICATED_MAX("Dedicated Max", "Zero-compromise max pre-buffer & lookahead speed (120s window)", 15000, 120000, 1500, 3000),
+}
+
+enum class HeapPerformanceMode(
+    val label: String,
+    val detail: String,
+    val defaultPipelineSharePct: Int,
+    val defaultAutoTrim: Boolean,
+) {
+    LOW_FOOTPRINT("Low Footprint", "Aggressive cache & log eviction for tight RAM headroom", 12, true),
+    ADAPTIVE("Adaptive Balanced", "Smart OS largeHeap headroom with automatic background trim", 17, true),
+    DEDICATED_MAX("Dedicated Unthrottled", "Unlocks max in-RAM caches & up to 45% heap pipeline speed; only trims on OS crisis", 45, false),
+    CUSTOM("Custom", "Dial in exact pipeline RAM %, disk cache limit, and alert threshold", 30, true),
 }
 
 enum class AudioFocusMode(val label: String, val detail: String) {
@@ -819,6 +832,89 @@ fun resetFloaterGeometry(c: Context) {
         .apply()
     notifyFloaterSettingsChanged()
 }
+
+// ── Dedicated Heap, Memory & Cache Performance Controls ──
+private const val KEY_HEAP_PERFORMANCE_MODE = "memory_heap_performance_mode"
+private const val KEY_CUSTOM_PIPELINE_HEAP_PCT = "memory_custom_pipeline_heap_pct"
+private const val KEY_MEDIA_DISK_CACHE_MB = "memory_media_disk_cache_mb"
+private const val KEY_AUTO_MEMORY_TRIM_ENABLED = "memory_auto_trim_enabled"
+private const val KEY_HEAP_ALERT_THRESHOLD_PCT = "memory_heap_alert_threshold_pct"
+
+fun getHeapPerformanceMode(c: Context): HeapPerformanceMode {
+    val raw = prefs(c).getString(KEY_HEAP_PERFORMANCE_MODE, HeapPerformanceMode.ADAPTIVE.name)
+    return raw?.let { runCatching { HeapPerformanceMode.valueOf(it) }.getOrNull() }
+        ?: HeapPerformanceMode.ADAPTIVE
+}
+
+fun setHeapPerformanceMode(c: Context, mode: HeapPerformanceMode) {
+    prefs(c).edit()
+        .putString(KEY_HEAP_PERFORMANCE_MODE, mode.name)
+        .putBoolean(KEY_AUTO_MEMORY_TRIM_ENABLED, mode.defaultAutoTrim)
+        .apply()
+    notifyUiSettingsChanged()
+}
+
+fun getCustomPipelineHeapPct(c: Context): Int =
+    prefs(c).getInt(KEY_CUSTOM_PIPELINE_HEAP_PCT, 30).coerceIn(10, 65)
+
+fun setCustomPipelineHeapPct(c: Context, pct: Int) {
+    prefs(c).edit()
+        .putInt(KEY_CUSTOM_PIPELINE_HEAP_PCT, pct.coerceIn(10, 65))
+        .putString(KEY_HEAP_PERFORMANCE_MODE, HeapPerformanceMode.CUSTOM.name)
+        .apply()
+    notifyUiSettingsChanged()
+}
+
+fun getEffectivePipelineHeapPct(c: Context): Int = when (val mode = getHeapPerformanceMode(c)) {
+    HeapPerformanceMode.CUSTOM -> getCustomPipelineHeapPct(c)
+    else -> mode.defaultPipelineSharePct
+}
+
+/**
+ * Disk quota for Media3 cached streams in MB.
+ * `0` means Unlimited (no app eviction cap — OS/disk space managed).
+ */
+fun getMediaDiskCacheLimitMb(c: Context): Int {
+    val raw = prefs(c).getInt(KEY_MEDIA_DISK_CACHE_MB, 512)
+    return if (raw <= 0) 0 else raw.coerceIn(128, 8192)
+}
+
+fun setMediaDiskCacheLimitMb(c: Context, limitMb: Int) {
+    val normalized = if (limitMb <= 0) 0 else limitMb.coerceIn(128, 8192)
+    prefs(c).edit().putInt(KEY_MEDIA_DISK_CACHE_MB, normalized).apply()
+    notifyUiSettingsChanged()
+}
+
+fun getMediaDiskCacheLimitBytes(c: Context): Long {
+    val mb = getMediaDiskCacheLimitMb(c)
+    return if (mb <= 0) Long.MAX_VALUE / 4L else mb.toLong() * 1024L * 1024L
+}
+
+fun isAutoMemoryTrimEnabled(c: Context): Boolean {
+    val p = prefs(c)
+    if (p.contains(KEY_AUTO_MEMORY_TRIM_ENABLED)) {
+        return p.getBoolean(KEY_AUTO_MEMORY_TRIM_ENABLED, true)
+    }
+    return getHeapPerformanceMode(c).defaultAutoTrim
+}
+
+fun setAutoMemoryTrimEnabled(c: Context, enabled: Boolean) {
+    prefs(c).edit().putBoolean(KEY_AUTO_MEMORY_TRIM_ENABLED, enabled).apply()
+    notifyUiSettingsChanged()
+}
+
+/** Heap alert % in FaultDetectionEngine (`0` = disabled / silenced). */
+fun getHeapAlertThresholdPct(c: Context): Int {
+    val raw = prefs(c).getInt(KEY_HEAP_ALERT_THRESHOLD_PCT, 90)
+    return if (raw <= 0) 0 else raw.coerceIn(70, 99)
+}
+
+fun setHeapAlertThresholdPct(c: Context, thresholdPct: Int) {
+    val normalized = if (thresholdPct <= 0) 0 else thresholdPct.coerceIn(70, 99)
+    prefs(c).edit().putInt(KEY_HEAP_ALERT_THRESHOLD_PCT, normalized).apply()
+    notifyUiSettingsChanged()
+}
+
 
 
 

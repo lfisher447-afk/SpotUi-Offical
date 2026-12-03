@@ -108,6 +108,8 @@ object AudioEffectController {
     @Volatile private var softwareDspRef: SpotuiDspAudioProcessor? = null
     @Volatile private var softwareHarmonicRef: HarmonicAndDynamicsProcessor? = null
     @Volatile private var softwareSpatialRef: SpatialWideningAudioProcessor? = null
+    @Volatile private var lastSpatialSyncLog: String = ""
+    @Volatile private var lastSpatialSyncLogAtMs: Long = 0L
     @Volatile private var deviceCallbackRegistered = false
     @Volatile var onRouteChanged: ((Context) -> Unit)? = null
 
@@ -295,6 +297,17 @@ object AudioEffectController {
         )
     }
 
+    /** Attaches software PCM processor references without requiring immediate Context sync. */
+    fun attachSoftwareProcessors(
+        dsp: SpotuiDspAudioProcessor?,
+        harmonic: HarmonicAndDynamicsProcessor?,
+        spatial: SpatialWideningAudioProcessor?,
+    ) {
+        softwareDspRef = dsp
+        softwareHarmonicRef = harmonic
+        softwareSpatialRef = spatial
+    }
+
     /** Registers active software PCM processors so every settings change applies immediately in-process. */
     fun bindSoftwareProcessors(
         context: Context,
@@ -306,6 +319,10 @@ object AudioEffectController {
         softwareSpatialRef = spatial
         softwareHarmonicRef = harmonic
         syncSoftwareProcessors(context.applicationContext)
+    }
+
+    fun syncAll(context: Context) {
+        applyPreferences(context.applicationContext)
     }
 
     fun syncSoftwareProcessors(context: Context) {
@@ -362,9 +379,13 @@ object AudioEffectController {
             sp.airShimmer = pro.airShimmer
             sp.subBassCrossoverHz = pro.subBassCrossoverHz
             sp.frontRearBalance = pro.frontRearBalance
-            com.music.spotui.util.DevConsoleManager.logDsp(
-                "Spatial 3D sync: enabled=${sp.enabled} profile=${sp.profile.label} depth=${(sp.width * 100).roundToInt()}% advanced8D=${sp.advanced8dEnabled} (${(sp.advanced8dDepth * 100).roundToInt()}%) harmonic=${pro.harmonicEnabled} route=${route.route.label}",
-            )
+            val logMsg = "Spatial 3D sync: enabled=${sp.enabled} profile=${sp.profile.label} depth=${(sp.width * 100).roundToInt()}% advanced8D=${sp.advanced8dEnabled} (${(sp.advanced8dDepth * 100).roundToInt()}%) harmonic=${pro.harmonicEnabled} route=${route.route.label}"
+            val nowMs = System.currentTimeMillis()
+            if (logMsg != lastSpatialSyncLog || (nowMs - lastSpatialSyncLogAtMs) >= 3_000L) {
+                lastSpatialSyncLog = logMsg
+                lastSpatialSyncLogAtMs = nowMs
+                com.music.spotui.util.DevConsoleManager.logDsp(logMsg)
+            }
         }
 
         val sysSp = inspectSystemSpatializer(appCtx)

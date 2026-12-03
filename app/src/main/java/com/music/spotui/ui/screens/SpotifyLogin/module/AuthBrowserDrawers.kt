@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -447,7 +448,7 @@ internal fun BrowserHistoryDialog(
                         modifier = Modifier.heightIn(max = 380.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        items(history, key = { "${it.url}_${it.visitedAtMs}" }) { item ->
+                        itemsIndexed(history, key = { index, item -> "hist_${index}_${item.url}_${item.visitedAtMs}" }) { _, item ->
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
                                 color = Color(LOGIN_CARD_DARK),

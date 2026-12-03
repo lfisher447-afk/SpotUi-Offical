@@ -394,7 +394,7 @@ fun SumUpSearchScreen(
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        items(items = quickQueries, key = { it }) { suggestion ->
+                        items(items = quickQueries.distinct(), key = { it }) { suggestion ->
                             Box(
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)

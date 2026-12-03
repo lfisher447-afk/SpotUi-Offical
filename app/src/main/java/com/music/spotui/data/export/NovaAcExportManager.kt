@@ -870,6 +870,7 @@ object NovaAcExportManager {
                         aadHeader = aadHeader,
                         maxFrameBytes = maxFrameBytes,
                         workerCount = verifyWorkers,
+                        memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
                     ) { _, _, _ -> }
                 }
             }
@@ -1373,6 +1374,7 @@ object NovaAcExportManager {
                     aadHeader = frameAadHeader,
                     maxFrameBytes = maxFrameBytes,
                     workerCount = workers,
+                    memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
                 ).use { framedInput ->
                     GZIPInputStream(framedInput, 512 * 1024).use { gzipInput ->
                         DataInputStream(BufferedInputStream(gzipInput, 512 * 1024)).use { bytecode ->
@@ -2085,6 +2087,7 @@ object NovaAcExportManager {
                 aadHeader = headerBytes,
                 framePlaintextBytes = framePlaintextBytes,
                 workerCount = effectiveWorkers,
+                memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
                 shouldCancel = shouldCancel,
             ).use { frameOutput ->
                 val gzipStream: OutputStream = if (zeroDeflateAudio) {

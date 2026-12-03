@@ -767,18 +767,30 @@ object SystemHealthChecker {
 
     private fun checkMediaCache(context: Context): HealthCheckResult {
         val summary = CacheStorageManager.summarize(context)
-        val highWaterBytes = 750L * 1024L * 1024L
+        val limitMb = com.music.spotui.data.preferences.getMediaDiskCacheLimitMb(context)
+        if (limitMb <= 0) {
+            return HealthCheckResult(
+                id = "media_cache",
+                title = "Media & Artwork Disk Cache",
+                category = "Storage",
+                severity = CheckSeverity.OK,
+                summary = "${summary.displaySize} (Unlimited quota)",
+                detail = summary.detail,
+            )
+        }
+        val highWaterBytes = (limitMb.toLong() + (limitMb / 2L).coerceAtLeast(256L)) * 1024L * 1024L
+        val targetBytes = limitMb.toLong() * 1024L * 1024L
         return if (summary.totalBytes > highWaterBytes) {
             HealthCheckResult(
                 id = "media_cache",
                 title = "Media & Artwork Disk Cache",
                 category = "Storage",
                 severity = CheckSeverity.WARNING,
-                summary = "${summary.displaySize} (exceeds 750 MB)",
+                summary = "${summary.displaySize} (exceeds ${limitMb} MB quota)",
                 detail = summary.detail,
                 fixLabel = "Trim Excess",
                 autoFix = { ctx ->
-                    val freed = CacheStorageManager.autoEvictExcessCache(ctx, 400L * 1024L * 1024L)
+                    val freed = CacheStorageManager.autoEvictExcessCache(ctx, targetBytes)
                     "Evicted ${freed / (1024 * 1024)} MB of oldest media cache."
                 },
             )
@@ -788,7 +800,7 @@ object SystemHealthChecker {
                 title = "Media & Artwork Disk Cache",
                 category = "Storage",
                 severity = CheckSeverity.OK,
-                summary = summary.displaySize,
+                summary = "${summary.displaySize} / ${limitMb} MB quota",
                 detail = summary.detail,
             )
         }

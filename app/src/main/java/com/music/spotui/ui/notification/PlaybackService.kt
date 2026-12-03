@@ -765,6 +765,9 @@ class PlaybackService : MediaLibraryService() {
 
         private val mainHandler = Handler(Looper.getMainLooper())
 
+        fun trimCaches(aggressive: Boolean = false): Int =
+            activeInstance?.trimLocalCaches(aggressive) ?: 0
+
         fun ensureStarted(context: Context) {
             val appContext = context.applicationContext
             val existing = activeInstance
@@ -1625,6 +1628,27 @@ class PlaybackService : MediaLibraryService() {
             stopSelf()
         }
         super.onTaskRemoved(rootIntent)
+    }
+
+    internal fun trimLocalCaches(aggressive: Boolean = false): Int {
+        var removed = searchCache.size + retryCountByQuery.size
+        searchCache.clear()
+        retryCountByQuery.clear()
+        if (aggressive) {
+            removed += trackById.size + queueByTrackId.size
+            trackById.clear()
+            queueByTrackId.clear()
+        } else {
+            if (trackById.size > 64) {
+                val keys = trackById.keys.take(trackById.size - 64)
+                keys.forEach { if (trackById.remove(it) != null) removed++ }
+            }
+            if (queueByTrackId.size > 32) {
+                val keys = queueByTrackId.keys.take(queueByTrackId.size - 32)
+                keys.forEach { if (queueByTrackId.remove(it) != null) removed++ }
+            }
+        }
+        return removed
     }
 
     override fun onDestroy() {

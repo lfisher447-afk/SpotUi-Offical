@@ -26,6 +26,17 @@ object ArtworkHelper {
 
     private val inFlightExtractions = ConcurrentHashMap.newKeySet<String>()
 
+    /** Shrink or flush the in-memory embedded art LRU cache under memory pressure. Returns approx KB trimmed. */
+    fun trimCache(aggressive: Boolean = false): Int {
+        val beforeBytes = embeddedArtCache.size()
+        val targetBytes = if (aggressive) 0 else 2 * 1024 * 1024
+        embeddedArtCache.trimToSize(targetBytes)
+        if (aggressive) {
+            inFlightExtractions.clear()
+        }
+        return ((beforeBytes - embeddedArtCache.size()).coerceAtLeast(0)) / 1024
+    }
+
     private fun cleanSongId(songId: String?): String? =
         songId?.removePrefix("song/")?.removePrefix("playlist/")?.removePrefix("album/")?.trim()?.takeIf { it.isNotBlank() }
 

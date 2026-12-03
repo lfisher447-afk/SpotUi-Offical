@@ -137,7 +137,7 @@ fun QueueScreen(navController: NavController) {
                         modifier = Modifier.padding(16.dp, 18.dp, 16.dp, 6.dp)
                     )
                 }
-                itemsIndexed(upcoming, key = { _, s -> s.id }) { upIdx, song ->
+                itemsIndexed(upcoming, key = { upIdx, s -> "q_${upIdx}_${s.id}" }) { upIdx, song ->
                     val isDragging = draggingId == song.id
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = { value ->

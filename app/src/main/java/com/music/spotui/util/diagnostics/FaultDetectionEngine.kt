@@ -596,19 +596,23 @@ object FaultDetectionEngine {
     }
 
     private fun checkCacheBloat(context: Context): DetectedFault? {
+        val limitMb = com.music.spotui.data.preferences.getMediaDiskCacheLimitMb(context)
+        if (limitMb <= 0) return null
         val summary = CacheStorageManager.summarize(context)
-        if (summary.totalBytes <= 750L * 1024L * 1024L) return null
+        val highWaterBytes = (limitMb.toLong() + (limitMb / 2L).coerceAtLeast(256L)) * 1024L * 1024L
+        if (summary.totalBytes <= highWaterBytes) return null
+        val targetBytes = limitMb.toLong() * 1024L * 1024L
         return DetectedFault(
             id = "cache_bloat",
             component = FaultComponent.STORAGE,
             severity = FaultSeverity.MEDIUM,
-            title = "Disk Cache Exceeds 750 MB (${summary.displaySize})",
-            rootCause = "Cached artwork and pre-buffered media exceed soft quota.",
+            title = "Disk Cache Exceeds Soft Quota (${summary.displaySize})",
+            rootCause = "Cached artwork and pre-buffered media exceed configured ${limitMb} MB quota.",
             evidence = summary.detail,
-            autoFixLabel = "Trim Cache to 400 MB",
+            autoFixLabel = "Trim to ${limitMb} MB",
             isSafeAutoFix = true,
             autoFix = { ctx ->
-                val freed = CacheStorageManager.autoEvictExcessCache(ctx, 400L * 1024L * 1024L)
+                val freed = CacheStorageManager.autoEvictExcessCache(ctx, targetBytes)
                 "Freed ${CacheStorageManager.humanBytes(freed)} from disk cache."
             },
         )
@@ -690,24 +694,27 @@ object FaultDetectionEngine {
     }
 
     private fun checkHeapSaturation(context: Context): DetectedFault? {
+        val thresholdPct = com.music.spotui.data.preferences.getHeapAlertThresholdPct(context)
+        if (thresholdPct <= 0) return null
         val rt = Runtime.getRuntime()
         val maxMb = (rt.maxMemory() / (1024f * 1024f)).coerceAtLeast(1f)
         val usedMb = ((rt.totalMemory() - rt.freeMemory()) / (1024f * 1024f)).coerceAtLeast(0f)
         val pct = ((usedMb / maxMb) * 100f).toInt()
-        if (pct < 82) return null
+        if (pct < thresholdPct) return null
         return DetectedFault(
             id = "jvm_heap_saturation",
             component = FaultComponent.STORAGE,
             severity = FaultSeverity.CRITICAL,
             title = "JVM Heap Saturation ($pct%)",
-            rootCause = "App heap is nearing maxMemory limit (${usedMb.toInt()}/${maxMb.toInt()} MB), risking OutOfMemoryError.",
+            rootCause = "App heap is nearing Android OS largeHeap ceiling (${usedMb.toInt()}/${maxMb.toInt()} MB, alert >= $thresholdPct%).",
             evidence = "heapPct=$pct%, threads=${Thread.activeCount()}",
-            autoFixLabel = "Purge Temp & GC",
+            autoFixLabel = "Trim RAM & Temp",
             isSafeAutoFix = true,
             autoFix = { ctx ->
+                val trimSummary = com.music.spotui.MyApplication.trimMemoryCaches(ctx, aggressive = true)
                 CacheStorageManager.purgeOrphanedTempFiles(ctx, maxAgeMs = 0L)
                 System.gc()
-                "Purged temp artifacts and hinted VM GC."
+                "$trimSummary · Purged temp files & hinted GC."
             },
         )
     }
