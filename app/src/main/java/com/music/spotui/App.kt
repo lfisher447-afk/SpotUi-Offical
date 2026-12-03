@@ -16,6 +16,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -230,7 +231,7 @@ private fun NovaAcRecoveryOverlay(context: android.content.Context) {
                             exportState.awaitingDestinationFileName.ifBlank { "export.novaac" },
                         )
                     },
-                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_choose_dest"),
+                    modifier = Modifier.testTag("overlay_novaac_choose_dest"),
                 ) {
                     androidx.compose.material3.Text(
                         "Choose Save Location",
@@ -244,7 +245,7 @@ private fun NovaAcRecoveryOverlay(context: android.content.Context) {
                     onClick = {
                         com.music.spotui.data.export.NovaAcExportCoordinator.discardInterruptedCheckpoint(context)
                     },
-                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_discard"),
+                    modifier = Modifier.testTag("overlay_novaac_discard"),
                 ) {
                     androidx.compose.material3.Text(
                         "Discard",
@@ -276,7 +277,7 @@ private fun NovaAcRecoveryOverlay(context: android.content.Context) {
                     onClick = {
                         com.music.spotui.data.export.NovaAcExportCoordinator.resumeInterruptedExportManually(context)
                     },
-                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_manual_resume"),
+                    modifier = Modifier.testTag("overlay_novaac_manual_resume"),
                 ) {
                     androidx.compose.material3.Text(
                         "Resume Export",
@@ -290,7 +291,7 @@ private fun NovaAcRecoveryOverlay(context: android.content.Context) {
                     onClick = {
                         com.music.spotui.data.export.NovaAcExportCoordinator.discardInterruptedCheckpoint(context)
                     },
-                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_discard"),
+                    modifier = Modifier.testTag("overlay_novaac_discard"),
                 ) {
                     androidx.compose.material3.Text(
                         "Discard",

@@ -10,6 +10,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.util.Arrays
 import java.util.concurrent.CancellationException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Orchestrates off-heap C++ (`NativeNovaAc`) export/verify/decrypt when raw DEK bytes are
@@ -81,11 +82,10 @@ object NativeExportEngine {
         val keyCopy = keyMaterial.exportRawKeyCopy()
 
         // Background watcher propagates Kotlin shouldCancel() and MemoryGuard pause/resume to C++ workers
-        @Volatile
-        var stopWatcher = false
+        val stopWatcher = AtomicBoolean(false)
         val watcherThread = Thread({
             var wasPaused = false
-            while (!stopWatcher) {
+            while (!stopWatcher.get()) {
                 if (shouldCancel()) {
                     NativeNovaAc.cancelExport(controlHandle)
                     break
@@ -260,7 +260,7 @@ object NativeExportEngine {
                 archiveSha256Hex = res.archiveSha256Hex,
             )
         } finally {
-            stopWatcher = true
+            stopWatcher.set(true)
             watcherThread.interrupt()
             Arrays.fill(keyCopy, 0.toByte())
             openedFds.forEach { NativeNovaAc.closeDetachedFdQuietly(it) }

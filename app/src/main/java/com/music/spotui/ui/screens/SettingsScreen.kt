@@ -1313,6 +1313,7 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
             }
+            }
 
             if (showAdvancedSections && showTab(SettingsSideTab.STYLE)) {
             item(key = "style_experience") {
@@ -1730,6 +1731,8 @@ fun SettingsScreen(navController: NavController) {
                                 }
                             }
                 }
+            }
+            }
             }
             }
             }
@@ -4520,9 +4523,7 @@ fun SettingsScreen(navController: NavController) {
                 textContentColor = Color.White,
             )
         }
-        }
     }
-}
 }
 
 @Composable

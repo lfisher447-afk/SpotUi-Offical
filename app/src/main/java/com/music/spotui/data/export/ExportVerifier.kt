@@ -96,7 +96,7 @@ object ExportVerifier {
                             total += r.toLong()
                         }
                         total
-                    }
+                    } ?: 0L
                 }.getOrDefault(0L)
             }
 
