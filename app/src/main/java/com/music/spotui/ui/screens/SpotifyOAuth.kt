@@ -8,6 +8,7 @@ import com.music.spotui.ui.screens.SpotifyLogin.helper.openSpotifyInChromeCustom
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -67,7 +68,37 @@ object SpotifyOAuth {
     fun accessToken(context: Context): String =
         prefs(context).getString(KEY_ACCESS_TOKEN, "").orEmpty()
 
+    @Volatile
+    private var activeServerSocket: ServerSocket? = null
+
+    @Volatile
+    private var activeLoginJob: Job? = null
+
+    @Volatile
+    private var cancelledByUser: Boolean = false
+
+    internal fun trackLoginJob(job: Job) {
+        activeLoginJob = job
+    }
+
+    internal fun clearLoginJob(job: Job?) {
+        if (job == null || activeLoginJob === job) {
+            activeLoginJob = null
+        }
+    }
+
+    @JvmOverloads
+    fun cancelLogin(context: Context? = null) {
+        cancelledByUser = true
+        activeLoginJob?.cancel()
+        activeLoginJob = null
+        val sock = activeServerSocket
+        activeServerSocket = null
+        runCatching { sock?.close() }
+    }
+
     fun signOut(context: Context) {
+        cancelLogin(context)
         prefs(context).edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
@@ -82,6 +113,7 @@ object SpotifyOAuth {
         val cid = clientId(context).trim()
         require(isValidClientId(cid)) { "Enter a valid 32-character Spotify Client ID." }
 
+        cancelledByUser = false
         val verifier = generateCodeVerifier()
         val challenge = generateCodeChallenge(verifier)
         val state = generateRandomUrlSafe(24)
@@ -89,6 +121,7 @@ object SpotifyOAuth {
         val serverSocket = ServerSocket(LOOPBACK_PORT, 4, InetAddress.getByName("127.0.0.1")).apply {
             soTimeout = 180_000
         }
+        activeServerSocket = serverSocket
 
         try {
             val authUri = Uri.parse(AUTHORIZE_URL).buildUpon()
@@ -115,7 +148,15 @@ object SpotifyOAuth {
             }
             exchangeAuthorizationCode(context, cid, code, verifier)
             true
+        } catch (t: Throwable) {
+            if (cancelledByUser || t is CancellationException) {
+                throw CancellationException("Spotify OAuth sign-in cancelled")
+            }
+            throw t
         } finally {
+            if (activeServerSocket === serverSocket) {
+                activeServerSocket = null
+            }
             runCatching { serverSocket.close() }
         }
     }
@@ -239,10 +280,11 @@ internal fun processOAuthLogin(
     onComplete: (Boolean) -> Unit,
     onSuccess: () -> Unit,
 ) {
+    SpotifyOAuth.cancelLogin(context)
     setProcessing(true)
     setError(false)
     setStatus("Starting Spotify OAuth PKCE server…")
-    scope.launch {
+    val job = scope.launch {
         try {
             val ok = SpotifyOAuth.authorizeWithLoopback(context, onStatus = setStatus)
             if (ok) {
@@ -255,13 +297,17 @@ internal fun processOAuthLogin(
                 onComplete(false)
             }
         } catch (cancelled: CancellationException) {
+            setStatus("Spotify OAuth sign-in cancelled.")
+            onComplete(false)
             throw cancelled
         } catch (err: Throwable) {
             setError(true)
             setStatus("OAuth failed: ${err.message ?: err.javaClass.simpleName}")
             onComplete(false)
         } finally {
+            SpotifyOAuth.clearLoginJob(coroutineContext[Job])
             setProcessing(false)
         }
     }
+    SpotifyOAuth.trackLoginJob(job)
 }
