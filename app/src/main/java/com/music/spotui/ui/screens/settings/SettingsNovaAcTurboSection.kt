@@ -38,12 +38,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.spotui.data.cache.CacheStorageManager
+import com.music.spotui.data.export.NovaAcExportCoordinator
 import com.music.spotui.data.export.NovaAcExportManager
 import com.music.spotui.ui.theme.AppPalette
 import org.eclipse.Mrbean.client.MrbeanNovaAcController
+import java.util.Locale
 import kotlin.math.roundToInt
 
 private val workerPresets = listOf(0, 1, 2, 4, 8, 12, 16, 24, 32)
@@ -64,6 +68,7 @@ fun SettingsNovaAcTurboSection(
     val context = LocalContext.current
     val effectiveWorkers = snapshot.effectiveWorkerCount
     var purgeFeedback by remember { mutableStateOf("") }
+    val bgExportState by NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
 
     Column(
         modifier = modifier
@@ -73,6 +78,105 @@ fun SettingsNovaAcTurboSection(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (bgExportState.isRunning || bgExportState.completedArchive != null || bgExportState.failedProgress != null) {
+            val prog = bgExportState.progress
+            val done = bgExportState.completedArchive
+            val fail = bgExportState.failedProgress
+            Surface(
+                color = Color(0xFF101820),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(
+                    1.dp,
+                    when {
+                        fail != null -> Color(0xFFFFB4AB).copy(alpha = 0.45f)
+                        done != null -> AppPalette.copy(alpha = 0.55f)
+                        else -> Color(0xFF60A5FA).copy(alpha = 0.45f)
+                    },
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("novaac_background_export_status_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = when {
+                            fail != null -> "Background NovaAc failed: ${bgExportState.collectionName}"
+                            done != null -> "Background NovaAc finished: ${bgExportState.collectionName}"
+                            bgExportState.cancelRequested -> "Cancelling NovaAc: ${bgExportState.collectionName}…"
+                            else -> "Background NovaAc active: ${bgExportState.collectionName}"
+                        },
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    if (bgExportState.isRunning && prog != null) {
+                        LinearProgressIndicator(
+                            progress = { prog.fraction.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
+                            color = AppPalette,
+                            trackColor = Color(0xFF28313A),
+                        )
+                        val mb = prog.sourceBytesProcessed / (1024.0 * 1024.0)
+                        val totalMb = prog.sourceBytesPlanned / (1024.0 * 1024.0)
+                        val speedMb = prog.bytesPerSecond / (1024.0 * 1024.0)
+                        Text(
+                            text = String.format(
+                                Locale.US,
+                                "%d/%d tracks · %.1f / %.1f MiB · %.1f MiB/s (x%dw)",
+                                prog.currentTrackIndex,
+                                prog.totalTrackCount,
+                                mb,
+                                totalMb,
+                                speedMb,
+                                prog.activeWorkerCount,
+                            ),
+                            color = Color(0xFF9FA9BC),
+                            fontSize = 11.sp,
+                        )
+                        TextButton(
+                            onClick = { NovaAcExportCoordinator.requestCancel() },
+                            enabled = !bgExportState.cancelRequested,
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("novaac_bg_cancel_button"),
+                        ) {
+                            Text(
+                                if (bgExportState.cancelRequested) "Cancelling…" else "Cancel Background Export",
+                                color = Color(0xFFFFB4AB),
+                            )
+                        }
+                    } else if (done != null) {
+                        Text(
+                            text = "${done.includedAudioTrackCount}/${done.trackCount} tracks · ${String.format(Locale.US, "%.1f MiB", done.archiveBytes / (1024.0 * 1024.0))}",
+                            color = AppPalette,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        TextButton(
+                            onClick = { NovaAcExportCoordinator.clearTerminalState() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("novaac_bg_dismiss_button"),
+                        ) {
+                            Text("Dismiss", color = AppPalette)
+                        }
+                    } else if (fail != null) {
+                        Text(fail.message, color = Color(0xFFFFB4AB), fontSize = 11.sp)
+                        TextButton(
+                            onClick = { NovaAcExportCoordinator.clearTerminalState() },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("novaac_bg_dismiss_button"),
+                        ) {
+                            Text("Dismiss", color = Color(0xFFFFB4AB))
+                        }
+                    }
+                }
+            }
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,

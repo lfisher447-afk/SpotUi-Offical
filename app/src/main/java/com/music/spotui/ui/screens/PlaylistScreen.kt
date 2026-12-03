@@ -78,12 +78,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 import com.music.spotui.R
 import com.music.spotui.data.api.Response
 import com.music.spotui.data.entity.AlbumsModel
+import com.music.spotui.data.export.NovaAcExportCoordinator
 import com.music.spotui.data.export.NovaAcExportManager
 import com.music.spotui.di.Palette
 import com.music.spotui.di.SongPlayer
@@ -209,10 +211,13 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
     var novaAcBrowserPassphrase by remember(playlistId) { mutableStateOf("") }
     var novaAcSongsOverride by remember(playlistId) { mutableStateOf<List<com.music.spotui.data.entity.SongsModel>?>(null) }
     val exportScope = androidx.compose.runtime.rememberCoroutineScope()
-    var novaAcProgress by remember(playlistId) { mutableStateOf<NovaAcExportManager.ExportProgress?>(null) }
-    var isWritingNovaAcExport by remember(playlistId) { mutableStateOf(false) }
-    var completedNovaAcArchive by remember(playlistId) { mutableStateOf<NovaAcExportManager.FullAudioArchiveResult?>(null) }
-    var failedNovaAcExport by remember(playlistId) { mutableStateOf<NovaAcExportManager.ExportProgress?>(null) }
+    val exportUiState by NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
+    var minimizedBgExportJobId by remember(playlistId) { mutableStateOf<String?>(null) }
+    val isPlaylistJob = exportUiState.sourceType == "playlist"
+    val novaAcProgress = if (isPlaylistJob) exportUiState.progress else null
+    val isWritingNovaAcExport = isPlaylistJob && exportUiState.isRunning
+    val completedNovaAcArchive = if (isPlaylistJob) exportUiState.completedArchive else null
+    val failedNovaAcExport = if (isPlaylistJob) exportUiState.failedProgress else null
 
     val novaAcImportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -242,41 +247,14 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
         when {
             uri == null -> android.widget.Toast.makeText(context, "NovaAc export cancelled", android.widget.Toast.LENGTH_SHORT).show()
             fullPlan != null -> {
-                isWritingNovaAcExport = true
-                novaAcProgress = null
-                completedNovaAcArchive = null
-                failedNovaAcExport = null
-                exportScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                var lastProgressAt = 0L
-                val result = NovaAcExportManager.writeFullAudioArchive(
-                    context = context.applicationContext,
-                    destination = uri,
-                    plan = fullPlan,
-                    onProgress = { progress ->
-                        val now = System.currentTimeMillis()
-                        if (progress.stage == NovaAcExportManager.ExportStage.COMPLETED || progress.stage == NovaAcExportManager.ExportStage.FAILED || now - lastProgressAt >= 125L) {
-                            lastProgressAt = now
-                            exportScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                novaAcProgress = progress
-                                if (progress.stage == NovaAcExportManager.ExportStage.FAILED) failedNovaAcExport = progress
-                            }
-                        }
-                    },
-                )
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    isWritingNovaAcExport = false
-                    result.onSuccess { archive ->
-                        completedNovaAcArchive = archive
-                        android.widget.Toast.makeText(
-                            context,
-                            "Saved one ${formatPlaylistNovaAcBytes(archive.archiveBytes)} .NovaAc for ${archive.trackCount} playlist tracks",
-                            android.widget.Toast.LENGTH_LONG,
-                        ).show()
-                    }.onFailure { error ->
-                        android.widget.Toast.makeText(context, "NovaAc export failed: ${error.message}", android.widget.Toast.LENGTH_LONG).show()
-                    }
+                minimizedBgExportJobId = null
+                val jobId = NovaAcExportCoordinator.enqueueExport(context.applicationContext, uri, fullPlan)
+                val msg = if (jobId == null) {
+                    "A background NovaAc export is already running. Check notification or Settings → NovaAc."
+                } else {
+                    "Exporting ${fullPlan.collectionName} in the background…"
                 }
-            }
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
             }
             prepared != null -> {
                 NovaAcExportManager.writePreparedExport(context, uri, prepared)
@@ -529,14 +507,17 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
         )
     }
 
-    if (isWritingNovaAcExport || completedNovaAcArchive != null || failedNovaAcExport != null) {
+    if ((isWritingNovaAcExport && exportUiState.jobId != minimizedBgExportJobId) || completedNovaAcArchive != null || failedNovaAcExport != null) {
         val progress = novaAcProgress
         val completed = completedNovaAcArchive
         val failed = failedNovaAcExport
         AlertDialog(
             onDismissRequest = {
-                if (completed != null) completedNovaAcArchive = null
-                if (failed != null) failedNovaAcExport = null
+                if (isWritingNovaAcExport) {
+                    minimizedBgExportJobId = exportUiState.jobId
+                } else {
+                    NovaAcExportCoordinator.clearTerminalState()
+                }
             },
             containerColor = Color(0xFF16161C),
             title = {
@@ -576,7 +557,7 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                             fontSize = 11.sp,
                         )
                         Text(
-                            text = "Spotui first creates and verifies one fixed private archive with bounded reusable buffers, then delivers it to the document destination.",
+                            text = "Running in a foreground service with WakeLock — you can leave this screen or lock your device safely.",
                             color = Color(0xFF8EE9C0),
                             fontSize = 11.sp,
                         )
@@ -599,10 +580,28 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                 }
             },
             confirmButton = {
-                if (completed != null || failed != null) TextButton(onClick = { completedNovaAcArchive = null; failedNovaAcExport = null }) { Text("Done", color = AppPalette) }
+                if (completed != null || failed != null) {
+                    TextButton(onClick = { NovaAcExportCoordinator.clearTerminalState() }) {
+                        Text("Done", color = AppPalette)
+                    }
+                } else {
+                    TextButton(onClick = { minimizedBgExportJobId = exportUiState.jobId }) {
+                        Text("Run in background", color = AppPalette)
+                    }
+                }
             },
             dismissButton = {
-                if (isWritingNovaAcExport) Text("Writing…", color = Color(0xFFB3B3B3), modifier = Modifier.padding(12.dp))
+                if (isWritingNovaAcExport) {
+                    TextButton(
+                        onClick = { NovaAcExportCoordinator.requestCancel() },
+                        enabled = !exportUiState.cancelRequested,
+                    ) {
+                        Text(
+                            if (exportUiState.cancelRequested) "Cancelling…" else "Cancel Export",
+                            color = Color(0xFFFFB4AB),
+                        )
+                    }
+                }
             },
         )
     }

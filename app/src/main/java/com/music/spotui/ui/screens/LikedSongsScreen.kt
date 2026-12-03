@@ -65,11 +65,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.bumptech.glide.integration.compose.ExperimentalGlideComposeApi
 import com.bumptech.glide.integration.compose.GlideImage
 import com.bumptech.glide.integration.compose.placeholder
 import com.music.spotui.R
 import com.music.spotui.data.api.Response
+import com.music.spotui.data.export.NovaAcExportCoordinator
 import com.music.spotui.data.export.NovaAcExportManager
 import com.music.spotui.di.SongPlayer
 import com.music.spotui.ui.components.Loader
@@ -120,10 +122,13 @@ fun LikedSongsScreen(navController: NavController) {
     var novaAcSecurityMode by remember { mutableStateOf(NovaAcExportManager.ArchiveSecurityMode.DEVICE_SECURE) }
     var novaAcBrowserPassphrase by remember { mutableStateOf("") }
     val exportScope = rememberCoroutineScope()
-    var novaAcProgress by remember { mutableStateOf<NovaAcExportManager.ExportProgress?>(null) }
-    var isWritingNovaAcExport by remember { mutableStateOf(false) }
-    var completedNovaAcArchive by remember { mutableStateOf<NovaAcExportManager.FullAudioArchiveResult?>(null) }
-    var failedNovaAcExport by remember { mutableStateOf<NovaAcExportManager.ExportProgress?>(null) }
+    val exportUiState by NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
+    var minimizedBgExportJobId by remember { mutableStateOf<String?>(null) }
+    val isLikedJob = exportUiState.sourceType == "liked_songs"
+    val novaAcProgress = if (isLikedJob) exportUiState.progress else null
+    val isWritingNovaAcExport = isLikedJob && exportUiState.isRunning
+    val completedNovaAcArchive = if (isLikedJob) exportUiState.completedArchive else null
+    val failedNovaAcExport = if (isLikedJob) exportUiState.failedProgress else null
     val novaAcExportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri ->
@@ -132,53 +137,27 @@ fun LikedSongsScreen(navController: NavController) {
         pendingNovaAcExport = null
         pendingFullAudioPlan = null
         if (uri == null) return@rememberLauncherForActivityResult
-        exportScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-            val resultText = when {
-                fullPlan != null -> {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        isWritingNovaAcExport = true
-                        novaAcProgress = null
-                        completedNovaAcArchive = null
-                        failedNovaAcExport = null
-                    }
-                    var lastProgressAt = 0L
-                    NovaAcExportManager.writeFullAudioArchive(
-                        context = context.applicationContext,
-                        destination = uri,
-                        plan = fullPlan,
-                        onProgress = { progress ->
-                            val now = System.currentTimeMillis()
-                            if (progress.stage == NovaAcExportManager.ExportStage.COMPLETED || progress.stage == NovaAcExportManager.ExportStage.FAILED || now - lastProgressAt >= 125L) {
-                                lastProgressAt = now
-                                exportScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                    novaAcProgress = progress
-                                    if (progress.stage == NovaAcExportManager.ExportStage.FAILED) failedNovaAcExport = progress
-                                }
-                            }
-                        },
-                    ).fold(
-                        onSuccess = {
-                            exportScope.launch(kotlinx.coroutines.Dispatchers.Main) {
-                                completedNovaAcArchive = it
-                                isWritingNovaAcExport = false
-                            }
-                            "Liked Songs archive exported: ${formatLikedNovaAcBytes(it.archiveBytes)} · ${it.includedAudioTrackCount}/${it.trackCount} local payloads"
-                        },
-                        onFailure = {
-                            exportScope.launch(kotlinx.coroutines.Dispatchers.Main) { isWritingNovaAcExport = false }
-                            it.message ?: "Liked Songs full archive failed"
-                        },
-                    )
+        when {
+            fullPlan != null -> {
+                minimizedBgExportJobId = null
+                val jobId = NovaAcExportCoordinator.enqueueExport(context.applicationContext, uri, fullPlan)
+                val msg = if (jobId == null) {
+                    "A background NovaAc export is already running. Check notification or Settings → NovaAc."
+                } else {
+                    "Exporting ${fullPlan.collectionName} in the background…"
                 }
-                pending != null -> NovaAcExportManager.writePreparedExport(context.applicationContext, uri, pending).fold(
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            }
+            pending != null -> exportScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                val resultText = NovaAcExportManager.writePreparedExport(context.applicationContext, uri, pending).fold(
                     onSuccess = { "Liked Songs archive exported" },
                     onFailure = { it.message ?: "Liked Songs export failed" },
                 )
-                else -> "No archive was prepared"
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(context, resultText, android.widget.Toast.LENGTH_LONG).show()
+                }
             }
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                android.widget.Toast.makeText(context, resultText, android.widget.Toast.LENGTH_LONG).show()
-            }
+            else -> android.widget.Toast.makeText(context, "No archive was prepared", android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     menuSong?.let { sel ->
@@ -299,14 +278,17 @@ fun LikedSongsScreen(navController: NavController) {
         )
     }
 
-    if (isWritingNovaAcExport || completedNovaAcArchive != null || failedNovaAcExport != null) {
+    if ((isWritingNovaAcExport && exportUiState.jobId != minimizedBgExportJobId) || completedNovaAcArchive != null || failedNovaAcExport != null) {
         val progress = novaAcProgress
         val completed = completedNovaAcArchive
         val failed = failedNovaAcExport
         AlertDialog(
             onDismissRequest = {
-                if (completed != null) completedNovaAcArchive = null
-                if (failed != null) failedNovaAcExport = null
+                if (isWritingNovaAcExport) {
+                    minimizedBgExportJobId = exportUiState.jobId
+                } else {
+                    NovaAcExportCoordinator.clearTerminalState()
+                }
             },
             containerColor = Color(0xFF16161C),
             title = {
@@ -346,7 +328,7 @@ fun LikedSongsScreen(navController: NavController) {
                             fontSize = 11.sp,
                         )
                         Text(
-                            text = "Stage-first export builds and verifies the one archive privately with bounded reusable buffers before destination delivery.",
+                            text = "Running in a foreground service with WakeLock — you can leave this screen or lock your device safely.",
                             color = Color(0xFF8EE9C0),
                             fontSize = 11.sp,
                         )
@@ -365,10 +347,28 @@ fun LikedSongsScreen(navController: NavController) {
                 }
             },
             confirmButton = {
-                if (completed != null || failed != null) TextButton(onClick = { completedNovaAcArchive = null; failedNovaAcExport = null }) { Text("Done", color = AppPalette) }
+                if (completed != null || failed != null) {
+                    TextButton(onClick = { NovaAcExportCoordinator.clearTerminalState() }) {
+                        Text("Done", color = AppPalette)
+                    }
+                } else {
+                    TextButton(onClick = { minimizedBgExportJobId = exportUiState.jobId }) {
+                        Text("Run in background", color = AppPalette)
+                    }
+                }
             },
             dismissButton = {
-                if (isWritingNovaAcExport) Text("Writing…", color = Color(0xFFB3B3B3), modifier = Modifier.padding(12.dp))
+                if (isWritingNovaAcExport) {
+                    TextButton(
+                        onClick = { NovaAcExportCoordinator.requestCancel() },
+                        enabled = !exportUiState.cancelRequested,
+                    ) {
+                        Text(
+                            if (exportUiState.cancelRequested) "Cancelling…" else "Cancel Export",
+                            color = Color(0xFFFFB4AB),
+                        )
+                    }
+                }
             },
         )
     }
