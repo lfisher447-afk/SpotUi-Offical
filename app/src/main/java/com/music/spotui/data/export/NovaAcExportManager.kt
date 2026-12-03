@@ -467,6 +467,7 @@ object NovaAcExportManager {
                     withDestinationOutput(context, destination, ctrlSnap.deliveryBufferBytes) { rawDest ->
                         val teeOutput = TeeDigestOutputStream(rawDest, digest)
                         writeFramedStreamingContainer(
+                            context = context,
                             rawOutput = CloseShieldOutputStream(teeOutput),
                             header = header,
                             plan = plan,
@@ -804,6 +805,7 @@ object NovaAcExportManager {
                 FileOutputStream(partialFile).use { fileOutput ->
                     val teeOutput = TeeDigestOutputStream(fileOutput, digest)
                     val counters = writeFramedStreamingContainer(
+                        context = context,
                         rawOutput = CloseShieldOutputStream(teeOutput),
                         header = header,
                         plan = plan,
@@ -1982,6 +1984,7 @@ object NovaAcExportManager {
     )
 
     private fun writeFramedStreamingContainer(
+        context: Context? = com.music.spotui.MyApplication.instanceOrNull,
         rawOutput: OutputStream,
         header: Header,
         plan: FullAudioArchivePlan,
