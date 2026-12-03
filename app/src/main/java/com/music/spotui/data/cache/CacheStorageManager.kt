@@ -82,10 +82,10 @@ object CacheStorageManager {
                 ).forEach { it.deleteRecursively() }
             }
             CacheCategory.NOVAAC_TEMP -> {
-                File(root, "novaac_temp").deleteRecursively()
-                File(root, "novaac_staging").deleteRecursively()
-                File(root, ".novaac_staging").deleteRecursively()
-                File(root, "novaac_recovery").deleteRecursively()
+                deleteDirExceptCheckpoint(context, File(root, "novaac_temp"))
+                deleteDirExceptCheckpoint(context, File(root, "novaac_staging"))
+                deleteDirExceptCheckpoint(context, File(root, ".novaac_staging"))
+                deleteDirExceptCheckpoint(context, File(root, "novaac_recovery"))
             }
             CacheCategory.OTHER -> {
                 val knownDirs = setOf("media", "image_manager_disk_cache", "glide", "artwork", "novaac_temp", "novaac_staging")
@@ -103,6 +103,19 @@ object CacheStorageManager {
         AppDiagnostics.error("CacheStorage", "Cache cleanup failed for category $category", it)
     }
 
+    private fun deleteDirExceptCheckpoint(context: Context, dir: File) {
+        if (!dir.exists()) return
+        if (!com.music.spotui.data.export.NovaAcExportCheckpointStore.hasActiveCheckpoint(context)) {
+            dir.deleteRecursively()
+            return
+        }
+        dir.walkBottomUp().forEach { entry ->
+            if (!com.music.spotui.data.export.NovaAcExportCheckpointStore.isProtectedPath(context, entry)) {
+                runCatching { entry.delete() }
+            }
+        }
+    }
+
     fun purgeOrphanedTempFiles(context: Context, maxAgeMs: Long = 10 * 60 * 1000L): Int {
         val cutoff = if (maxAgeMs <= 0L) Long.MAX_VALUE else (System.currentTimeMillis() - maxAgeMs)
         var removed = 0
@@ -118,11 +131,15 @@ object CacheStorageManager {
     }
 
     private fun collectOrphanPartFiles(context: Context): List<File> {
+        val hasCheckpoint = com.music.spotui.data.export.NovaAcExportCheckpointStore.hasActiveCheckpoint(context)
         val found = mutableListOf<File>()
         fun scan(dir: File?) {
             if (dir == null || !dir.exists() || !dir.isDirectory) return
             dir.walkTopDown().forEach { f ->
                 if (f.isFile) {
+                    if (hasCheckpoint && com.music.spotui.data.export.NovaAcExportCheckpointStore.isProtectedPath(context, f)) {
+                        return@forEach
+                    }
                     val lower = f.name.lowercase()
                     val isOrphanExt = lower.endsWith(".part") || lower.endsWith(".partial") || lower.endsWith(".tmp")
                     val isZeroByteArchive = (lower.endsWith(".novaac") || lower.endsWith(".novac")) && f.length() == 0L

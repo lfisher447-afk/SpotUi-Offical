@@ -1,5 +1,7 @@
 package com.music.spotui.ui.screens.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +45,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.spotui.data.cache.CacheStorageManager
+import com.music.spotui.data.export.MemoryGuard
+import com.music.spotui.data.export.NativeNovaAc
 import com.music.spotui.data.export.NovaAcExportCoordinator
 import com.music.spotui.data.export.NovaAcExportManager
 import com.music.spotui.ui.theme.AppPalette
@@ -50,7 +54,7 @@ import org.eclipse.Mrbean.client.MrbeanNovaAcController
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val workerPresets = listOf(0, 1, 2, 4, 8, 12, 16, 24, 32)
+private val workerPresets = listOf(0, 1, 2, 3, 4)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,6 +73,16 @@ fun SettingsNovaAcTurboSection(
     val effectiveWorkers = snapshot.effectiveWorkerCount
     var purgeFeedback by remember { mutableStateOf("") }
     val bgExportState by NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
+    val memoryGuardState by MemoryGuard.state.collectAsStateWithLifecycle()
+    val nativeAvailable = remember { NativeNovaAc.isAvailable }
+    val poolStats = remember(bgExportState.isRunning, memoryGuardState) { NativeNovaAc.getBufferPoolStats() }
+    val awaitingDestLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            NovaAcExportCoordinator.completeAwaitingDestination(context, uri)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -78,7 +92,12 @@ fun SettingsNovaAcTurboSection(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        if (bgExportState.isRunning || bgExportState.completedArchive != null || bgExportState.failedProgress != null) {
+        if (bgExportState.isRunning ||
+            bgExportState.awaitingDestination ||
+            bgExportState.crashLoopPaused ||
+            bgExportState.completedArchive != null ||
+            bgExportState.failedProgress != null
+        ) {
             val prog = bgExportState.progress
             val done = bgExportState.completedArchive
             val fail = bgExportState.failedProgress
@@ -89,6 +108,7 @@ fun SettingsNovaAcTurboSection(
                     1.dp,
                     when {
                         fail != null -> Color(0xFFFFB4AB).copy(alpha = 0.45f)
+                        bgExportState.awaitingDestination -> Color(0xFFFFD54F).copy(alpha = 0.55f)
                         done != null -> AppPalette.copy(alpha = 0.55f)
                         else -> Color(0xFF60A5FA).copy(alpha = 0.45f)
                     },
@@ -103,16 +123,50 @@ fun SettingsNovaAcTurboSection(
                 ) {
                     Text(
                         text = when {
+                            bgExportState.awaitingDestination ->
+                                "Resumed NovaAc ready: ${bgExportState.collectionName}"
+                            bgExportState.crashLoopPaused ->
+                                "NovaAc resume paused: ${bgExportState.collectionName}"
                             fail != null -> "Background NovaAc failed: ${bgExportState.collectionName}"
                             done != null -> "Background NovaAc finished: ${bgExportState.collectionName}"
                             bgExportState.cancelRequested -> "Cancelling NovaAc: ${bgExportState.collectionName}…"
+                            bgExportState.resumedFromCrash -> "Resuming NovaAc export: ${bgExportState.collectionName}"
                             else -> "Background NovaAc active: ${bgExportState.collectionName}"
                         },
                         color = Color.White,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (bgExportState.isRunning && prog != null) {
+                    if (bgExportState.awaitingDestination) {
+                        Text(
+                            text = bgExportState.crashNoticeMessage
+                                ?: "Choose where to save ${bgExportState.awaitingDestinationFileName}",
+                            color = Color(0xFFFFE082),
+                            fontSize = 11.5.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = {
+                                    awaitingDestLauncher.launch(
+                                        bgExportState.awaitingDestinationFileName.ifBlank { "export.novaac" },
+                                    )
+                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("novaac_choose_dest_button"),
+                            ) {
+                                Text("Choose Save Location", color = AppPalette, fontWeight = FontWeight.Bold)
+                            }
+                            TextButton(
+                                onClick = { NovaAcExportCoordinator.discardInterruptedCheckpoint(context) },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("novaac_discard_resume_button"),
+                            ) {
+                                Text("Discard", color = Color(0xFFFFB4AB))
+                            }
+                        }
+                    } else if (bgExportState.isRunning && prog != null) {
                         LinearProgressIndicator(
                             progress = { prog.fraction.coerceIn(0f, 1f) },
                             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)),
@@ -137,7 +191,7 @@ fun SettingsNovaAcTurboSection(
                             fontSize = 11.sp,
                         )
                         TextButton(
-                            onClick = { NovaAcExportCoordinator.requestCancel() },
+                            onClick = { NovaAcExportCoordinator.requestCancel(context) },
                             enabled = !bgExportState.cancelRequested,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
@@ -165,13 +219,34 @@ fun SettingsNovaAcTurboSection(
                         }
                     } else if (fail != null) {
                         Text(fail.message, color = Color(0xFFFFB4AB), fontSize = 11.sp)
-                        TextButton(
-                            onClick = { NovaAcExportCoordinator.clearTerminalState() },
-                            modifier = Modifier
-                                .heightIn(min = 48.dp)
-                                .testTag("novaac_bg_dismiss_button"),
-                        ) {
-                            Text("Dismiss", color = Color(0xFFFFB4AB))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (bgExportState.crashLoopPaused || fail.failureCode == "CRASH_LOOP_GUARD") {
+                                TextButton(
+                                    onClick = { NovaAcExportCoordinator.resumeInterruptedExportManually(context) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("novaac_manual_resume_button"),
+                                ) {
+                                    Text("Resume Export", color = AppPalette, fontWeight = FontWeight.Bold)
+                                }
+                                TextButton(
+                                    onClick = { NovaAcExportCoordinator.discardInterruptedCheckpoint(context) },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("novaac_discard_resume_button"),
+                                ) {
+                                    Text("Discard", color = Color(0xFFFFB4AB))
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = { NovaAcExportCoordinator.clearTerminalState() },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("novaac_bg_dismiss_button"),
+                                ) {
+                                    Text("Dismiss", color = Color(0xFFFFB4AB))
+                                }
+                            }
                         }
                     }
                 }
@@ -184,9 +259,9 @@ fun SettingsNovaAcTurboSection(
         ) {
             Icon(Icons.Rounded.Bolt, contentDescription = "NovaAc Multi-Worker Controller", tint = AppPalette, modifier = Modifier.size(20.dp))
             Column(Modifier.weight(1f)) {
-                Text("Uncapped Parallel NovaAc Engine", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Off-Heap Parallel NovaAc Engine", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    text = "Multi-worker track prefetch + SHA-256 pipeline feeding 16 MiB framed streaming AEAD I/O",
+                    text = "Off-heap C++ Mbed TLS AES-256-GCM (256 KiB–1 MiB frames, 1–4 workers, <= 16 MiB native pool)",
                     color = Color(0xFF9FA9BC),
                     fontSize = 11.sp,
                 )
@@ -243,7 +318,45 @@ fun SettingsNovaAcTurboSection(
                 )
             }
 
-            // Worker Count Configuration (0 = Auto, 1..32 Manual Parallel Workers)
+            Surface(
+                color = Color(0xFF0E151B),
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, if (memoryGuardState.isPaused) Color(0xFFFFB74D).copy(alpha = 0.55f) else Color(0xFF283546)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("novaac_engine_telemetry_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = if (nativeAvailable) {
+                            "Engine: Native C++ ARMv8/Mbed TLS (.so active)"
+                        } else {
+                            "Engine: Bounded Kotlin Streaming Fallback"
+                        },
+                        color = if (nativeAvailable) AppPalette else Color(0xFF9ED4FF),
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = String.format(
+                            Locale.US,
+                            "ART Heap: %d%% (%.0f/%.0f MiB) · Native Pool: %.1f MiB · Guard: %s",
+                            memoryGuardState.jvmUsedPct,
+                            memoryGuardState.jvmUsedMb,
+                            memoryGuardState.jvmMaxMb,
+                            (poolStats?.activePoolBytes ?: memoryGuardState.nativePoolAllocatedBytes) / (1024f * 1024f),
+                            if (memoryGuardState.isPaused) "Paused (>=75%)" else "Safe (<75%/60%)",
+                        ),
+                        color = Color(0xFFB7C4CE),
+                        fontSize = 11.sp,
+                    )
+                }
+            }
+
+            // Worker Count Configuration (0 = Auto, 1..4 Bounded Parallel Workers)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -253,9 +366,9 @@ fun SettingsNovaAcTurboSection(
                     Text("Parallel Export Workers", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     Text(
                         text = if (snapshot.configuredWorkerCount == 0) {
-                            "Auto ($effectiveWorkers concurrent track prefetch + hashing workers)"
+                            "Auto ($effectiveWorkers bounded off-heap / streaming workers)"
                         } else {
-                            "${snapshot.configuredWorkerCount} manual worker(s) concurrent"
+                            "${snapshot.configuredWorkerCount} bounded worker(s) concurrent"
                         },
                         color = AppPalette,
                         fontSize = 11.sp,
@@ -313,8 +426,8 @@ fun SettingsNovaAcTurboSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Uncapped Export Speed Mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Removes throttling caps, allocates 16 MiB pipeline buffers & boosts worker parallelism", color = Color(0xFF9FA9BC), fontSize = 11.sp)
+                    Text("Turbo Export Speed Mode", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Scales AEAD frames up to 1 MiB and allocates 4 bounded off-heap workers under MemoryGuard", color = Color(0xFF9FA9BC), fontSize = 11.sp)
                 }
                 Switch(
                     checked = snapshot.uncappedSpeedMode,

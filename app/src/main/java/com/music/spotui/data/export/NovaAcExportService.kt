@@ -40,8 +40,12 @@ class NovaAcExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CANCEL) {
-            NovaAcExportCoordinator.requestCancel()
+            NovaAcExportCoordinator.requestCancel(applicationContext)
             return START_NOT_STICKY
+        }
+
+        if (intent == null || intent.action == ACTION_RESUME || !NovaAcExportCoordinator.state.value.isRunning) {
+            NovaAcExportCoordinator.restoreAndResumeIfNeeded(applicationContext, triggerService = false)
         }
 
         ensureNotificationChannel()
@@ -74,7 +78,7 @@ class NovaAcExportService : Service() {
                                 ServiceCompat.STOP_FOREGROUND_REMOVE,
                             )
                         }
-                        if (st.completedArchive != null || st.failedProgress != null) {
+                        if (st.completedArchive != null || st.failedProgress != null || st.awaitingDestination) {
                             notifySafely(NOTIFICATION_RESULT_ID, buildTerminalNotification(st))
                         }
                         stopSelf()
@@ -82,7 +86,7 @@ class NovaAcExportService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
+        return if (NovaAcExportCoordinator.state.value.isRunning) START_STICKY else START_NOT_STICKY
     }
 
     override fun onDestroy() {
@@ -144,10 +148,10 @@ class NovaAcExportService : Service() {
     private fun buildProgressNotification(st: NovaAcExportCoordinator.ExportUiState): Notification {
         val prog = st.progress
         val pct = ((prog?.fraction ?: 0f) * 100f).toInt().coerceIn(0, 100)
-        val title = if (st.cancelRequested) {
-            "Cancelling ${st.collectionName.ifBlank { "NovaAc export" }}…"
-        } else {
-            "Exporting ${st.collectionName.ifBlank { "NovaAc archive" }}"
+        val title = when {
+            st.cancelRequested -> "Cancelling ${st.collectionName.ifBlank { "NovaAc export" }}…"
+            st.resumedFromCrash -> "Resuming ${st.collectionName.ifBlank { "NovaAc export" }}"
+            else -> "Exporting ${st.collectionName.ifBlank { "NovaAc archive" }}"
         }
         val text = if (prog != null) {
             val mb = prog.sourceBytesProcessed / (1024.0 * 1024.0)
@@ -161,7 +165,7 @@ class NovaAcExportService : Service() {
                 totalMb,
             )
         } else {
-            "Preparing archive pipeline…"
+            if (st.resumedFromCrash) "Restoring export checkpoint…" else "Preparing archive pipeline…"
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_spotui_notification)
@@ -178,10 +182,10 @@ class NovaAcExportService : Service() {
     private fun buildTerminalNotification(st: NovaAcExportCoordinator.ExportUiState): Notification {
         val done = st.completedArchive
         val fail = st.failedProgress
-        val title = if (done != null) {
-            "NovaAc export complete"
-        } else {
-            "NovaAc export needs attention"
+        val title = when {
+            done != null -> "NovaAc export complete"
+            st.awaitingDestination -> "NovaAc ready — choose save location"
+            else -> "NovaAc export needs attention"
         }
         val text = when {
             done != null -> String.format(
@@ -192,6 +196,9 @@ class NovaAcExportService : Service() {
                 done.trackCount,
                 done.archiveBytes / (1024.0 * 1024.0),
             )
+            st.awaitingDestination ->
+                st.crashNoticeMessage?.takeIf { it.isNotBlank() }
+                    ?: "Open SpotUI to choose where to save ${st.collectionName.ifBlank { "your archive" }}"
             fail != null -> fail.message.ifBlank { "Archive export stopped" }
             else -> "Archive export finished"
         }
@@ -206,6 +213,7 @@ class NovaAcExportService : Service() {
 
     companion object {
         const val ACTION_START = "com.music.spotui.action.NOVAAC_EXPORT_START"
+        const val ACTION_RESUME = "com.music.spotui.action.NOVAAC_EXPORT_RESUME"
         const val ACTION_CANCEL = "com.music.spotui.action.NOVAAC_EXPORT_CANCEL"
         private const val CHANNEL_ID = "spotui_novaac_export"
         private const val NOTIFICATION_ID = 4107

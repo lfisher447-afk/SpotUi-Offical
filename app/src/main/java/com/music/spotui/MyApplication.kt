@@ -209,11 +209,24 @@ class MyApplication : Application(), Configuration.Provider {
                 .onFailure { AppDiagnostics.warning("NewPipe", "Playback pipeline warm-up failed", it) }
             com.music.spotui.engine.YtDlpEngine.warmupAsync(applicationContext)
         }
+
+        // Automatically restore and resume any interrupted NovaAc export checkpoint after a crash or OS kill.
+        appScope.launch {
+            runCatching {
+                if (com.music.spotui.data.export.NovaAcExportCheckpointStore.hasActiveCheckpoint(applicationContext)) {
+                    com.music.spotui.data.export.NovaAcExportCoordinator.restoreAndResumeIfNeeded(
+                        context = applicationContext,
+                        triggerService = true,
+                    )
+                }
+            }.onFailure { AppDiagnostics.warning("NovaAcRecovery", "Startup export restore failed", it) }
+        }
     }
 
     @Suppress("DEPRECATION")
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        com.music.spotui.data.export.MemoryGuard.onTrimMemory(level)
         val critical = level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
             level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE
         val moderate = level >= ComponentCallbacks2.TRIM_MEMORY_MODERATE ||
@@ -228,6 +241,7 @@ class MyApplication : Application(), Configuration.Provider {
 
     override fun onLowMemory() {
         super.onLowMemory()
+        com.music.spotui.data.export.MemoryGuard.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
         val summary = trimMemoryCaches(this, aggressive = true)
         AppDiagnostics.warning("MemoryTrim", "onLowMemory -> $summary")
     }

@@ -1,0 +1,26 @@
+# ninja log v6
+4	86	1796334072294603514	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesce.c.o	f1f7b00a08b64cac
+9	106	1796334072299703307	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher_wrap.c.o	2721cedf42166d15
+8	193	1796334072298114203	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher.c.o	4e29c69afe803f2d
+13	84	1796334075450520743	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform.c.o	d6cf1a2c8e605342
+11	198	1796334075448604175	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/constant_time.c.o	6af0327fd757a97c
+10	294	1796334075447000778	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/sha256.c.o	2710cf359a08f524
+7	102	1796334125905543229	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesce.c.o	f1f7b00a08b64cac
+9	116	1796334125907203435	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesni.c.o	99dd30cc2fa5c7cc
+14	150	1796334125912156681	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher_wrap.c.o	2721cedf42166d15
+11	217	1796334125909909837	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher.c.o	4e29c69afe803f2d
+150	219	1796334126048525440	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform.c.o	d6cf1a2c8e605342
+116	281	1796334126014402705	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/constant_time.c.o	6af0327fd757a97c
+217	362	1796334126115338105	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform_util.c.o	b2f51a343c5c2f40
+10	472	1796334125908230473	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/gcm.c.o	fd830c2483b4fae1
+102	474	1796334126000418399	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/sha256.c.o	2710cf359a08f524
+6	578	1796334125904403169	CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aes.c.o	5f450d0a2fa7d131
+579	605	1796334126476718707	libmbedtls_crypto.a	f7e31a8d56454d08
+362	2170	1796334126259831690	CMakeFiles/novaac_native.dir/sha256.cpp.o	4eed8cffc0d971b0
+474	2768	1796334126372118385	CMakeFiles/novaac_native.dir/file_io.cpp.o	425ab5213b0b6144
+472	3163	1796334126370148816	CMakeFiles/novaac_native.dir/crypto_gcm.cpp.o	37c118001b0e4688
+220	3165	1796334126117808591	CMakeFiles/novaac_native.dir/errors.cpp.o	7d8a316ef0b8dc5b
+281	3624	1796334126179028679	CMakeFiles/novaac_native.dir/buffer_pool.cpp.o	6ea32a41166e1c9b
+2172	5295	1796334128070665435	CMakeFiles/novaac_native.dir/novaac_jni.cpp.o	e5bb4873248990d6
+606	9177	1796334126503709293	CMakeFiles/novaac_native.dir/pipeline.cpp.o	98714247ff4acc85
+9177	9351	1796334135075628839	/app/applet/app/build/intermediates/cxx/Debug/4e236u5v/obj/x86_64/libnovaac_native.so	1ae62d9eef22158f

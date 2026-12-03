@@ -38,12 +38,15 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.spotui.data.export.NovaAcExportCoordinator
 import com.music.spotui.ui.theme.AppPalette
 import com.music.spotui.util.CrashHandler
 
 @Composable
 fun CrashReportPrompt() {
     val context = LocalContext.current
+    val exportState by NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
     var report by remember {
         mutableStateOf(
             runCatching {
@@ -89,6 +92,20 @@ fun CrashReportPrompt() {
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
+                if (exportState.resumedFromCrash && (exportState.isRunning || exportState.awaitingDestination)) {
+                    Text(
+                        text = exportState.crashNoticeMessage
+                            ?: "Active NovaAc export progress was restored automatically",
+                        color = AppPalette,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AppPalette.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .testTag("crash_novaac_restored_pill"),
+                    )
+                }
             }
         },
         text = {

@@ -52,7 +52,7 @@ object NovaAcExportManager {
     const val FILE_EXTENSION = "novaac"
     const val FORMAT_VERSION = 8
 
-    private const val MAGIC = "NOVAAC5"
+    internal const val MAGIC = "NOVAAC5"
     private const val KEYSTORE_PROVIDER = "AndroidKeyStore"
     private const val KEY_ALIAS = "spotui_novaac_manifest_key_v4"
     private const val AES_TRANSFORMATION = "AES/GCM/NoPadding"
@@ -61,16 +61,16 @@ object NovaAcExportManager {
     private const val ARCHIVE_BUFFER_BYTES = 256 * 1024
     private const val DELIVERY_BUFFER_BYTES = 512 * 1024
     private const val FRAME_PLAINTEXT_BYTES = 64 * 1024
-    private const val FRAMED_PROTOCOL = "NovaBytecode-v8-FramedGcm"
+    internal const val FRAMED_PROTOCOL = "NovaBytecode-v8-FramedGcm"
     private const val LEGACY_FRAMED_PROTOCOL = "NovaBytecode-v7-FramedGcm"
     private const val LEGACY_PROTOCOL = "NovaBytecode-v5-PortableAudio"
     private const val STAGING_DIRECTORY = "novaac_staging"
     private const val RECOVERY_DIRECTORY = "novaac_recovery"
 
     // NovaBytecode v4 Opcode Table
-    private const val OP_META_NAME: Byte       = 0x01
-    private const val OP_META_SOURCE: Byte     = 0x02
-    private const val OP_META_TIMESTAMP: Byte  = 0x03
+    internal const val OP_META_NAME: Byte       = 0x01
+    internal const val OP_META_SOURCE: Byte     = 0x02
+    internal const val OP_META_TIMESTAMP: Byte  = 0x03
     private const val OP_TRACK_BEGIN: Byte     = 0x10
     private const val OP_TRACK_STABLE_ID: Byte = 0x11
     private const val OP_TRACK_TITLE: Byte     = 0x12
@@ -86,7 +86,7 @@ object NovaAcExportManager {
     private const val OP_AUDIO_SHA256: Byte    = 0x23
     private const val OP_AUDIO_TRAILER: Byte   = 0x24
     private const val OP_TRACK_END: Byte       = 0x1F
-    private const val OP_ARCHIVE_END: Byte     = -0x01
+    internal const val OP_ARCHIVE_END: Byte     = -0x01
 
     data class NovaAcTrack(
         val stableId: String,
@@ -201,7 +201,7 @@ object NovaAcExportManager {
         UNKNOWN,
     }
 
-    private class NovaAcExportException(
+    internal class NovaAcExportException(
         val code: ExportFailureCode,
         message: String,
         cause: Throwable? = null,
@@ -284,6 +284,35 @@ object NovaAcExportManager {
                     "This NovaAc file uses an older format (v$formatVersion). Re-exporting is recommended."
                 else -> null
             }
+
+        internal fun toMetaString(): String = buildString {
+            append("formatVersion=").append(formatVersion).append("\n")
+            append("appVersion=").append(appVersion).append("\n")
+            append("createdAt=").append(createdAt).append("\n")
+            append("collectionName=").append(collectionName).append("\n")
+            append("sourceType=").append(sourceType).append("\n")
+            append("trackCount=").append(trackCount).append("\n")
+            append("payloadBytes=").append(payloadBytes).append("\n")
+            append("includesAudioPayload=").append(includesAudioPayload).append("\n")
+            append("requestedAudioMode=").append(requestedAudioMode).append("\n")
+            append("includedAudioTrackCount=").append(includedAudioTrackCount).append("\n")
+            append("missingAudioTrackCount=").append(missingAudioTrackCount).append("\n")
+            append("localAudioBytes=").append(localAudioBytes).append("\n")
+            append("securityMode=").append(securityMode).append("\n")
+            append("kdfSaltBase64=").append(kdfSaltBase64).append("\n")
+            append("kdfIterations=").append(kdfIterations).append("\n")
+            append("protocol=").append(protocol).append("\n")
+            append("framePlaintextBytes=").append(framePlaintextBytes).append("\n")
+            if (keyWrap != ArchiveKeyProvider.WRAP_KEYSTORE_DIRECT || wrappedKeyBase64.isNotBlank()) {
+                append("keyWrap=").append(keyWrap).append("\n")
+            }
+            if (wrappedKeyBase64.isNotBlank()) {
+                append("wrappedKeyBase64=").append(wrappedKeyBase64).append("\n")
+            }
+            if (wrapIvBase64.isNotBlank()) {
+                append("wrapIvBase64=").append(wrapIvBase64).append("\n")
+            }
+        }
     }
 
     /** Scans selected tracks and produces an exact local-audio coverage and size estimate before any archive is written. */
@@ -302,17 +331,14 @@ object NovaAcExportManager {
         }
         val songs = selectedSongs.toList()
         val coverage = songs.map { song ->
-            val path = localAudioPath(context, song)
-            val file = path?.let(::File)
-            // A NovaAc archive is an encrypted stream. Do not reject a valid local payload just
-            // because it exceeds the old in-memory ByteArray / Int ceiling.
-            val available = file?.isFile == true && file.length() > 0L
+            val resolved = ExportVerifier.resolveLocalAudioSource(context, song)
+            val available = resolved.available && resolved.byteSize > 0L
             LocalAudioCoverage(
                 songId = song.id,
                 title = song.title,
                 available = available,
-                bytes = if (available && file != null) file.length() else 0L,
-                path = if (available && file != null) file.absolutePath else null,
+                bytes = if (available) resolved.byteSize else 0L,
+                path = if (available) resolved.pathOrUri else null,
             )
         }
         val audioBytes = coverage.sumOf { it.bytes }
@@ -415,6 +441,9 @@ object NovaAcExportManager {
 
         val ctrlSnap = MrbeanNovaAcController.snapshot(context)
         val resolvedWorkers = ParallelNovaAcPipeline.resolveThermalAwareWorkers(context, ctrlSnap.effectiveWorkerCount)
+        val safeFrameBytes = MemoryGuard.recommendedFrameBytes(context, ctrlSnap.framePlaintextBytes)
+        val safeArchiveBufferBytes = ctrlSnap.archiveBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 512 * 1024)
+        val safeDeliveryBufferBytes = ctrlSnap.deliveryBufferBytes.coerceIn(64 * 1024, 512 * 1024)
         var peakBytesPerSecond = 0L
 
         return runCatching {
@@ -437,6 +466,7 @@ object NovaAcExportManager {
                 val frameNonce = ByteArray(12).also(SecureRandom()::nextBytes)
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
                 lateinit var header: Header
+                var nativeDirectDigest: String? = null
                 val counters = ArchiveKeyProvider.createEncryptionKey(
                     securityMode = plan.securityMode,
                     browserPassphrase = plan.browserPassphrase,
@@ -459,40 +489,79 @@ object NovaAcExportManager {
                         kdfSaltBase64 = keyMaterial.kdfSaltBase64,
                         kdfIterations = keyMaterial.kdfIterations,
                         protocol = FRAMED_PROTOCOL,
-                        framePlaintextBytes = ctrlSnap.framePlaintextBytes,
+                        framePlaintextBytes = safeFrameBytes,
                         keyWrap = keyMaterial.keyWrap,
                         wrappedKeyBase64 = keyMaterial.wrappedKeyBase64,
                         wrapIvBase64 = keyMaterial.wrapIvBase64,
                     )
-                    withDestinationOutput(context, destination, ctrlSnap.deliveryBufferBytes) { rawDest ->
-                        val teeOutput = TeeDigestOutputStream(rawDest, digest)
-                        writeFramedStreamingContainer(
+                    if (NativeExportEngine.canUseNativeEngine(keyMaterial)) {
+                        val nativeRes = NativeExportEngine.exportArchiveNative(
                             context = context,
-                            rawOutput = CloseShieldOutputStream(teeOutput),
-                            header = header,
                             plan = plan,
-                            encryptionKey = keyMaterial.secretKey,
+                            header = header,
+                            headerBytes = header.toMetaString().encodeToByteArray(),
+                            keyMaterial = keyMaterial as ArchiveKeyProvider.InMemoryArchiveKeyMaterial,
                             baseNonce = frameNonce,
-                            payloadBufferBytes = ctrlSnap.archiveBufferBytes,
-                            framePlaintextBytes = ctrlSnap.framePlaintextBytes,
-                            zeroDeflateAudio = ctrlSnap.zeroDeflateAudio,
+                            framePlaintextBytes = safeFrameBytes,
                             workerCount = resolvedWorkers,
-                            profileLabel = if (ctrlSnap.uncappedSpeedMode) "Lightning (Direct)" else "${ctrlSnap.profile.label} (Direct)",
-                            publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
-                                publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, null)
-                                peakBytesPerSecond = maxOf(peakBytesPerSecond, bytesPerSecond)
+                            zeroDeflate = ctrlSnap.zeroDeflateAudio,
+                            stagingPartialFile = null,
+                            stagingFinalFile = null,
+                            directDestination = destination,
+                            onProgress = { stageOrdinal, trackIdx, _, trackTitle, curBytes, curTotal, srcProc, archWritten, inc, skip, bps ->
+                                val mappedStage = ExportStage.entries.getOrElse(stageOrdinal) { ExportStage.COPYING_PAYLOAD }
+                                peakBytesPerSecond = maxOf(peakBytesPerSecond, bps)
+                                publish(
+                                    mappedStage,
+                                    trackIdx,
+                                    trackTitle,
+                                    curBytes,
+                                    curTotal,
+                                    srcProc,
+                                    archWritten,
+                                    inc,
+                                    skip,
+                                    "Native C++ NovaAc (x$resolvedWorkers workers)",
+                                    null,
+                                    null,
+                                )
                             },
                             shouldCancel = shouldCancel,
                         )
+                        nativeDirectDigest = nativeRes.archiveSha256Hex
+                        StreamingCounters(
+                            archiveBytesWritten = nativeRes.archiveBytesWritten,
+                            sourceBytesCopied = nativeRes.sourceBytesCopied,
+                            includedAudioTrackCount = nativeRes.includedAudioTrackCount,
+                            skippedAudioTrackCount = nativeRes.skippedAudioTrackCount,
+                        )
+                    } else {
+                        withDestinationOutput(context, destination, safeDeliveryBufferBytes) { rawDest ->
+                            val teeOutput = TeeDigestOutputStream(rawDest, digest)
+                            writeFramedStreamingContainer(
+                                context = context,
+                                rawOutput = CloseShieldOutputStream(teeOutput),
+                                header = header,
+                                plan = plan,
+                                encryptionKey = keyMaterial.secretKey,
+                                baseNonce = frameNonce,
+                                payloadBufferBytes = safeArchiveBufferBytes,
+                                framePlaintextBytes = safeFrameBytes,
+                                zeroDeflateAudio = ctrlSnap.zeroDeflateAudio,
+                                workerCount = resolvedWorkers,
+                                profileLabel = if (ctrlSnap.uncappedSpeedMode) "Lightning (Direct)" else "${ctrlSnap.profile.label} (Direct)",
+                                publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
+                                    publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, null)
+                                    peakBytesPerSecond = maxOf(peakBytesPerSecond, bytesPerSecond)
+                                },
+                                shouldCancel = shouldCancel,
+                            )
+                        }
                     }
                 }
-                if (counters.archiveBytesWritten <= 0L) {
-                    cleanupEmptyOrFailedDestination(context, destination)
-                    throw NovaAcExportException(ExportFailureCode.DESTINATION_WRITE_INTERRUPTED, "Direct stream produced 0 bytes; cleaned up empty file")
-                }
-                val directDigest = digest.digest().joinToString("") { "%02x".format(it) }
-                val verified = if (ctrlSnap.skipPostReadbackVerify) {
-                    verifyDestinationNonEmpty(context, destination)
+                val directDigest = nativeDirectDigest ?: digest.digest().joinToString("") { "%02x".format(it) }
+                val readback = if (ctrlSnap.skipPostReadbackVerify) {
+                    null
                 } else {
                     publish(
                         stage = ExportStage.VERIFYING_DESTINATION,
@@ -503,12 +572,32 @@ object NovaAcExportManager {
                         skipped = counters.skippedAudioTrackCount,
                         message = "Verifying delivered archive",
                     )
-                    val readback = runCatching {
-                        context.contentResolver.openInputStream(destination)?.use(::sha256Of)
+                    runCatching {
+                        context.contentResolver.openInputStream(destination)?.use { input ->
+                            ExportVerifier.computeStreamSha256(input, shouldCancel)
+                        }
                     }.getOrNull()
-                    if (readback != null && !readback.equals(directDigest, ignoreCase = true)) {
-                        throw NovaAcExportException(ExportFailureCode.DESTINATION_VERIFICATION_FAILED, "Direct destination verification mismatch")
+                }
+                val validationError = ExportVerifier.validateWrittenMetrics(
+                    plan = plan,
+                    archiveBytes = counters.archiveBytesWritten,
+                    sourceBytesCopied = counters.sourceBytesCopied,
+                    includedAudioTracks = counters.includedAudioTrackCount,
+                    expectedOutputSha256 = directDigest,
+                    actualReadbackSha256 = readback,
+                )
+                if (validationError != null) {
+                    cleanupEmptyOrFailedDestination(context, destination)
+                    val code = if (readback != null && !readback.equals(directDigest, ignoreCase = true)) {
+                        ExportFailureCode.DESTINATION_VERIFICATION_FAILED
+                    } else {
+                        ExportFailureCode.DESTINATION_WRITE_INTERRUPTED
                     }
+                    throw NovaAcExportException(code, validationError)
+                }
+                val verified = if (ctrlSnap.skipPostReadbackVerify) {
+                    verifyDestinationNonEmpty(context, destination)
+                } else {
                     readback != null || verifyDestinationNonEmpty(context, destination)
                 }
                 val durationMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
@@ -726,6 +815,27 @@ object NovaAcExportManager {
         }
     }
 
+    /**
+     * Crash-resilient segmented `.novaac` export pipeline backed by [NovaAcExportCheckpointStore].
+     */
+    fun writeResumableAudioArchive(
+        context: Context,
+        destination: Uri,
+        checkpoint: NovaAcExportCheckpointStore.ActiveCheckpoint,
+        resumedFromCrash: Boolean = false,
+        overridePassphrase: String? = null,
+        onProgress: (ExportProgress) -> Unit = {},
+        shouldCancel: () -> Boolean = { false },
+    ): Result<FullAudioArchiveResult> = NovaAcResumableEngine.executeResumableExport(
+        context = context,
+        destination = destination,
+        initialCheckpoint = checkpoint,
+        resumedFromCrash = resumedFromCrash,
+        overridePassphrase = overridePassphrase,
+        onProgress = onProgress,
+        shouldCancel = shouldCancel,
+    )
+
     private data class StagedArchive(
         val file: File,
         val header: Header,
@@ -734,12 +844,12 @@ object NovaAcExportManager {
         val archiveSha256: String,
     )
 
-    private data class DeliveryOutcome(
+    internal data class DeliveryOutcome(
         val bytesCopied: Long,
         val verified: Boolean,
     )
 
-    private fun ensureStagingCapacity(context: Context, plan: FullAudioArchivePlan) {
+    internal fun ensureStagingCapacity(context: Context, plan: FullAudioArchivePlan) {
         val stagingRoot = stagingRoot(context).apply { mkdirs() }
         if (!stagingRoot.isDirectory) {
             throw NovaAcExportException(ExportFailureCode.STAGING_STORAGE_INSUFFICIENT, "Spotui cannot create private archive staging storage")
@@ -770,10 +880,13 @@ object NovaAcExportManager {
         val includeAudio = plan.mode != AudioPayloadMode.METADATA_ONLY
         val mrbeanSnapshot = MrbeanNovaAcController.snapshot(context)
         val resolvedWorkers = ParallelNovaAcPipeline.resolveThermalAwareWorkers(context, mrbeanSnapshot.effectiveWorkerCount)
+        val safeFrameBytes = MemoryGuard.recommendedFrameBytes(context, mrbeanSnapshot.framePlaintextBytes)
+        val safeArchiveBufferBytes = mrbeanSnapshot.archiveBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 512 * 1024)
         val frameNonce = ByteArray(12).also(SecureRandom()::nextBytes)
         lateinit var header: Header
         publish(ExportStage.BUILDING_STAGE, 0, "Preparing fixed staged archive", 0L, 0L, 0L, 0L, 0, 0, "Creating private archive stage", null, recoveryId)
         val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var nativeSha256: String? = null
         val counters = try {
             ArchiveKeyProvider.createEncryptionKey(
                 securityMode = plan.securityMode,
@@ -797,83 +910,161 @@ object NovaAcExportManager {
                     kdfSaltBase64 = keyMaterial.kdfSaltBase64,
                     kdfIterations = keyMaterial.kdfIterations,
                     protocol = FRAMED_PROTOCOL,
-                    framePlaintextBytes = mrbeanSnapshot.framePlaintextBytes,
+                    framePlaintextBytes = safeFrameBytes,
                     keyWrap = keyMaterial.keyWrap,
                     wrappedKeyBase64 = keyMaterial.wrappedKeyBase64,
                     wrapIvBase64 = keyMaterial.wrapIvBase64,
                 )
-                FileOutputStream(partialFile).use { fileOutput ->
-                    val teeOutput = TeeDigestOutputStream(fileOutput, digest)
-                    val counters = writeFramedStreamingContainer(
+                if (NativeExportEngine.canUseNativeEngine(keyMaterial)) {
+                    val nativeRes = NativeExportEngine.exportArchiveNative(
                         context = context,
-                        rawOutput = CloseShieldOutputStream(teeOutput),
-                        header = header,
                         plan = plan,
-                        encryptionKey = keyMaterial.secretKey,
+                        header = header,
+                        headerBytes = header.toMetaString().encodeToByteArray(),
+                        keyMaterial = keyMaterial as ArchiveKeyProvider.InMemoryArchiveKeyMaterial,
                         baseNonce = frameNonce,
-                        payloadBufferBytes = mrbeanSnapshot.archiveBufferBytes,
-                        framePlaintextBytes = mrbeanSnapshot.framePlaintextBytes,
-                        zeroDeflateAudio = mrbeanSnapshot.zeroDeflateAudio,
+                        framePlaintextBytes = safeFrameBytes,
                         workerCount = resolvedWorkers,
-                        profileLabel = if (mrbeanSnapshot.uncappedSpeedMode) "Lightning (Uncapped)" else mrbeanSnapshot.profile.label,
-                        publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
-                            publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, recoveryId)
+                        zeroDeflate = mrbeanSnapshot.zeroDeflateAudio,
+                        stagingPartialFile = partialFile,
+                        stagingFinalFile = completeFile,
+                        directDestination = null,
+                        onProgress = { stageOrdinal, trackIdx, _, trackTitle, curBytes, curTotal, srcProc, archWritten, inc, skip, _ ->
+                            val mappedStage = ExportStage.entries.getOrElse(stageOrdinal) { ExportStage.COPYING_PAYLOAD }
+                            publish(mappedStage, trackIdx, trackTitle, curBytes, curTotal, srcProc, archWritten, inc, skip, "Native C++ NovaAc stage (x$resolvedWorkers)", null, recoveryId)
                         },
                         shouldCancel = shouldCancel,
                     )
-                    fileOutput.fd.sync()
-                    counters
+                    nativeSha256 = nativeRes.archiveSha256Hex
+                    StreamingCounters(
+                        archiveBytesWritten = nativeRes.archiveBytesWritten,
+                        sourceBytesCopied = nativeRes.sourceBytesCopied,
+                        includedAudioTrackCount = nativeRes.includedAudioTrackCount,
+                        skippedAudioTrackCount = nativeRes.skippedAudioTrackCount,
+                    )
+                } else {
+                    FileOutputStream(partialFile).use { fileOutput ->
+                        val teeOutput = TeeDigestOutputStream(fileOutput, digest)
+                        val kotlinCounters = writeFramedStreamingContainer(
+                            context = context,
+                            rawOutput = CloseShieldOutputStream(teeOutput),
+                            header = header,
+                            plan = plan,
+                            encryptionKey = keyMaterial.secretKey,
+                            baseNonce = frameNonce,
+                            payloadBufferBytes = safeArchiveBufferBytes,
+                            framePlaintextBytes = safeFrameBytes,
+                            zeroDeflateAudio = mrbeanSnapshot.zeroDeflateAudio,
+                            workerCount = resolvedWorkers,
+                            profileLabel = if (mrbeanSnapshot.uncappedSpeedMode) "Lightning (Uncapped)" else mrbeanSnapshot.profile.label,
+                            publish = { stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message ->
+                                publish(stage, index, title, currentBytes, currentTotal, sourceProcessed, archiveWritten, included, skipped, message, null, recoveryId)
+                            },
+                            shouldCancel = shouldCancel,
+                        )
+                        fileOutput.fd.sync()
+                        kotlinCounters
+                    }
                 }
             }
         } catch (error: Throwable) {
             partialFile.delete()
+            completeFile.delete()
             throw when (error) {
                 is NovaAcExportException -> error
                 is java.util.concurrent.CancellationException -> error
                 else -> NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, "Unable to build private staged archive: ${error.message ?: error.javaClass.simpleName}", error)
             }
         }
-        val bytes = partialFile.length()
-        if (bytes <= 0L || bytes != counters.archiveBytesWritten) {
-            partialFile.delete()
-            throw NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, "Staged archive byte count did not finalize correctly")
+        val finalizedBytes = if (nativeSha256 != null) {
+            completeFile.length()
+        } else {
+            val partialBytes = partialFile.length()
+            if (partialBytes <= 0L || partialBytes != counters.archiveBytesWritten) {
+                partialFile.delete()
+                throw NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, "Staged archive byte count did not finalize correctly")
+            }
+            if (!partialFile.renameTo(completeFile)) {
+                partialFile.delete()
+                throw NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, "Unable to finalize staged archive file")
+            }
+            partialBytes
         }
-        if (!partialFile.renameTo(completeFile)) {
+        val validationError = ExportVerifier.validateWrittenMetrics(
+            plan = plan,
+            archiveBytes = finalizedBytes,
+            sourceBytesCopied = counters.sourceBytesCopied,
+            includedAudioTracks = counters.includedAudioTrackCount,
+        )
+        if (validationError != null) {
             partialFile.delete()
-            throw NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, "Unable to finalize staged archive file")
+            completeFile.delete()
+            throw NovaAcExportException(ExportFailureCode.STAGING_WRITE_FAILED, validationError)
         }
-        val stageDigest = digest.digest().joinToString("") { "%02x".format(it) }
-        return StagedArchive(completeFile, header, counters, bytes, stageDigest)
+        val stageDigest = nativeSha256 ?: digest.digest().joinToString("") { "%02x".format(it) }
+        return StagedArchive(completeFile, header, counters, finalizedBytes, stageDigest)
     }
 
-    private fun verifyFramedStageArchive(
+    internal fun verifyFramedStageArchive(
         context: Context,
         stagedFile: File,
         plan: FullAudioArchivePlan,
+        preResolvedKeyMaterial: ArchiveKeyProvider.KeyMaterial? = null,
     ) {
         try {
             val snap = MrbeanNovaAcController.snapshot(context)
-            val readBuffer = snap.archiveBufferBytes
+            val readBuffer = snap.archiveBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 512 * 1024)
             val verifyWorkers = ParallelNovaAcPipeline.resolveThermalAwareWorkers(context, snap.effectiveWorkerCount)
+            lateinit var header: Header
+            lateinit var baseNonce: ByteArray
             DataInputStream(BufferedInputStream(FileInputStream(stagedFile), readBuffer)).use { input ->
-                val header = readHeader(input)
+                header = readHeader(input)
                 require(header.protocol == FRAMED_PROTOCOL) { "Staged archive protocol was not finalized as framed NovaAc" }
                 val nonceSize = input.readUnsignedByte()
                 require(nonceSize == 12) { "Invalid framed archive base nonce" }
-                val baseNonce = ByteArray(nonceSize)
+                baseNonce = ByteArray(nonceSize)
                 input.readFully(baseNonce)
-                val maxFrameBytes = header.framePlaintextBytes.coerceIn(FRAME_PLAINTEXT_BYTES, 4 * 1024 * 1024)
-                val aadHeader = if (header.protocol == FRAMED_PROTOCOL) header.toMetaString().encodeToByteArray() else ByteArray(0)
-                ArchiveKeyProvider.resolveDecryptionKey(header, plan.browserPassphrase).use { keyMaterial ->
-                    ParallelNovaAcPipeline.parallelReadFramedStream(
-                        input = input,
-                        key = keyMaterial.secretKey,
-                        baseNonce = baseNonce,
-                        aadHeader = aadHeader,
-                        maxFrameBytes = maxFrameBytes,
+            }
+            val aadHeader = if (header.protocol == FRAMED_PROTOCOL) header.toMetaString().encodeToByteArray() else ByteArray(0)
+            val ownsKeyMaterial = preResolvedKeyMaterial == null
+            val keyMaterial = preResolvedKeyMaterial ?: ArchiveKeyProvider.resolveDecryptionKey(header, plan.browserPassphrase)
+            try {
+                val outcome = if (NativeExportEngine.canUseNativeEngine(keyMaterial)) {
+                    NativeExportEngine.verifyStagedNative(
+                        context = context,
+                        stagedFile = stagedFile,
+                        keyMaterial = keyMaterial as ArchiveKeyProvider.InMemoryArchiveKeyMaterial,
                         workerCount = verifyWorkers,
-                        memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
-                    ) { _, _, _ -> }
+                        deepVerify = true,
+                    )
+                } else {
+                    ExportVerifier.verifyKotlinFramedStream(
+                        stagedFile = stagedFile,
+                        header = header,
+                        aadHeader = aadHeader,
+                        baseNonce = baseNonce,
+                        keyMaterial = keyMaterial,
+                        workerCount = verifyWorkers,
+                        expectedTrackCount = plan.songs.size,
+                    )
+                }
+                if (!outcome.passed) {
+                    throw NovaAcExportException(
+                        ExportFailureCode.STAGING_WRITE_FAILED,
+                        outcome.failureReason.ifBlank { "Staged archive verification failed" },
+                    )
+                }
+                if (plan.mode != AudioPayloadMode.METADATA_ONLY &&
+                    (outcome.verifiedAudioTracks != plan.availableTrackCount || outcome.verifiedAudioBytes != plan.localAudioBytes)
+                ) {
+                    throw NovaAcExportException(
+                        ExportFailureCode.STAGING_WRITE_FAILED,
+                        "Verified archive audio (${outcome.verifiedAudioTracks} tracks / ${outcome.verifiedAudioBytes} B) does not match planned (${plan.availableTrackCount} tracks / ${plan.localAudioBytes} B)",
+                    )
+                }
+            } finally {
+                if (ownsKeyMaterial) {
+                    keyMaterial.close()
                 }
             }
         } catch (error: Throwable) {
@@ -905,7 +1096,7 @@ object NovaAcExportManager {
         }
     }
 
-    private fun deliverStageArchive(
+    internal fun deliverStageArchive(
         context: Context,
         destination: Uri,
         stage: RecoverableArchive,
@@ -913,7 +1104,7 @@ object NovaAcExportManager {
         publish: (ExportStage, Int, String, Long, Long, Long, Long, Int, Int, String, String?, String?) -> Unit,
         shouldCancel: () -> Boolean,
     ): DeliveryOutcome {
-        val deliveryBufferSize = MrbeanNovaAcController.deliveryBufferBytes(context)
+        val deliveryBufferSize = MrbeanNovaAcController.deliveryBufferBytes(context).coerceIn(64 * 1024, 512 * 1024)
         val copied = try {
             withDestinationOutput(context, destination, deliveryBufferSize) { destinationOutput ->
                 copyFileToOutput(
@@ -953,13 +1144,13 @@ object NovaAcExportManager {
         return DeliveryOutcome(bytesCopied = copied, verified = readback != null)
     }
 
-    private inline fun <T> withDestinationOutput(
+    internal fun <T> withDestinationOutput(
         context: Context,
         destination: Uri,
         bufferSize: Int,
         block: (OutputStream) -> T,
     ): T {
-        val safeBuf = bufferSize.coerceIn(64 * 1024, 16 * 1024 * 1024)
+        val safeBuf = bufferSize.coerceIn(64 * 1024, 512 * 1024)
         if (destination.scheme.equals("file", ignoreCase = true)) {
             val filePath = destination.path
             if (!filePath.isNullOrBlank()) {
@@ -999,7 +1190,7 @@ object NovaAcExportManager {
         }
     }
 
-    private fun verifyDestinationNonEmpty(context: Context, destination: Uri): Boolean = runCatching {
+    internal fun verifyDestinationNonEmpty(context: Context, destination: Uri): Boolean = runCatching {
         if (destination.scheme.equals("file", ignoreCase = true)) {
             val path = destination.path ?: return@runCatching false
             return@runCatching File(path).length() > 0L
@@ -1012,7 +1203,7 @@ object NovaAcExportManager {
         } ?: false
     }.getOrDefault(false)
 
-    private fun cleanupEmptyOrFailedDestination(context: Context, destination: Uri) {
+    internal fun cleanupEmptyOrFailedDestination(context: Context, destination: Uri) {
         runCatching {
             if (destination.scheme.equals("file", ignoreCase = true)) {
                 val file = destination.path?.let(::File)
@@ -1059,14 +1250,14 @@ object NovaAcExportManager {
      * permission, generally shares the device's larger media volume, and is removed with app data.
      * Internal files remain the compatibility fallback for devices without an external app volume.
      */
-    private fun stagingRoot(context: Context): File =
+    internal fun stagingRoot(context: Context): File =
         (context.getExternalFilesDir(STAGING_DIRECTORY) ?: File(context.filesDir, STAGING_DIRECTORY)).apply { mkdirs() }
 
     private fun recoveryRoot(context: Context): File =
         (context.getExternalFilesDir(RECOVERY_DIRECTORY) ?: File(context.filesDir, RECOVERY_DIRECTORY)).apply { mkdirs() }
-    private fun recoveryManifestFile(context: Context, id: String): File = File(recoveryRoot(context), "$id.properties")
+    internal fun recoveryManifestFile(context: Context, id: String): File = File(recoveryRoot(context), "$id.properties")
 
-    private fun writeRecoveryRecord(
+    internal fun writeRecoveryRecord(
         context: Context,
         id: String,
         collectionName: String,
@@ -1147,7 +1338,7 @@ object NovaAcExportManager {
         return stageDeleted && manifestDeleted
     }
 
-    private fun formatBytes(bytes: Long): String = when {
+    internal fun formatBytes(bytes: Long): String = when {
         bytes >= 1024L * 1024L * 1024L -> "%.2f GB".format(bytes / (1024.0 * 1024.0 * 1024.0))
         bytes >= 1024L * 1024L -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
         bytes >= 1024L -> "%.1f KB".format(bytes / 1024.0)
@@ -1355,20 +1546,78 @@ object NovaAcExportManager {
             context,
             MrbeanNovaAcController.effectiveWorkerCount(context),
         )
-        return context.contentResolver.openInputStream(source)?.use { rawInput ->
-            val buffered = BufferedInputStream(rawInput, 1024 * 1024)
-            val headerInput = DataInputStream(buffered)
-            val header = readHeader(headerInput)
-            require(header.protocol == FRAMED_PROTOCOL || header.protocol == LEGACY_FRAMED_PROTOCOL) {
-                "This archive does not use the framed NovaAc protocol"
+        val header = inspectHeader(context, source).getOrThrow()
+        require(header.protocol == FRAMED_PROTOCOL || header.protocol == LEGACY_FRAMED_PROTOCOL) {
+            "This archive does not use the framed NovaAc protocol"
+        }
+        return ArchiveKeyProvider.resolveDecryptionKey(header, browserPassphrase).use { keyMaterial ->
+            if (NativeExportEngine.canUseNativeEngine(keyMaterial)) {
+                val downloadsDir = File(context.filesDir, "downloads").apply { mkdirs() }
+                val res = NativeExportEngine.decryptImportNative(
+                    context = context,
+                    sourceUri = source,
+                    outputAudioDir = downloadsDir,
+                    keyMaterial = keyMaterial as ArchiveKeyProvider.InMemoryArchiveKeyMaterial,
+                    workerCount = workers,
+                )
+                if (!res.success) {
+                    throw IOException(res.failureMessage.ifBlank { "Native NovaAc import failed (${res.failureCode})" })
+                }
+                val restoredSongs = mutableListOf<SongsModel>()
+                var importedAudioCount = 0
+                for (track in res.tracks) {
+                    val songId = track.stableId.hashCode() and 0x7fffffff
+                    val audioFile = track.restoredAudioPath.takeIf { it.isNotBlank() && track.restoredAudioBytes > 0L }?.let(::File)
+                    val songUrl = audioFile?.let { Uri.fromFile(it).toString() }
+                        ?: "spotify:track:${track.stableId.removePrefix("local:")}"
+                    val song = SongsModel(
+                        id = songId,
+                        title = track.title,
+                        album = track.album,
+                        singer = track.artist,
+                        coverUri = track.artworkUri,
+                        url = songUrl,
+                        spotifyTrackId = if (track.stableId.startsWith("local:")) "" else track.stableId,
+                        explicit = track.explicit,
+                        durationMs = track.durationMs,
+                        artistIds = track.artistIds,
+                    )
+                    if (audioFile != null && audioFile.isFile && audioFile.length() > 0L) {
+                        com.music.spotui.data.preferences.addDownload(context, song, audioFile.absolutePath)
+                        importedAudioCount++
+                    }
+                    restoredSongs.add(song)
+                }
+                val finalCollectionName = res.collectionName.ifBlank { header.collectionName }
+                val finalSourceType = res.sourceType.ifBlank { header.sourceType }
+                if (saveToOfflineLibrary && restoredSongs.isNotEmpty()) {
+                    val collectionId = "imported_${System.currentTimeMillis()}"
+                    OfflineCollectionsPref.saveCollection(
+                        context = context,
+                        id = collectionId,
+                        name = finalCollectionName,
+                        coverUri = restoredSongs.firstOrNull()?.coverUri.orEmpty(),
+                        artists = restoredSongs.map { it.singer }.distinct().take(3).joinToString(", "),
+                        isPlaylist = true,
+                        songs = restoredSongs,
+                    )
+                }
+                return@use ImportResult(finalCollectionName, finalSourceType, restoredSongs, header, importedAudioCount)
             }
-            val nonceLength = headerInput.readUnsignedByte()
-            require(nonceLength == 12) { "Invalid framed archive nonce" }
-            val baseNonce = ByteArray(nonceLength)
-            headerInput.readFully(baseNonce)
-            val frameAadHeader = if (header.protocol == FRAMED_PROTOCOL) header.toMetaString().encodeToByteArray() else ByteArray(0)
-            val maxFrameBytes = header.framePlaintextBytes.coerceIn(FRAME_PLAINTEXT_BYTES, 4 * 1024 * 1024)
-            ArchiveKeyProvider.resolveDecryptionKey(header, browserPassphrase).use { keyMaterial ->
+
+            context.contentResolver.openInputStream(source)?.use { rawInput ->
+                val buffered = BufferedInputStream(rawInput, 512 * 1024)
+                val headerInput = DataInputStream(buffered)
+                val parsedHeader = readHeader(headerInput)
+                require(parsedHeader.protocol == FRAMED_PROTOCOL || parsedHeader.protocol == LEGACY_FRAMED_PROTOCOL) {
+                    "This archive does not use the framed NovaAc protocol"
+                }
+                val nonceLength = headerInput.readUnsignedByte()
+                require(nonceLength == 12) { "Invalid framed archive nonce" }
+                val baseNonce = ByteArray(nonceLength)
+                headerInput.readFully(baseNonce)
+                val frameAadHeader = if (parsedHeader.protocol == FRAMED_PROTOCOL) parsedHeader.toMetaString().encodeToByteArray() else ByteArray(0)
+                val maxFrameBytes = parsedHeader.framePlaintextBytes.coerceIn(FRAME_PLAINTEXT_BYTES, 4 * 1024 * 1024)
                 ParallelNovaAcPipeline.openDecryptedFramedInputStream(
                     rawStream = buffered,
                     key = keyMaterial.secretKey,
@@ -1378,14 +1627,14 @@ object NovaAcExportManager {
                     workerCount = workers,
                     memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
                 ).use { framedInput ->
-                    GZIPInputStream(framedInput, 512 * 1024).use { gzipInput ->
-                        DataInputStream(BufferedInputStream(gzipInput, 512 * 1024)).use { bytecode ->
-                            interpretFramedBytecode(context, bytecode, header, saveToOfflineLibrary)
+                    GZIPInputStream(framedInput, 256 * 1024).use { gzipInput ->
+                        DataInputStream(BufferedInputStream(gzipInput, 256 * 1024)).use { bytecode ->
+                            interpretFramedBytecode(context, bytecode, parsedHeader, saveToOfflineLibrary)
                         }
                     }
                 }
-            }
-        } ?: error("Failed to open framed NovaAc archive")
+            } ?: error("Failed to open framed NovaAc archive")
+        }
     }
 
     private fun interpretFramedBytecode(
@@ -1771,14 +2020,14 @@ object NovaAcExportManager {
         throw IllegalArgumentException("Variable-length long overflow")
     }
 
-    private data class StreamingCounters(
+    internal data class StreamingCounters(
         val archiveBytesWritten: Long,
         val sourceBytesCopied: Long,
         val includedAudioTrackCount: Int,
         val skippedAudioTrackCount: Int,
     )
 
-    private class CountingOutputStream(output: OutputStream) : FilterOutputStream(output) {
+    internal class CountingOutputStream(output: OutputStream) : FilterOutputStream(output) {
         var bytesWritten: Long = 0L
             private set
         override fun write(value: Int) {
@@ -1792,14 +2041,14 @@ object NovaAcExportManager {
     }
 
     /** Lets encryption/compression close normally without closing the staged file before fsync. */
-    private class CloseShieldOutputStream(output: OutputStream) : FilterOutputStream(output) {
+    internal class CloseShieldOutputStream(output: OutputStream) : FilterOutputStream(output) {
         override fun close() {
             flush()
         }
     }
 
     /** Splits an output stream into an inline SHA-256 MessageDigest with zero extra file reads. */
-    private class TeeDigestOutputStream(
+    internal class TeeDigestOutputStream(
         output: OutputStream,
         private val digest: java.security.MessageDigest,
     ) : FilterOutputStream(output) {
@@ -1974,15 +2223,6 @@ object NovaAcExportManager {
         }
     }
 
-    private data class PrefetchedTrackPayload(
-        val fileName: String,
-        val extension: String,
-        val payloadBytes: ByteArray?,
-        val expectedLength: Long,
-        val sha256Hex: String,
-        val crc32: Long,
-    )
-
     private fun writeFramedStreamingContainer(
         context: Context? = com.music.spotui.MyApplication.instanceOrNull,
         rawOutput: OutputStream,
@@ -2011,8 +2251,13 @@ object NovaAcExportManager {
         var sourceBytesCopied = 0L
         var included = 0
         var skipped = if (plan.mode == AudioPayloadMode.INCLUDE_AVAILABLE_LOCAL_AUDIO) plan.missingTrackCount else 0
-        val effectiveBuffer = payloadBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 16 * 1024 * 1024)
-        val effectiveWorkers = workerCount.coerceIn(1, 32)
+        val effectiveBuffer = payloadBufferBytes.coerceIn(ARCHIVE_BUFFER_BYTES, 512 * 1024)
+        val safeFrameBytes = MemoryGuard.recommendedFrameBytes(context, framePlaintextBytes)
+        val effectiveWorkers = if (context != null) {
+            ParallelNovaAcPipeline.resolveThermalAwareWorkers(context, workerCount)
+        } else {
+            workerCount.coerceIn(1, 4)
+        }
         val reusablePayloadBuffer = ByteArray(effectiveBuffer)
         publish(
             ExportStage.WRITING_METADATA,
@@ -2024,157 +2269,65 @@ object NovaAcExportManager {
             countingOutput.bytesWritten,
             included,
             skipped,
-            "MrBean $profileLabel · x${effectiveWorkers} workers · ${formatBytes(framePlaintextBytes.toLong())} frames",
+            "MrBean $profileLabel · x${effectiveWorkers} workers · ${formatBytes(safeFrameBytes.toLong())} frames",
         )
 
-        val parallelExecutor = if (effectiveWorkers > 1 &&
-            plan.mode != AudioPayloadMode.METADATA_ONLY &&
-            plan.songs.size > 1
-        ) {
-            java.util.concurrent.Executors.newFixedThreadPool(effectiveWorkers)
-        } else null
-
-        try {
-            val paired = plan.songs.zip(plan.coverage)
-            val futures = arrayOfNulls<java.util.concurrent.Future<PrefetchedTrackPayload?>>(paired.size)
-            val inflightBudgetMb = (effectiveWorkers * 12).coerceIn(32, 256)
-            val inflightBudget = java.util.concurrent.Semaphore(inflightBudgetMb * 1024 * 1024)
-            val maxRamTrackBytes = 64L * 1024L * 1024L
-
-            fun submitPrefetch(idx: Int) {
-                val exec = parallelExecutor ?: return
-                if (idx !in paired.indices || futures[idx] != null) return
-                val (_, cov) = paired[idx]
-                val path = cov.path ?: return
-                val file = File(path)
-                if (!file.isFile || file.length() <= 0L || file.length() > maxRamTrackBytes) return
-                val lenInt = file.length().toInt().coerceAtLeast(1)
-                if (!inflightBudget.tryAcquire(lenInt)) return
-                futures[idx] = exec.submit<PrefetchedTrackPayload?> {
-                    if (shouldCancel()) {
-                        inflightBudget.release(lenInt)
-                        return@submit null
-                    }
-                    runCatching {
-                        val raw = file.readBytes()
-                        val sha = java.security.MessageDigest.getInstance("SHA-256").digest(raw)
-                            .joinToString("") { "%02x".format(it) }
-                        val crc = CRC32().apply { update(raw) }.value
-                        PrefetchedTrackPayload(
-                            fileName = file.name,
-                            extension = safeAudioExtension(file.extension),
-                            payloadBytes = raw,
-                            expectedLength = raw.size.toLong(),
-                            sha256Hex = sha,
-                            crc32 = crc,
+        val includeAudio = plan.mode != AudioPayloadMode.METADATA_ONLY
+        val paired = plan.songs.zip(plan.coverage)
+        ParallelNovaAcPipeline.ParallelFramedCipherOutputStream(
+            rawOutput = countingOutput,
+            key = encryptionKey,
+            baseNonce = baseNonce,
+            aadHeader = headerBytes,
+            framePlaintextBytes = safeFrameBytes,
+            workerCount = effectiveWorkers,
+            memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
+            context = context,
+            shouldCancel = shouldCancel,
+            shouldPause = { MemoryGuard.evaluateShouldPause(context) },
+        ).use { frameOutput ->
+            val gzipStream: OutputStream = if (zeroDeflateAudio) {
+                StoredBlockGzipOutputStream(frameOutput)
+            } else {
+                GZIPOutputStream(frameOutput, effectiveBuffer)
+            }
+            gzipStream.use { gzipOutput ->
+                DataOutputStream(BufferedOutputStream(gzipOutput, 256 * 1024)).use { out ->
+                    out.writeByte(OP_META_NAME.toInt())
+                    out.writeUTF(plan.collectionName)
+                    out.writeByte(OP_META_SOURCE.toInt())
+                    out.writeUTF(plan.sourceType)
+                    out.writeByte(OP_META_TIMESTAMP.toInt())
+                    out.writeUTF(header.createdAt)
+                    paired.forEachIndexed { zeroIndex, (song, coverage) ->
+                        if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
+                        MemoryGuard.awaitSafeMemoryWindow(context, shouldCancel)
+                        val outcome = writeStreamingTrack(
+                            context = context,
+                            out = out,
+                            song = song,
+                            localPath = if (includeAudio) coverage.path else null,
+                            expectedBytes = if (includeAudio && coverage.available) coverage.bytes else 0L,
+                            requireAudio = includeAudio && coverage.available,
+                            trackIndex = zeroIndex + 1,
+                            totalTrackCount = plan.songs.size,
+                            sourceBytesAlreadyCopied = sourceBytesCopied,
+                            archiveBytesWritten = { countingOutput.bytesWritten },
+                            publish = publish,
+                            shouldCancel = shouldCancel,
+                            reusableBuffer = reusablePayloadBuffer,
+                            singlePassStreaming = true,
                         )
-                    }.getOrElse {
-                        inflightBudget.release(lenInt)
-                        null
+                        sourceBytesCopied += outcome.sourceBytesCopied
+                        if (outcome.includedPayload) included++
+                        if (outcome.skippedPayload) skipped++
                     }
+                    out.writeByte(OP_ARCHIVE_END.toInt())
+                    out.flush()
                 }
             }
-
-            // Prime lookahead queue across workers
-            val lookaheadWindow = (effectiveWorkers * 3).coerceIn(4, 48)
-            if (parallelExecutor != null) {
-                for (i in 0 until minOf(lookaheadWindow, paired.size)) {
-                    submitPrefetch(i)
-                }
-            }
-
-            ParallelNovaAcPipeline.ParallelFramedCipherOutputStream(
-                rawOutput = countingOutput,
-                key = encryptionKey,
-                baseNonce = baseNonce,
-                aadHeader = headerBytes,
-                framePlaintextBytes = framePlaintextBytes,
-                workerCount = effectiveWorkers,
-                memoryBudgetBytes = ParallelNovaAcPipeline.computeMemoryBudgetBytes(context),
-                shouldCancel = shouldCancel,
-            ).use { frameOutput ->
-                val gzipStream: OutputStream = if (zeroDeflateAudio) {
-                    StoredBlockGzipOutputStream(frameOutput)
-                } else {
-                    GZIPOutputStream(frameOutput, effectiveBuffer.coerceAtMost(4 * 1024 * 1024))
-                }
-                gzipStream.use { gzipOutput ->
-                    DataOutputStream(BufferedOutputStream(gzipOutput, 256 * 1024)).use { out ->
-                        out.writeByte(OP_META_NAME.toInt())
-                        out.writeUTF(plan.collectionName)
-                        out.writeByte(OP_META_SOURCE.toInt())
-                        out.writeUTF(plan.sourceType)
-                        out.writeByte(OP_META_TIMESTAMP.toInt())
-                        out.writeUTF(header.createdAt)
-                        paired.forEachIndexed { zeroIndex, (song, coverage) ->
-                            if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
-                            if (parallelExecutor != null) {
-                                submitPrefetch(zeroIndex + lookaheadWindow)
-                            }
-                            val prefetchedFuture = futures[zeroIndex]
-                            val prefetched = prefetchedFuture?.let { fut ->
-                                runCatching { fut.get() }.getOrNull()
-                            }
-                            if (prefetched?.payloadBytes != null) {
-                                val bytes = prefetched.payloadBytes
-                                try {
-                                    writeTrackHeaderMetadata(out, song)
-                                    out.writeByte(OP_AUDIO_CONTAINER.toInt())
-                                    out.writeUTF(prefetched.extension)
-                                    out.writeByte(OP_AUDIO_FILE_NAME.toInt())
-                                    out.writeUTF(prefetched.fileName)
-                                    out.writeByte(OP_AUDIO_SHA256.toInt())
-                                    out.writeUTF(prefetched.sha256Hex)
-                                    out.writeByte(OP_AUDIO_PAYLOAD.toInt())
-                                    out.writeLong(prefetched.crc32)
-                                    writeVarLong(out, prefetched.expectedLength)
-                                    out.write(bytes)
-                                    out.writeByte(OP_TRACK_END.toInt())
-                                    sourceBytesCopied += prefetched.expectedLength
-                                    included++
-                                    publish(
-                                        ExportStage.COPYING_PAYLOAD,
-                                        zeroIndex + 1,
-                                        song.title,
-                                        prefetched.expectedLength,
-                                        prefetched.expectedLength,
-                                        sourceBytesCopied,
-                                        countingOutput.bytesWritten,
-                                        included,
-                                        skipped,
-                                        "Parallel worker payload (${effectiveWorkers}x)",
-                                    )
-                                } finally {
-                                    inflightBudget.release(bytes.size.coerceAtLeast(1))
-                                }
-                            } else {
-                                val outcome = writeStreamingTrack(
-                                    out = out,
-                                    song = song,
-                                    localPath = if (plan.mode == AudioPayloadMode.METADATA_ONLY) null else coverage.path,
-                                    trackIndex = zeroIndex + 1,
-                                    totalTrackCount = plan.songs.size,
-                                    sourceBytesAlreadyCopied = sourceBytesCopied,
-                                    archiveBytesWritten = { countingOutput.bytesWritten },
-                                    publish = publish,
-                                    shouldCancel = shouldCancel,
-                                    reusableBuffer = reusablePayloadBuffer,
-                                    singlePassStreaming = true,
-                                )
-                                sourceBytesCopied += outcome.sourceBytesCopied
-                                if (outcome.includedPayload) included++
-                                if (outcome.skippedPayload) skipped++
-                            }
-                        }
-                        out.writeByte(OP_ARCHIVE_END.toInt())
-                        out.flush()
-                    }
-                }
-            }
-            return StreamingCounters(countingOutput.bytesWritten, sourceBytesCopied, included, skipped)
-        } finally {
-            parallelExecutor?.shutdownNow()
         }
+        return StreamingCounters(countingOutput.bytesWritten, sourceBytesCopied, included, skipped)
     }
 
     private fun writeTrackHeaderMetadata(out: DataOutputStream, song: SongsModel) {
@@ -2231,10 +2384,14 @@ object NovaAcExportManager {
                     out.writeUTF(header.createdAt)
                     plan.songs.zip(plan.coverage).forEachIndexed { zeroIndex, (song, coverage) ->
                         if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
+                        val includeAudio = plan.mode != AudioPayloadMode.METADATA_ONLY
                         val outcome = writeStreamingTrack(
+                            context = com.music.spotui.MyApplication.instanceOrNull,
                             out = out,
                             song = song,
-                            localPath = if (plan.mode == AudioPayloadMode.METADATA_ONLY) null else coverage.path,
+                            localPath = if (includeAudio) coverage.path else null,
+                            expectedBytes = if (includeAudio && coverage.available) coverage.bytes else 0L,
+                            requireAudio = includeAudio && coverage.available,
                             trackIndex = zeroIndex + 1,
                             totalTrackCount = plan.songs.size,
                             sourceBytesAlreadyCopied = sourceBytesCopied,
@@ -2255,16 +2412,19 @@ object NovaAcExportManager {
         return StreamingCounters(countingOutput.bytesWritten, sourceBytesCopied, included, skipped)
     }
 
-    private data class StreamingTrackOutcome(
+    internal data class StreamingTrackOutcome(
         val includedPayload: Boolean,
         val skippedPayload: Boolean,
         val sourceBytesCopied: Long,
     )
 
-    private fun writeStreamingTrack(
+    internal fun writeStreamingTrack(
+        context: Context?,
         out: DataOutputStream,
         song: SongsModel,
         localPath: String?,
+        expectedBytes: Long = 0L,
+        requireAudio: Boolean = false,
         trackIndex: Int,
         totalTrackCount: Int,
         sourceBytesAlreadyCopied: Long,
@@ -2274,38 +2434,53 @@ object NovaAcExportManager {
         reusableBuffer: ByteArray,
         singlePassStreaming: Boolean = false,
     ): StreamingTrackOutcome {
-        out.writeByte(OP_TRACK_BEGIN.toInt())
-        out.writeByte(OP_TRACK_STABLE_ID.toInt())
-        out.writeUTF(song.spotifyTrackId.ifBlank { "local:${song.id}" })
-        out.writeByte(OP_TRACK_TITLE.toInt())
-        out.writeUTF(song.title)
-        out.writeByte(OP_TRACK_ARTIST.toInt())
-        out.writeUTF(song.singer)
-        out.writeByte(OP_TRACK_ALBUM.toInt())
-        out.writeUTF(song.album)
-        out.writeByte(OP_TRACK_ARTWORK.toInt())
-        out.writeUTF(song.coverUri)
-        out.writeByte(OP_TRACK_DURATION.toInt())
-        writeVarInt(out, song.durationMs.coerceAtLeast(0))
-        out.writeByte(OP_TRACK_EXPLICIT.toInt())
-        out.writeBoolean(song.explicit)
-        out.writeByte(OP_TRACK_ARTIST_IDS.toInt())
-        out.writeUTF(song.artistIds)
+        writeTrackHeaderMetadata(out, song)
 
-        val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
-        if (localFile != null && singlePassStreaming) {
-            val expectedLen = localFile.length()
+        val resolvedSource = if (localPath != null && context != null) {
+            ExportVerifier.resolveLocalAudioSource(context, song.copy(url = localPath))
+        } else null
+        val stream = when {
+            localPath.isNullOrBlank() -> null
+            context != null -> ExportVerifier.openAudioInputStream(context, localPath)
+            else -> File(localPath).takeIf { it.isFile && it.canRead() }?.let(::FileInputStream)
+        }
+        if (requireAudio && (stream == null || (expectedBytes <= 0L && (resolvedSource?.byteSize ?: 0L) <= 0L))) {
+            stream?.close()
+            throw NovaAcExportException(
+                ExportFailureCode.SOURCE_CHANGED,
+                "Unable to open audio stream for ${song.title} (path=$localPath, expected=$expectedBytes)",
+            )
+        }
+
+        if (stream != null && singlePassStreaming) {
+            val expectedLen = when {
+                expectedBytes > 0L -> expectedBytes
+                resolvedSource != null && resolvedSource.byteSize > 0L -> resolvedSource.byteSize
+                else -> File(localPath ?: "").takeIf { it.isFile }?.length() ?: 0L
+            }
+            if (requireAudio && expectedLen <= 0L) {
+                stream.close()
+                throw NovaAcExportException(ExportFailureCode.SOURCE_CHANGED, "Audio file for ${song.title} resolved to 0 bytes")
+            }
+            val fileName = resolvedSource?.fileName?.takeIf { it.isNotBlank() }
+                ?: localPath?.let { Uri.parse(it).lastPathSegment }?.takeIf { !it.isNullOrBlank() }
+                ?: "${song.id}.m4a"
+            val ext = safeAudioExtension(
+                resolvedSource?.extension?.takeIf { it.isNotBlank() }
+                    ?: fileName.substringAfterLast('.', "m4a"),
+            )
             out.writeByte(OP_AUDIO_CONTAINER.toInt())
-            out.writeUTF(safeAudioExtension(localFile.extension))
+            out.writeUTF(ext)
             out.writeByte(OP_AUDIO_FILE_NAME.toInt())
-            out.writeUTF(localFile.name)
+            out.writeUTF(fileName)
             out.writeByte(OP_AUDIO_PAYLOAD.toInt())
             out.writeLong(-1L) // Streaming sentinel: SHA-256 + CRC32 emitted in OP_AUDIO_TRAILER
             writeVarLong(out, expectedLen)
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             val crc = CRC32()
             var copied = 0L
-            FileInputStream(localFile).use { input ->
+            var nextMemGuardBytes = 2L * 1024L * 1024L
+            stream.use { input ->
                 while (true) {
                     if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
                     val read = input.read(reusableBuffer)
@@ -2314,10 +2489,30 @@ object NovaAcExportManager {
                     crc.update(reusableBuffer, 0, read)
                     out.write(reusableBuffer, 0, read)
                     copied += read.toLong()
-                    publish(ExportStage.COPYING_PAYLOAD, trackIndex, song.title, copied, expectedLen, sourceBytesAlreadyCopied + copied, archiveBytesWritten(), 0, 0, "Streaming payload (single-pass)")
+                    if (copied >= nextMemGuardBytes) {
+                        nextMemGuardBytes += 2L * 1024L * 1024L
+                        MemoryGuard.awaitSafeMemoryWindow(context, shouldCancel)
+                    }
+                    publish(
+                        ExportStage.COPYING_PAYLOAD,
+                        trackIndex,
+                        song.title,
+                        copied,
+                        expectedLen,
+                        sourceBytesAlreadyCopied + copied,
+                        archiveBytesWritten(),
+                        0,
+                        0,
+                        "Streaming payload ($trackIndex/$totalTrackCount)",
+                    )
                 }
             }
-            require(copied == expectedLen) { "Local payload changed while exporting ${song.title}" }
+            if (copied <= 0L || (expectedLen > 0L && copied != expectedLen)) {
+                throw NovaAcExportException(
+                    ExportFailureCode.SOURCE_CHANGED,
+                    "Local payload changed or truncated while exporting ${song.title}: copied=$copied, expected=$expectedLen",
+                )
+            }
             val sha256Hex = digest.digest().joinToString("") { "%02x".format(it) }
             out.writeByte(OP_AUDIO_TRAILER.toInt())
             out.writeUTF(sha256Hex)
@@ -2326,7 +2521,10 @@ object NovaAcExportManager {
             return StreamingTrackOutcome(includedPayload = true, skippedPayload = false, sourceBytesCopied = copied)
         }
 
-        // Legacy two-pass path for unframed streaming containers
+        stream?.close()
+
+        // Legacy two-pass path for unframed streaming containers (POSIX files)
+        val localFile = localPath?.let(::File)?.takeIf { it.isFile && it.length() > 0L }
         val payloadIntegrity = localFile?.let { file ->
             runCatching {
                 publish(ExportStage.HASHING_PAYLOAD, trackIndex, song.title, 0L, file.length(), sourceBytesAlreadyCopied, archiveBytesWritten(), 0, 0, "Verifying local payload")
@@ -2334,7 +2532,12 @@ object NovaAcExportManager {
                     if (shouldCancel()) throw java.util.concurrent.CancellationException("NovaAc export cancelled")
                     publish(ExportStage.HASHING_PAYLOAD, trackIndex, song.title, scanned, file.length(), sourceBytesAlreadyCopied, archiveBytesWritten(), 0, 0, "Hashing and checksumming payload")
                 }
-            }.onFailure { AppDiagnostics.warning("NovaAc", "Skipping unreadable local audio for ${song.title}", it) }.getOrNull()
+            }.onFailure { err ->
+                if (requireAudio) {
+                    throw NovaAcExportException(ExportFailureCode.SOURCE_CHANGED, "Failed reading audio payload for ${song.title}", err)
+                }
+                AppDiagnostics.warning("NovaAc", "Skipping unreadable local audio for ${song.title}", err)
+            }.getOrNull()
         }
         if (localFile != null && payloadIntegrity != null) {
             out.writeByte(OP_AUDIO_CONTAINER.toInt())
@@ -2357,9 +2560,20 @@ object NovaAcExportManager {
                     publish(ExportStage.COPYING_PAYLOAD, trackIndex, song.title, copied, payloadIntegrity.byteCount, sourceBytesAlreadyCopied + copied, archiveBytesWritten(), 0, 0, "Streaming payload to encrypted archive")
                 }
             }
-            require(copied == payloadIntegrity.byteCount) { "Local payload changed while exporting ${song.title}" }
+            if (copied <= 0L || copied != payloadIntegrity.byteCount) {
+                throw NovaAcExportException(
+                    ExportFailureCode.SOURCE_CHANGED,
+                    "Local payload changed while exporting ${song.title}: copied=$copied, expected=${payloadIntegrity.byteCount}",
+                )
+            }
             out.writeByte(OP_TRACK_END.toInt())
             return StreamingTrackOutcome(includedPayload = true, skippedPayload = false, sourceBytesCopied = copied)
+        }
+        if (requireAudio) {
+            throw NovaAcExportException(
+                ExportFailureCode.SOURCE_CHANGED,
+                "Audio stream could not be written for ${song.title}",
+            )
         }
         out.writeByte(OP_TRACK_END.toInt())
         return StreamingTrackOutcome(includedPayload = false, skippedPayload = localPath != null, sourceBytesCopied = 0L)
@@ -2389,7 +2603,7 @@ object NovaAcExportManager {
         return StreamingPayloadIntegrity(digest.digest().joinToString("") { "%02x".format(it) }, crc.value, total)
     }
 
-    private fun sha256Of(file: File): String {
+    internal fun sha256Of(file: File): String {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         val buffer = ByteArray(ARCHIVE_BUFFER_BYTES)
         FileInputStream(file).buffered(buffer.size).use { input ->
@@ -2496,10 +2710,8 @@ object NovaAcExportManager {
                 com.music.spotui.data.preferences.downloadedPathForQuery(context, "spotify:track:$id")
             }
 
-    private fun extractAudioBytes(context: Context, song: SongsModel): ByteArray? = runCatching {
-        val file = localAudioPath(context, song)?.let(::File) ?: return@runCatching null
-        if (file.isFile && file.length() in 1..Int.MAX_VALUE.toLong()) file.readBytes() else null
-    }.getOrNull()
+    private fun extractAudioBytes(context: Context, song: SongsModel): ByteArray? =
+        error("Whole-file audio ByteArray loading is disabled for ${song.title}; use streaming NovaAc export.")
 
     private fun safeFileName(name: String): String =
         name.replace(Regex("[^A-Za-z0-9._-]"), "_").trim('_').take(96).ifBlank { "novaac_archive" }
@@ -2544,35 +2756,6 @@ object NovaAcExportManager {
         return keyGenerator.generateKey()
     }
 
-    private fun Header.toMetaString(): String = buildString {
-        append("formatVersion=").append(formatVersion).append("\n")
-        append("appVersion=").append(appVersion).append("\n")
-        append("createdAt=").append(createdAt).append("\n")
-        append("collectionName=").append(collectionName).append("\n")
-        append("sourceType=").append(sourceType).append("\n")
-        append("trackCount=").append(trackCount).append("\n")
-        append("payloadBytes=").append(payloadBytes).append("\n")
-        append("includesAudioPayload=").append(includesAudioPayload).append("\n")
-        append("requestedAudioMode=").append(requestedAudioMode).append("\n")
-        append("includedAudioTrackCount=").append(includedAudioTrackCount).append("\n")
-        append("missingAudioTrackCount=").append(missingAudioTrackCount).append("\n")
-        append("localAudioBytes=").append(localAudioBytes).append("\n")
-        append("securityMode=").append(securityMode).append("\n")
-        append("kdfSaltBase64=").append(kdfSaltBase64).append("\n")
-        append("kdfIterations=").append(kdfIterations).append("\n")
-        append("protocol=").append(protocol).append("\n")
-        append("framePlaintextBytes=").append(framePlaintextBytes).append("\n")
-        if (keyWrap != ArchiveKeyProvider.WRAP_KEYSTORE_DIRECT || wrappedKeyBase64.isNotBlank()) {
-            append("keyWrap=").append(keyWrap).append("\n")
-        }
-        if (wrappedKeyBase64.isNotBlank()) {
-            append("wrappedKeyBase64=").append(wrappedKeyBase64).append("\n")
-        }
-        if (wrapIvBase64.isNotBlank()) {
-            append("wrapIvBase64=").append(wrapIvBase64).append("\n")
-        }
-    }
-
     private fun toNovaTrack(song: SongsModel, audioBytes: ByteArray?, localFile: File?): NovaAcTrack = NovaAcTrack(
         stableId = song.spotifyTrackId.ifBlank { "local:${song.id}" },
         title = song.title,
@@ -2588,7 +2771,7 @@ object NovaAcExportManager {
         audioSha256 = audioBytes?.let(::sha256Of).orEmpty(),
     )
 
-    private fun appVersion(context: Context): String = runCatching {
+    internal fun appVersion(context: Context): String = runCatching {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName
     }.getOrNull().orEmpty().ifBlank { "unknown" }
 }

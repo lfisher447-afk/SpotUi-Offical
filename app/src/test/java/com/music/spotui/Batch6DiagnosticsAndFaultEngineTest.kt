@@ -134,17 +134,18 @@ class Batch6DiagnosticsAndFaultEngineTest {
 
     @Test
     fun devConsoleManager_bookmarksAndAdjacentDeduplicationWorkCorrectly() {
+        DevConsoleManager.clearLogs()
         DevConsoleManager.logInfo("Auth", "Testing sp_dc=super_secret_token_999")
         DevConsoleManager.logWarning("Network", "Retry HTTP 503")
         DevConsoleManager.logWarning("Network", "Retry HTTP 503")
         DevConsoleManager.logWarning("Network", "Retry HTTP 503")
 
         val logs = DevConsoleManager.logs.value
-        val latest = logs.first()
+        val latest = logs.last()
         DevConsoleManager.toggleBookmark(latest.id)
         assertTrue(latest.id in DevConsoleManager.bookmarkedIds.value)
 
-        val folded = DevConsoleManager.foldAdjacentDuplicates(logs.take(4))
+        val folded = DevConsoleManager.foldAdjacentDuplicates(logs.takeLast(4))
         assertTrue(folded.any { it.repeatCount == 3 && it.entry.message == "Retry HTTP 503" })
 
         DevConsoleManager.toggleBookmark(latest.id)
@@ -184,6 +185,6 @@ class Batch6DiagnosticsAndFaultEngineTest {
             format = DiagnosticsExporter.ExportFormat.CSV_TELEMETRY,
             faultAudit = audit,
         )
-        assertTrue(csv.startsWith("timestamp,level,category,tag,thread,message"))
+        assertTrue(csv.startsWith("id,timestamp,category,level,thread,tag,message"))
     }
 }

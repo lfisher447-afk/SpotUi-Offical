@@ -68,8 +68,14 @@ object CrashHandler {
             Log.e(TAG, "FATAL CRASH DETECTED ON THREAD [${thread.name}]")
             Log.e(TAG, crashReport)
 
-            // Persist report to disk synchronously
+            // Persist report to disk and synchronously flag any active NovaAc export checkpoint
             if (context != null) {
+                runCatching {
+                    com.music.spotui.data.export.NovaAcExportCheckpointStore.markCrashedSync(
+                        context,
+                        "${throwable.javaClass.simpleName}: ${throwable.message.orEmpty().take(180)}",
+                    )
+                }
                 writeCrashReportToDisk(context, crashReport)
             }
 

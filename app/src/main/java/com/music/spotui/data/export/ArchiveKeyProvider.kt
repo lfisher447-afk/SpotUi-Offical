@@ -106,6 +106,8 @@ object ArchiveKeyProvider {
         private val specKey = SecretKeySpec(rawDek, "AES")
         override val secretKey: SecretKey get() = specKey
 
+        fun exportRawKeyCopy(): ByteArray = rawDek.copyOf()
+
         override fun zeroize() {
             Arrays.fill(rawDek, 0.toByte())
         }
@@ -284,37 +286,47 @@ object ArchiveKeyProvider {
      */
     fun measureCipherThroughputBytesPerSec(
         key: SecretKey,
-        bytesToMeasure: Int = 8 * 1024 * 1024,
-        chunkBytes: Int = 1024 * 1024,
+        bytesToMeasure: Int = 4 * 1024 * 1024,
+        chunkBytes: Int = 512 * 1024,
         workerThreads: Int = 1,
     ): Long {
+        val safeChunk = chunkBytes.coerceIn(64 * 1024, 512 * 1024)
+        val safeWorkers = workerThreads.coerceIn(1, 4)
         val baseNonce = ByteArray(NONCE_BYTES).also(SecureRandom()::nextBytes)
         val aad = "NovaAcBenchmarkV1".encodeToByteArray()
-        val sampleChunk = ByteArray(chunkBytes).also { buf ->
+        val sampleChunk = ByteArray(safeChunk).also { buf ->
             for (i in buf.indices step 32) buf[i] = (i and 0xFF).toByte()
         }
-        val chunks = (bytesToMeasure / chunkBytes).coerceAtLeast(1)
-        val outBuf = ByteArray(chunkBytes + 64)
+        val chunks = (bytesToMeasure / safeChunk).coerceAtLeast(1)
         val startNs = System.nanoTime()
-        if (workerThreads <= 1 || chunks == 1) {
+        if (safeWorkers <= 1 || chunks == 1) {
+            val outBuf = ByteArray(safeChunk + 64)
             val cipher = Cipher.getInstance(AES_TRANSFORMATION)
             val aadIdx = ByteArray(8)
+            val nonceScratch = ByteArray(NONCE_BYTES)
             for (i in 0 until chunks) {
-                cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, frameNonce(baseNonce, i.toLong())))
+                writeFrameNonceInto(baseNonce, i.toLong(), nonceScratch)
+                cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, nonceScratch))
                 cipher.updateAAD(aad)
                 writeLongBigEndian(aadIdx, i.toLong())
                 cipher.updateAAD(aadIdx)
                 cipher.doFinal(sampleChunk, 0, sampleChunk.size, outBuf)
             }
         } else {
-            val pool = java.util.concurrent.Executors.newFixedThreadPool(workerThreads.coerceIn(2, 16))
+            val tlCipher = ThreadLocal.withInitial { Cipher.getInstance(AES_TRANSFORMATION) }
+            val tlOut = ThreadLocal.withInitial { ByteArray(safeChunk + 64) }
+            val tlAad = ThreadLocal.withInitial { ByteArray(8) }
+            val tlNonce = ThreadLocal.withInitial { ByteArray(NONCE_BYTES) }
+            val pool = java.util.concurrent.Executors.newFixedThreadPool(safeWorkers)
             try {
                 val futures = (0 until chunks).map { idx ->
                     pool.submit<Int> {
-                        val cipher = Cipher.getInstance(AES_TRANSFORMATION)
-                        val aadIdx = ByteArray(8)
-                        val localOut = ByteArray(chunkBytes + 64)
-                        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, frameNonce(baseNonce, idx.toLong())))
+                        val cipher = tlCipher.get()!!
+                        val localOut = tlOut.get()!!
+                        val aadIdx = tlAad.get()!!
+                        val nonce = tlNonce.get()!!
+                        writeFrameNonceInto(baseNonce, idx.toLong(), nonce)
+                        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, nonce))
                         cipher.updateAAD(aad)
                         writeLongBigEndian(aadIdx, idx.toLong())
                         cipher.updateAAD(aadIdx)
@@ -327,6 +339,15 @@ object ArchiveKeyProvider {
             }
         }
         val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(1L)
-        return ((chunks.toLong() * chunkBytes.toLong()) * 1_000_000_000L) / elapsedNs
+        return ((chunks.toLong() * safeChunk.toLong()) * 1_000_000_000L) / elapsedNs
+    }
+
+    fun writeFrameNonceInto(baseNonce: ByteArray, index: Long, outNonce: ByteArray) {
+        System.arraycopy(baseNonce, 0, outNonce, 0, minOf(baseNonce.size, outNonce.size))
+        for (offset in 0 until 8) {
+            val position = outNonce.lastIndex - offset
+            val indexByte = ((index ushr (offset * 8)) and 0xFFL).toInt()
+            outNonce[position] = (outNonce[position].toInt() xor indexByte).toByte()
+        }
     }
 }

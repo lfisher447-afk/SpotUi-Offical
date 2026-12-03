@@ -18,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.music.spotui.ui.navigation.MainBottomNavigation
@@ -189,6 +190,115 @@ fun App() {
                 )
             }
         }
+        NovaAcRecoveryOverlay(context = context)
+    }
+}
+
+@Composable
+private fun NovaAcRecoveryOverlay(context: android.content.Context) {
+    val exportState by com.music.spotui.data.export.NovaAcExportCoordinator.state.collectAsStateWithLifecycle()
+    val saveLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            com.music.spotui.data.export.NovaAcExportCoordinator.completeAwaitingDestination(context, uri)
+        }
+    }
+
+    if (exportState.awaitingDestination) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            containerColor = androidx.compose.ui.graphics.Color(0xFF14181E),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            title = {
+                androidx.compose.material3.Text(
+                    text = "Resumed NovaAc Archive Ready",
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    text = exportState.crashNoticeMessage
+                        ?: "Your NovaAc archive (${exportState.collectionName}) finished building. Choose a save location to complete it.",
+                    color = androidx.compose.ui.graphics.Color(0xFFCFD8DC),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        saveLauncher.launch(
+                            exportState.awaitingDestinationFileName.ifBlank { "export.novaac" },
+                        )
+                    },
+                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_choose_dest"),
+                ) {
+                    androidx.compose.material3.Text(
+                        "Choose Save Location",
+                        color = com.music.spotui.ui.theme.AppPalette,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        com.music.spotui.data.export.NovaAcExportCoordinator.discardInterruptedCheckpoint(context)
+                    },
+                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_discard"),
+                ) {
+                    androidx.compose.material3.Text(
+                        "Discard",
+                        color = androidx.compose.ui.graphics.Color(0xFFFFB4AB),
+                    )
+                }
+            },
+        )
+    } else if (exportState.crashLoopPaused) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            containerColor = androidx.compose.ui.graphics.Color(0xFF14181E),
+            titleContentColor = androidx.compose.ui.graphics.Color.White,
+            title = {
+                androidx.compose.material3.Text(
+                    text = "NovaAc Export Interrupted",
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                )
+            },
+            text = {
+                androidx.compose.material3.Text(
+                    text = exportState.crashNoticeMessage
+                        ?: "Auto-resume paused after repeated interruptions on ${exportState.collectionName}.",
+                    color = androidx.compose.ui.graphics.Color(0xFFCFD8DC),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        com.music.spotui.data.export.NovaAcExportCoordinator.resumeInterruptedExportManually(context)
+                    },
+                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_manual_resume"),
+                ) {
+                    androidx.compose.material3.Text(
+                        "Resume Export",
+                        color = com.music.spotui.ui.theme.AppPalette,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    )
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        com.music.spotui.data.export.NovaAcExportCoordinator.discardInterruptedCheckpoint(context)
+                    },
+                    modifier = androidx.compose.ui.platform.testTag("overlay_novaac_discard"),
+                ) {
+                    androidx.compose.material3.Text(
+                        "Discard",
+                        color = androidx.compose.ui.graphics.Color(0xFFFFB4AB),
+                    )
+                }
+            },
+        )
     }
 }
 

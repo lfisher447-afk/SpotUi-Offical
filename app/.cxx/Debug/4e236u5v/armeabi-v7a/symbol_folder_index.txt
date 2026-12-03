@@ -1,0 +1,1 @@
+/app/applet/app/build/intermediates/cxx/Debug/4e236u5v/obj/armeabi-v7a

@@ -227,10 +227,10 @@ class SpotUiV257UpgradeTest {
         val snap = MrbeanNovaAcController.snapshot(ctx)
         assertEquals(MrbeanNovaAcController.Profile.LIGHTNING, snap.profile)
         assertEquals(MrbeanNovaAcController.MAX_WORKERS, snap.configuredWorkerCount)
-        assertEquals(32, snap.effectiveWorkerCount)
-        assertEquals(16 * 1024 * 1024, snap.archiveBufferBytes)
-        assertEquals(16 * 1024 * 1024, snap.deliveryBufferBytes)
-        assertEquals(4 * 1024 * 1024, snap.framePlaintextBytes)
+        assertEquals(MrbeanNovaAcController.MAX_WORKERS, snap.effectiveWorkerCount)
+        assertEquals(1 * 1024 * 1024, snap.archiveBufferBytes)
+        assertEquals(1 * 1024 * 1024, snap.deliveryBufferBytes)
+        assertEquals(1 * 1024 * 1024, snap.framePlaintextBytes)
         assertTrue(snap.zeroDeflateAudio)
         assertTrue(snap.skipPostReadbackVerify)
 
@@ -238,13 +238,13 @@ class SpotUiV257UpgradeTest {
         MrbeanNovaAcController.setProfile(ctx, MrbeanNovaAcController.Profile.BALANCED)
         MrbeanNovaAcController.setUncappedSpeedMode(ctx, true)
         val uncappedSnap = MrbeanNovaAcController.snapshot(ctx)
-        assertEquals(16 * 1024 * 1024, uncappedSnap.archiveBufferBytes)
+        assertEquals(1 * 1024 * 1024, uncappedSnap.archiveBufferBytes)
         assertTrue(uncappedSnap.zeroDeflateAudio)
 
-        // 0 = Auto computes valid pool size
+        // 0 = Auto computes bounded 2..4 worker pool size
         MrbeanNovaAcController.setWorkerCount(ctx, 0)
         val autoWorkers = MrbeanNovaAcController.effectiveWorkerCount(ctx)
-        assertTrue(autoWorkers in 4..16)
+        assertTrue(autoWorkers in 2..4)
     }
 
     @Test

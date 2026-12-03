@@ -28,7 +28,7 @@ object MrbeanNovaAcController {
     private const val KEY_LAST_SUMMARY = "last_summary"
 
     const val MIN_WORKERS = 1
-    const val MAX_WORKERS = 32
+    const val MAX_WORKERS = 4
 
     enum class DeliveryMode(val label: String, val detail: String) {
         AUTO("Auto", "Uses Direct for local/fast URIs and Staged for external SAF providers"),
@@ -43,17 +43,17 @@ object MrbeanNovaAcController {
         val zeroDeflateAudio: Boolean,
         val label: String,
     ) {
-        LIGHTNING(16 * 1024 * 1024, 16 * 1024 * 1024, 4 * 1024 * 1024, true, "Lightning (Uncapped)"),
-        FAST(8 * 1024 * 1024, 8 * 1024 * 1024, 4 * 1024 * 1024, true, "Fast"),
-        BALANCED(2 * 1024 * 1024, 2 * 1024 * 1024, 1 * 1024 * 1024, false, "Balanced"),
-        RESILIENT(512 * 1024, 512 * 1024, 128 * 1024, false, "Resilient"),
+        LIGHTNING(1 * 1024 * 1024, 1 * 1024 * 1024, 1 * 1024 * 1024, true, "Native Turbo"),
+        FAST(512 * 1024, 512 * 1024, 512 * 1024, true, "Fast"),
+        BALANCED(512 * 1024, 512 * 1024, 512 * 1024, false, "Balanced"),
+        RESILIENT(256 * 1024, 256 * 1024, 256 * 1024, false, "Resilient (Low RAM)"),
     }
 
     data class Snapshot(
         val enabled: Boolean,
         val profile: Profile,
         val keepRecoveryCopies: Boolean,
-        val configuredWorkerCount: Int = 0, // 0 = Auto (cores-scaled 4..16)
+        val configuredWorkerCount: Int = 0, // 0 = Auto (native-optimal 2..4 workers)
         val uncappedSpeedMode: Boolean = false,
         val skipPostReadbackVerify: Boolean = false,
         val directStreamToDestination: Boolean = true,
@@ -68,14 +68,14 @@ object MrbeanNovaAcController {
             get() = when {
                 uncappedSpeedMode -> Profile.LIGHTNING.archiveBufferBytes
                 enabled -> profile.archiveBufferBytes
-                else -> 1 * 1024 * 1024
+                else -> 512 * 1024
             }
 
         val deliveryBufferBytes: Int
             get() = when {
                 uncappedSpeedMode -> Profile.LIGHTNING.deliveryBufferBytes
                 enabled -> profile.deliveryBufferBytes
-                else -> 1 * 1024 * 1024
+                else -> 512 * 1024
             }
 
         val framePlaintextBytes: Int
@@ -95,9 +95,9 @@ object MrbeanNovaAcController {
                 }
                 val cpuCount = Runtime.getRuntime().availableProcessors().coerceAtLeast(2)
                 return if (uncappedSpeedMode || profile == Profile.LIGHTNING) {
-                    (cpuCount * 2).coerceIn(6, 16)
+                    cpuCount.coerceIn(3, 4)
                 } else {
-                    cpuCount.coerceIn(4, 12)
+                    (cpuCount / 2).coerceIn(2, 3)
                 }
             }
     }
@@ -130,11 +130,13 @@ object MrbeanNovaAcController {
         val profile = runCatching { Profile.valueOf(raw.orEmpty()) }.getOrDefault(Profile.FAST)
         val rawDelivery = p.getString(KEY_DELIVERY_MODE, DeliveryMode.AUTO.name)
         val deliveryMode = runCatching { DeliveryMode.valueOf(rawDelivery.orEmpty()) }.getOrDefault(DeliveryMode.AUTO)
+        val rawWorkers = p.getInt(KEY_WORKER_COUNT, 0)
+        val clampedWorkers = if (rawWorkers <= 0) 0 else rawWorkers.coerceIn(MIN_WORKERS, MAX_WORKERS)
         return Snapshot(
             enabled = p.getBoolean(KEY_ENABLED, true),
             profile = profile,
             keepRecoveryCopies = p.getBoolean(KEY_KEEP_RECOVERY, true),
-            configuredWorkerCount = p.getInt(KEY_WORKER_COUNT, 0).coerceIn(0, MAX_WORKERS),
+            configuredWorkerCount = clampedWorkers,
             uncappedSpeedMode = p.getBoolean(KEY_UNCAPPED_SPEED, false),
             skipPostReadbackVerify = p.getBoolean(KEY_SKIP_READBACK_VERIFY, false),
             directStreamToDestination = p.getBoolean(KEY_DIRECT_STREAM, true),
@@ -156,8 +158,10 @@ object MrbeanNovaAcController {
     fun setKeepRecoveryCopies(context: Context, keep: Boolean) =
         prefs(context).edit().putBoolean(KEY_KEEP_RECOVERY, keep).apply()
 
-    fun setWorkerCount(context: Context, count: Int) =
-        prefs(context).edit().putInt(KEY_WORKER_COUNT, count.coerceIn(0, MAX_WORKERS)).apply()
+    fun setWorkerCount(context: Context, count: Int) {
+        val clamped = if (count <= 0) 0 else count.coerceIn(MIN_WORKERS, MAX_WORKERS)
+        prefs(context).edit().putInt(KEY_WORKER_COUNT, clamped).apply()
+    }
 
     fun setUncappedSpeedMode(context: Context, uncapped: Boolean) =
         prefs(context).edit().putBoolean(KEY_UNCAPPED_SPEED, uncapped).apply()
@@ -200,16 +204,14 @@ object MrbeanNovaAcController {
     }
 
     /**
-     * Resolves active worker count while respecting thermal & battery saver state.
-     * In manual uncapped mode, battery saver gently trims workers unless explicitly overridden,
-     * while critical thermal states always throttle down to protect flash & SoC stability.
+     * Resolves active worker count (strictly bounded 1..4) while respecting thermal & battery saver state.
      */
     fun resolveAdaptiveWorkerCount(context: Context): Int {
         val snap = snapshot(context)
         val base = snap.effectiveWorkerCount
         val pm = runCatching {
             context.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
-        }.getOrNull() ?: return base
+        }.getOrNull() ?: return base.coerceIn(MIN_WORKERS, MAX_WORKERS)
 
         var target = base
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
@@ -217,12 +219,12 @@ object MrbeanNovaAcController {
             when {
                 thermal >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> target = 1
                 thermal >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> target = target.coerceAtMost(2)
-                thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> target = target.coerceAtMost(4)
+                thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> target = target.coerceAtMost(3)
             }
         }
         val powerSave = runCatching { pm.isPowerSaveMode }.getOrDefault(false)
         if (powerSave && !snap.uncappedSpeedMode) {
-            target = target.coerceAtMost(4)
+            target = target.coerceAtMost(2)
         }
         return target.coerceIn(MIN_WORKERS, MAX_WORKERS)
     }

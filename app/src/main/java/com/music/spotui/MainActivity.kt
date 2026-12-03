@@ -105,6 +105,10 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Re-ensure MediaController binding if the background PlaybackService stopped while backgrounded.
         MediaSessionController.connect(this)
+        // Promote any resumed or active NovaAc export cleanly to Foreground Service while UI is foreground.
+        runCatching {
+            com.music.spotui.data.export.NovaAcExportCoordinator.ensureForegroundServiceIfRunning(this)
+        }
         // Ask for notification permission (Android 13+) so the media notification shows.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS)

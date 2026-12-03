@@ -1,0 +1,4 @@
+/app/applet/app/.cxx/Debug/4e236u5v/x86_64/CMakeFiles/mbedtls_crypto.dir
+/app/applet/app/.cxx/Debug/4e236u5v/x86_64/CMakeFiles/novaac_native.dir
+/app/applet/app/.cxx/Debug/4e236u5v/x86_64/CMakeFiles/edit_cache.dir
+/app/applet/app/.cxx/Debug/4e236u5v/x86_64/CMakeFiles/rebuild_cache.dir

@@ -9,6 +9,7 @@ import java.io.DataOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.Arrays
 import java.util.TreeMap
 import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.CancellationException
@@ -22,22 +23,27 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Bounded-memory parallel AES-256-GCM frame encryption & decryption pipeline.
+ * Bounded-memory parallel AES-256-GCM frame encryption & decryption pipeline (Kotlin fallback).
  *
- * Guarantees heap usage stays under ~25% of `Runtime.getRuntime().maxMemory()` via blocking
- * [Semaphore] permits and pre-sized pooled buffers while parallelizing AEAD crypto across
- * multiple workers and reordering frames back into deterministic sequential output order.
+ * Strictly bounds worker threads (1..4), export frame sizes (256 KiB..1 MiB), and in-flight
+ * buffer slots (2..6, <= 12 MiB total) with [MemoryGuard] backpressure and reusable pooled chunks
+ * so ART JVM heaps never exhaust under sustained bulk exports.
  */
 object ParallelNovaAcPipeline {
 
     const val MIN_FRAME_BYTES = 64 * 1024
+    const val MIN_EXPORT_FRAME_BYTES = 256 * 1024
+    const val MAX_EXPORT_FRAME_BYTES = 1024 * 1024
     const val MAX_FRAME_BYTES = 4 * 1024 * 1024
+    const val MAX_WORKERS = 4
+    const val MAX_INFLIGHT_SLOTS = 6
 
     fun computeMemoryBudgetBytes(context: Context? = null): Long {
         val rtMax = Runtime.getRuntime().maxMemory().takeIf { it in 1L..Long.MAX_VALUE / 2 }
-            ?: (256L * 1024L * 1024L)
+            ?: (512L * 1024L * 1024L)
+        val hardCeil = 24L * 1024L * 1024L
         if (context == null) {
-            return (rtMax / 6L).coerceIn(16L * 1024L * 1024L, 85L * 1024L * 1024L)
+            return (rtMax / 16L).coerceIn(8L * 1024L * 1024L, hardCeil)
         }
         val mode = runCatching {
             com.music.spotui.data.preferences.getHeapPerformanceMode(context)
@@ -46,36 +52,31 @@ object ParallelNovaAcPipeline {
             com.music.spotui.data.preferences.getEffectivePipelineHeapPct(context)
         }.getOrDefault(mode.defaultPipelineSharePct)
         val rawBudget = (rtMax * pct.toLong()) / 100L
-        val maxCap = when (mode) {
-            com.music.spotui.data.preferences.HeapPerformanceMode.DEDICATED_MAX,
-            com.music.spotui.data.preferences.HeapPerformanceMode.CUSTOM -> (rtMax * 65L) / 100L
-            else -> 88L * 1024L * 1024L
-        }
-        return rawBudget.coerceIn(16L * 1024L * 1024L, maxCap.coerceAtLeast(16L * 1024L * 1024L))
+        return rawBudget.coerceIn(8L * 1024L * 1024L, hardCeil)
     }
 
     /**
-     * Resolves an adaptive worker count considering device thermal status (API 29+) and
-     * power-save mode so exports stay ultra-fast without overheating SoCs.
+     * Resolves a bounded adaptive worker count (1..4) considering device thermal status (API 29+),
+     * power-save mode, and [MemoryGuard] hardware headroom.
      */
     fun resolveThermalAwareWorkers(context: Context, configuredWorkers: Int): Int {
-        var workers = configuredWorkers.coerceIn(1, 32)
+        var workers = MemoryGuard.recommendedWorkerCount(context, configuredWorkers)
         val pm = runCatching { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
         if (pm != null) {
             if (pm.isPowerSaveMode) {
-                workers = (workers / 2).coerceAtLeast(2)
+                workers = (workers / 2).coerceAtLeast(1)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 when (pm.currentThermalStatus) {
                     PowerManager.THERMAL_STATUS_SEVERE,
                     PowerManager.THERMAL_STATUS_CRITICAL,
                     PowerManager.THERMAL_STATUS_EMERGENCY,
-                    PowerManager.THERMAL_STATUS_SHUTDOWN -> workers = workers.coerceAtMost(2)
-                    PowerManager.THERMAL_STATUS_MODERATE -> workers = (workers / 2).coerceAtLeast(2)
+                    PowerManager.THERMAL_STATUS_SHUTDOWN -> workers = 1
+                    PowerManager.THERMAL_STATUS_MODERATE -> workers = workers.coerceAtMost(2)
                 }
             }
         }
-        return workers
+        return workers.coerceIn(1, MAX_WORKERS)
     }
 
     data class FrameStats(
@@ -105,28 +106,34 @@ object ParallelNovaAcPipeline {
         val cipherBuf: ByteArray,
     )
 
+    private class PooledChunk(
+        var buf: ByteArray,
+        var len: Int = 0,
+    )
+
     /**
      * Thread-safe, bounded-memory OutputStream splitting incoming stream bytes into fixed AEAD
-     * frames encrypted across [workerCount] workers and written strictly ordered to [rawOutput].
+     * frames (256 KiB..1 MiB) encrypted across 1..4 workers and written strictly ordered to [rawOutput].
      */
     class ParallelFramedCipherOutputStream(
         private val rawOutput: OutputStream,
         private val key: SecretKey,
         private val baseNonce: ByteArray,
         private val aadHeader: ByteArray = ByteArray(0),
-        framePlaintextBytes: Int = MIN_FRAME_BYTES,
+        framePlaintextBytes: Int = MIN_EXPORT_FRAME_BYTES,
         workerCount: Int = 4,
         startFrameIndex: Long = 0L,
         memoryBudgetBytes: Long = computeMemoryBudgetBytes(),
+        private val context: Context? = null,
         private val shouldCancel: () -> Boolean = { false },
         private val shouldPause: () -> Boolean = { false },
     ) : OutputStream() {
 
-        private val frameCapacity = framePlaintextBytes.coerceIn(MIN_FRAME_BYTES, MAX_FRAME_BYTES)
-        private val effectiveWorkers = workerCount.coerceIn(1, 32)
+        private val frameCapacity = framePlaintextBytes.coerceIn(MIN_FRAME_BYTES, MAX_EXPORT_FRAME_BYTES)
+        private val effectiveWorkers = MemoryGuard.recommendedWorkerCount(context, workerCount)
         private val slotBytes = (frameCapacity.toLong() * 2L) + 128L
         private val maxInFlightSlots = (memoryBudgetBytes / slotBytes).toInt()
-            .coerceIn(effectiveWorkers.coerceAtLeast(2), 48)
+            .coerceIn(2, MAX_INFLIGHT_SLOTS)
 
         private val permitSemaphore = Semaphore(maxInFlightSlots)
         private val plainPool = ArrayBlockingQueue<ByteArray>(maxInFlightSlots + 2)
@@ -154,9 +161,16 @@ object ParallelNovaAcPipeline {
         private val singleCipher by lazy {
             Cipher.getInstance(ArchiveKeyProvider.AES_TRANSFORMATION)
         }
+        private val singleNonceScratch = ByteArray(baseNonce.size.coerceAtLeast(ArchiveKeyProvider.NONCE_BYTES))
+        private val singleAadScratch = ByteArray(8)
+
         private val threadCipher = ThreadLocal.withInitial {
             Cipher.getInstance(ArchiveKeyProvider.AES_TRANSFORMATION)
         }
+        private val threadNonce = ThreadLocal.withInitial {
+            ByteArray(baseNonce.size.coerceAtLeast(ArchiveKeyProvider.NONCE_BYTES))
+        }
+        private val threadAad = ThreadLocal.withInitial { ByteArray(8) }
 
         private fun borrowPlainBuffer(): ByteArray =
             plainPool.poll() ?: ByteArray(frameCapacity)
@@ -166,7 +180,7 @@ object ParallelNovaAcPipeline {
 
         override fun write(b: Int) {
             checkNotFailed()
-            waitIfPausedOrCancelled()
+            if (shouldCancel()) throw CancellationException("NovaAc export cancelled")
             currentPlainBuf[currentBuffered++] = b.toByte()
             if (currentBuffered == frameCapacity) {
                 submitCurrentFrame()
@@ -179,7 +193,7 @@ object ParallelNovaAcPipeline {
             var srcOff = off
             var remaining = len
             while (remaining > 0) {
-                waitIfPausedOrCancelled()
+                if (shouldCancel()) throw CancellationException("NovaAc export cancelled")
                 val space = frameCapacity - currentBuffered
                 val copied = minOf(remaining, space)
                 System.arraycopy(b, srcOff, currentPlainBuf, currentBuffered, copied)
@@ -224,7 +238,7 @@ object ParallelNovaAcPipeline {
                 return FrameStats(framesEmitted, nextWriteIndex - 1L, rawBytesEmitted)
             }
             return try {
-                val stats = flushFrameBoundary()
+                flushFrameBoundary()
                 if (writeTerminator) {
                     dataOut.writeLong(-1L)
                     dataOut.writeInt(0)
@@ -235,7 +249,11 @@ object ParallelNovaAcPipeline {
                 FrameStats(framesEmitted, nextWriteIndex - 1L, rawBytesEmitted)
             } finally {
                 executor?.shutdownNow()
-                plainPool.clear()
+                Arrays.fill(currentPlainBuf, 0.toByte())
+                while (true) {
+                    val b = plainPool.poll() ?: break
+                    Arrays.fill(b, 0.toByte())
+                }
                 cipherPool.clear()
                 completedQueue.clear()
                 reorderBuffer.clear()
@@ -247,6 +265,7 @@ object ParallelNovaAcPipeline {
         }
 
         private fun submitCurrentFrame() {
+            waitIfPausedOrCancelled(checkMemory = true)
             val plainLen = currentBuffered
             if (plainLen <= 0) return
             currentBuffered = 0
@@ -255,7 +274,6 @@ object ParallelNovaAcPipeline {
 
             val frameIndex = nextSubmitIndex++
 
-            // Drain any finished frames eagerly while acquiring backpressure permit
             drainReadyFramesLocked()
             while (!permitSemaphore.tryAcquire(25L, TimeUnit.MILLISECONDS)) {
                 checkNotFailed()
@@ -265,9 +283,17 @@ object ParallelNovaAcPipeline {
 
             if (executor == null) {
                 try {
-                    val encrypted = encryptFrame(singleCipher, plainBuf, plainLen, frameIndex)
+                    val encrypted = encryptFrame(
+                        cipher = singleCipher,
+                        nonceScratch = singleNonceScratch,
+                        aadScratch = singleAadScratch,
+                        plainBuf = plainBuf,
+                        plainLen = plainLen,
+                        frameIndex = frameIndex,
+                    )
                     writeOrderedFrame(encrypted)
                 } catch (t: Throwable) {
+                    Arrays.fill(plainBuf, 0.toByte())
                     plainPool.offer(plainBuf)
                     permitSemaphore.release()
                     failedRef.compareAndSet(null, t)
@@ -276,12 +302,15 @@ object ParallelNovaAcPipeline {
             } else {
                 executor.submit {
                     try {
-                        waitIfPausedOrCancelled()
+                        waitIfPausedOrCancelled(checkMemory = false)
                         val cipher = threadCipher.get()!!
-                        val encrypted = encryptFrame(cipher, plainBuf, plainLen, frameIndex)
+                        val nonceScratch = threadNonce.get()!!
+                        val aadScratch = threadAad.get()!!
+                        val encrypted = encryptFrame(cipher, nonceScratch, aadScratch, plainBuf, plainLen, frameIndex)
                         completedQueue.put(encrypted)
                     } catch (t: Throwable) {
                         failedRef.compareAndSet(null, t)
+                        Arrays.fill(plainBuf, 0.toByte())
                         plainPool.offer(plainBuf)
                         permitSemaphore.release()
                     }
@@ -292,22 +321,23 @@ object ParallelNovaAcPipeline {
 
         private fun encryptFrame(
             cipher: Cipher,
+            nonceScratch: ByteArray,
+            aadScratch: ByteArray,
             plainBuf: ByteArray,
             plainLen: Int,
             frameIndex: Long,
         ): EncryptedFrame {
             val cipherBuf = borrowCipherBuffer()
-            val nonce = ArchiveKeyProvider.frameNonce(baseNonce, frameIndex)
+            ArchiveKeyProvider.writeFrameNonceInto(baseNonce, frameIndex, nonceScratch)
             cipher.init(
                 Cipher.ENCRYPT_MODE,
                 key,
-                GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, nonce),
+                GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, nonceScratch),
             )
             if (aadHeader.isNotEmpty()) {
                 cipher.updateAAD(aadHeader)
-                val frameAad = ByteArray(8)
-                ArchiveKeyProvider.writeLongBigEndian(frameAad, frameIndex)
-                cipher.updateAAD(frameAad)
+                ArchiveKeyProvider.writeLongBigEndian(aadScratch, frameIndex)
+                cipher.updateAAD(aadScratch)
             }
             val cipherLen = cipher.doFinal(plainBuf, 0, plainLen, cipherBuf)
             return EncryptedFrame(frameIndex, plainLen, cipherLen, plainBuf, cipherBuf)
@@ -367,17 +397,21 @@ object ParallelNovaAcPipeline {
                 nextWriteIndex++
                 rawBytesEmitted += 16L + frame.cipherLen.toLong()
             } finally {
+                Arrays.fill(frame.plainBuf, 0.toByte())
                 plainPool.offer(frame.plainBuf)
                 cipherPool.offer(frame.cipherBuf)
                 permitSemaphore.release()
             }
         }
 
-        private fun waitIfPausedOrCancelled() {
+        private fun waitIfPausedOrCancelled(checkMemory: Boolean) {
             if (shouldCancel()) throw CancellationException("NovaAc export cancelled")
             while (shouldPause()) {
                 if (shouldCancel()) throw CancellationException("NovaAc export cancelled")
                 Thread.sleep(50L)
+            }
+            if (checkMemory) {
+                MemoryGuard.awaitSafeMemoryWindow(context = context, shouldCancel = shouldCancel)
             }
         }
 
@@ -392,8 +426,8 @@ object ParallelNovaAcPipeline {
     }
 
     /**
-     * Reads, authenticates, and decrypts framed AES-GCM data across [workerCount] threads with
-     * bounded memory and delivers decrypted plaintext chunks in strict `frameIndex` order.
+     * Reads, authenticates, and decrypts framed AES-GCM data across 1..4 worker threads with
+     * strictly bounded memory and delivers decrypted plaintext chunks in strict `frameIndex` order.
      */
     fun parallelReadFramedStream(
         input: DataInputStream,
@@ -407,10 +441,11 @@ object ParallelNovaAcPipeline {
         onPlaintextChunk: (buffer: ByteArray, length: Int, frameIndex: Long) -> Unit,
     ): DecryptVerificationStats {
         val safeMaxFrame = maxFrameBytes.coerceIn(MIN_FRAME_BYTES, MAX_FRAME_BYTES)
-        val effectiveWorkers = workerCount.coerceIn(1, 32)
+        val effectiveWorkers = workerCount.coerceIn(1, MAX_WORKERS)
         val slotBytes = (safeMaxFrame.toLong() * 2L) + 128L
+        val hardSlotCap = if (safeMaxFrame > MAX_EXPORT_FRAME_BYTES) 2 else MAX_INFLIGHT_SLOTS
         val maxInFlight = (memoryBudgetBytes / slotBytes).toInt()
-            .coerceIn(effectiveWorkers.coerceAtLeast(2), 48)
+            .coerceIn(1, hardSlotCap)
 
         val permitSemaphore = Semaphore(maxInFlight)
         val cipherPool = ArrayBlockingQueue<ByteArray>(maxInFlight + 2)
@@ -432,7 +467,13 @@ object ParallelNovaAcPipeline {
         val threadCipher = ThreadLocal.withInitial {
             Cipher.getInstance(ArchiveKeyProvider.AES_TRANSFORMATION)
         }
+        val threadNonce = ThreadLocal.withInitial {
+            ByteArray(baseNonce.size.coerceAtLeast(ArchiveKeyProvider.NONCE_BYTES))
+        }
+        val threadAad = ThreadLocal.withInitial { ByteArray(8) }
         val singleCipher by lazy { Cipher.getInstance(ArchiveKeyProvider.AES_TRANSFORMATION) }
+        val singleNonce = ByteArray(baseNonce.size.coerceAtLeast(ArchiveKeyProvider.NONCE_BYTES))
+        val singleAad = ByteArray(8)
 
         fun drainAvailable(waitOne: Boolean = false) {
             while (true) {
@@ -451,6 +492,7 @@ object ParallelNovaAcPipeline {
                         nextConsumeIndex++
                         emittedAny = true
                     } finally {
+                        Arrays.fill(next.plainBuf, 0.toByte())
                         plainPool.offer(next.plainBuf)
                         cipherPool.offer(next.cipherBuf)
                         permitSemaphore.release()
@@ -499,17 +541,16 @@ object ParallelNovaAcPipeline {
                 if (executor == null) {
                     val plainBuf = plainPool.poll() ?: ByteArray(safeMaxFrame + 32)
                     try {
-                        val nonce = ArchiveKeyProvider.frameNonce(baseNonce, submittedIdx)
+                        ArchiveKeyProvider.writeFrameNonceInto(baseNonce, submittedIdx, singleNonce)
                         singleCipher.init(
                             Cipher.DECRYPT_MODE,
                             key,
-                            GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, nonce),
+                            GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, singleNonce),
                         )
                         if (aadHeader.isNotEmpty()) {
                             singleCipher.updateAAD(aadHeader)
-                            val frameAad = ByteArray(8)
-                            ArchiveKeyProvider.writeLongBigEndian(frameAad, submittedIdx)
-                            singleCipher.updateAAD(frameAad)
+                            ArchiveKeyProvider.writeLongBigEndian(singleAad, submittedIdx)
+                            singleCipher.updateAAD(singleAad)
                         }
                         val decLen = singleCipher.doFinal(cipherBuf, 0, cipherLength, plainBuf)
                         require(decLen == plainLength) {
@@ -517,6 +558,7 @@ object ParallelNovaAcPipeline {
                         }
                         completedQueue.put(DecryptedFrame(submittedIdx, decLen, plainBuf, cipherBuf))
                     } catch (t: Throwable) {
+                        Arrays.fill(plainBuf, 0.toByte())
                         plainPool.offer(plainBuf)
                         cipherPool.offer(cipherBuf)
                         permitSemaphore.release()
@@ -529,17 +571,18 @@ object ParallelNovaAcPipeline {
                         try {
                             if (shouldCancel()) throw CancellationException("NovaAc cancelled")
                             val cipher = threadCipher.get()!!
-                            val nonce = ArchiveKeyProvider.frameNonce(baseNonce, submittedIdx)
+                            val nonceScratch = threadNonce.get()!!
+                            val aadScratch = threadAad.get()!!
+                            ArchiveKeyProvider.writeFrameNonceInto(baseNonce, submittedIdx, nonceScratch)
                             cipher.init(
                                 Cipher.DECRYPT_MODE,
                                 key,
-                                GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, nonce),
+                                GCMParameterSpec(ArchiveKeyProvider.GCM_TAG_BITS, nonceScratch),
                             )
                             if (aadHeader.isNotEmpty()) {
                                 cipher.updateAAD(aadHeader)
-                                val frameAad = ByteArray(8)
-                                ArchiveKeyProvider.writeLongBigEndian(frameAad, submittedIdx)
-                                cipher.updateAAD(frameAad)
+                                ArchiveKeyProvider.writeLongBigEndian(aadScratch, submittedIdx)
+                                cipher.updateAAD(aadScratch)
                             }
                             val decLen = cipher.doFinal(cipherBuf, 0, cipherLength, plainBuf)
                             require(decLen == plainLength) {
@@ -548,6 +591,7 @@ object ParallelNovaAcPipeline {
                             completedQueue.put(DecryptedFrame(submittedIdx, decLen, plainBuf, cipherBuf))
                         } catch (t: Throwable) {
                             failedRef.compareAndSet(null, t)
+                            Arrays.fill(plainBuf, 0.toByte())
                             plainPool.offer(plainBuf)
                             cipherPool.offer(cipherBuf)
                             permitSemaphore.release()
@@ -571,7 +615,10 @@ object ParallelNovaAcPipeline {
         } finally {
             executor?.shutdownNow()
             cipherPool.clear()
-            plainPool.clear()
+            while (true) {
+                val b = plainPool.poll() ?: break
+                Arrays.fill(b, 0.toByte())
+            }
             completedQueue.clear()
             reorderBuffer.clear()
         }
@@ -579,7 +626,7 @@ object ParallelNovaAcPipeline {
 
     /**
      * Bridges [parallelReadFramedStream] into a standard pull [InputStream] consumed by
-     * `GZIPInputStream -> DataInputStream` without loading the decrypted payload into RAM.
+     * `GZIPInputStream -> DataInputStream` using recycled pooled chunks with zero per-frame allocations.
      */
     fun openDecryptedFramedInputStream(
         rawStream: BufferedInputStream,
@@ -591,8 +638,10 @@ object ParallelNovaAcPipeline {
         memoryBudgetBytes: Long = computeMemoryBudgetBytes(),
         shouldCancel: () -> Boolean = { false },
     ): InputStream {
-        val queue = ArrayBlockingQueue<ByteArray>(8)
-        val eofSentinel = ByteArray(0)
+        val maxChunks = if (maxFrameBytes > MAX_EXPORT_FRAME_BYTES) 2 else 4
+        val queue = ArrayBlockingQueue<PooledChunk>(maxChunks + 1)
+        val chunkPool = ArrayBlockingQueue<PooledChunk>(maxChunks)
+        val eofSentinel = PooledChunk(ByteArray(0), -1)
         val readerError = AtomicReference<Throwable?>(null)
         val producerClosed = AtomicBoolean(false)
 
@@ -610,10 +659,14 @@ object ParallelNovaAcPipeline {
                         shouldCancel = { shouldCancel() || producerClosed.get() },
                     ) { buffer, length, _ ->
                         if (length > 0 && !producerClosed.get()) {
-                            val copy = ByteArray(length)
-                            System.arraycopy(buffer, 0, copy, 0, length)
+                            var chunk = chunkPool.poll()
+                            if (chunk == null || chunk.buf.size < length) {
+                                chunk = PooledChunk(ByteArray(maxOf(length, maxFrameBytes.coerceAtMost(MAX_FRAME_BYTES))))
+                            }
+                            System.arraycopy(buffer, 0, chunk.buf, 0, length)
+                            chunk.len = length
                             while (!producerClosed.get()) {
-                                if (queue.offer(copy, 50L, TimeUnit.MILLISECONDS)) break
+                                if (queue.offer(chunk, 50L, TimeUnit.MILLISECONDS)) break
                             }
                         }
                     }
@@ -629,17 +682,28 @@ object ParallelNovaAcPipeline {
         }
 
         return object : InputStream() {
-            private var current: ByteArray = ByteArray(0)
+            private var current: PooledChunk? = null
             private var pos = 0
             private var eof = false
 
+            private fun recycleCurrent() {
+                val cur = current ?: return
+                current = null
+                if (cur !== eofSentinel && cur.buf.isNotEmpty()) {
+                    Arrays.fill(cur.buf, 0, cur.len.coerceAtMost(cur.buf.size), 0.toByte())
+                    cur.len = 0
+                    chunkPool.offer(cur)
+                }
+            }
+
             private fun ensureChunk(): Boolean {
-                while (pos >= current.size && !eof) {
+                while ((current == null || pos >= current!!.len) && !eof) {
+                    recycleCurrent()
                     readerError.get()?.let { err ->
                         throw (err as? IOException ?: IOException(err.message ?: "Framed decrypt error", err))
                     }
                     val next = queue.poll(50L, TimeUnit.MILLISECONDS) ?: continue
-                    if (next.isEmpty()) {
+                    if (next === eofSentinel || next.len < 0) {
                         readerError.get()?.let { err ->
                             throw (err as? IOException ?: IOException(err.message ?: "Framed decrypt error", err))
                         }
@@ -649,26 +713,36 @@ object ParallelNovaAcPipeline {
                     current = next
                     pos = 0
                 }
-                return pos < current.size
+                val active = current
+                return active != null && pos < active.len
             }
 
             override fun read(): Int {
                 if (!ensureChunk()) return -1
-                return current[pos++].toInt() and 0xFF
+                return current!!.buf[pos++].toInt() and 0xFF
             }
 
             override fun read(b: ByteArray, off: Int, len: Int): Int {
                 if (len == 0) return 0
                 if (!ensureChunk()) return -1
-                val copied = minOf(len, current.size - pos)
-                System.arraycopy(current, pos, b, off, copied)
+                val cur = current!!
+                val copied = minOf(len, cur.len - pos)
+                System.arraycopy(cur.buf, pos, b, off, copied)
                 pos += copied
                 return copied
             }
 
             override fun close() {
                 producerClosed.set(true)
-                queue.clear()
+                recycleCurrent()
+                while (true) {
+                    val item = queue.poll() ?: break
+                    if (item.buf.isNotEmpty()) Arrays.fill(item.buf, 0.toByte())
+                }
+                while (true) {
+                    val pooled = chunkPool.poll() ?: break
+                    Arrays.fill(pooled.buf, 0.toByte())
+                }
                 runCatching { rawStream.close() }
                 feederThread.interrupt()
             }

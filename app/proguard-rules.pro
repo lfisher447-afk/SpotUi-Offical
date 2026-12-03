@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# Native NovaAc JNI bindings, result objects, and progress callbacks
+-keep class com.music.spotui.data.export.NativeNovaAc { *; }
+-keep class com.music.spotui.data.export.NativeNovaAc$* { *; }

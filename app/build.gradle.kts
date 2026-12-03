@@ -11,6 +11,7 @@ android {
     namespace = "com.music.spotui"
     compileSdk = 36
     buildToolsVersion = "36.0.0"
+    ndkVersion = "27.3.13750724"
 
     defaultConfig {
         applicationId = "com.music.spotui"
@@ -23,11 +24,26 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags += "-std=c++20"
+            }
+        }
 
         val geminiKey = (project.findProperty("GEMINI_API_KEY") as? String)
             ?: System.getenv("GEMINI_API_KEY")
             ?: ""
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.31.6"
+        }
     }
 
     signingConfigs {
@@ -54,6 +70,9 @@ android {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
             signingConfig = signingConfigs.getByName("sharedDebug")
+            ndk {
+                abiFilters += "x86_64"
+            }
         }
     }
 

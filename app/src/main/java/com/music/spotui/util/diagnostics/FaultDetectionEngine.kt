@@ -238,22 +238,23 @@ object FaultDetectionEngine {
 
     private fun checkNovaAcWorkerTuning(context: Context): DetectedFault? {
         val snap = MrbeanNovaAcController.snapshot(context)
-        if (snap.enabled && snap.effectiveWorkerCount >= 4 && snap.uncappedSpeedMode) return null
+        val workersSafe = snap.effectiveWorkerCount in 2..MrbeanNovaAcController.MAX_WORKERS
+        if (snap.enabled && workersSafe) return null
         return DetectedFault(
             id = "novaac_suboptimal_workers",
             component = FaultComponent.NOVAAC,
             severity = FaultSeverity.MEDIUM,
-            title = "NovaAc Multi-Worker Turbo Throttled",
-            rootCause = "Controller disabled, uncapped speed off, or worker count=${snap.effectiveWorkerCount} (<4), causing slow playlist exports.",
-            evidence = "enabled=${snap.enabled}, workers=${snap.effectiveWorkerCount}, profile=${snap.profile.name}, uncapped=${snap.uncappedSpeedMode}",
-            autoFixLabel = "Enable Uncapped Turbo",
+            title = "NovaAc Native Pipeline Tuning",
+            rootCause = "Controller disabled or worker count=${snap.effectiveWorkerCount} outside bounded native range (2..4).",
+            evidence = "enabled=${snap.enabled}, workers=${snap.effectiveWorkerCount}, profile=${snap.profile.name}, frameBytes=${snap.framePlaintextBytes}",
+            autoFixLabel = "Set Bounded Native Auto (2-4w)",
             isSafeAutoFix = true,
             autoFix = { ctx ->
                 MrbeanNovaAcController.setEnabled(ctx, true)
-                MrbeanNovaAcController.setProfile(ctx, MrbeanNovaAcController.Profile.LIGHTNING)
-                MrbeanNovaAcController.setUncappedSpeedMode(ctx, true)
-                MrbeanNovaAcController.setWorkerCount(ctx, 0) // Auto 2x CPU cores (6..16)
-                "Restored NovaAc Lightning profile with Auto 2x-Core workers & uncapped speed."
+                MrbeanNovaAcController.setProfile(ctx, MrbeanNovaAcController.Profile.FAST)
+                MrbeanNovaAcController.setUncappedSpeedMode(ctx, false)
+                MrbeanNovaAcController.setWorkerCount(ctx, 0) // Auto bounded 2..4 native workers
+                "Restored NovaAc bounded native off-heap profile (512 KiB frames, Auto 2-4 workers)."
             },
         )
     }

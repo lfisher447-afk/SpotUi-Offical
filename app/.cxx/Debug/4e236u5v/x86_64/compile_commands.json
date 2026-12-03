@@ -1,0 +1,104 @@
+[
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aes.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/aes.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/aes.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aes.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesce.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/aesce.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/aesce.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesce.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesni.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/aesni.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/aesni.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/aesni.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/gcm.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/gcm.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/gcm.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/gcm.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/cipher.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/cipher.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher_wrap.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/cipher_wrap.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/cipher_wrap.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/cipher_wrap.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/sha256.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/sha256.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/sha256.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/sha256.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/constant_time.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/constant_time.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/constant_time.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/constant_time.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/platform.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/platform.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -I/app/applet/app/src/main/cpp/third_party/mbedtls/library -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -fno-limit-debug-info  -std=gnu11 -fPIC -O3 -fvisibility=hidden -o CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform_util.c.o -c /app/applet/app/src/main/cpp/third_party/mbedtls/library/platform_util.c",
+  "file": "/app/applet/app/src/main/cpp/third_party/mbedtls/library/platform_util.c",
+  "output": "CMakeFiles/mbedtls_crypto.dir/third_party/mbedtls/library/platform_util.c.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/errors.cpp.o -c /app/applet/app/src/main/cpp/errors.cpp",
+  "file": "/app/applet/app/src/main/cpp/errors.cpp",
+  "output": "CMakeFiles/novaac_native.dir/errors.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/buffer_pool.cpp.o -c /app/applet/app/src/main/cpp/buffer_pool.cpp",
+  "file": "/app/applet/app/src/main/cpp/buffer_pool.cpp",
+  "output": "CMakeFiles/novaac_native.dir/buffer_pool.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/sha256.cpp.o -c /app/applet/app/src/main/cpp/sha256.cpp",
+  "file": "/app/applet/app/src/main/cpp/sha256.cpp",
+  "output": "CMakeFiles/novaac_native.dir/sha256.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/crypto_gcm.cpp.o -c /app/applet/app/src/main/cpp/crypto_gcm.cpp",
+  "file": "/app/applet/app/src/main/cpp/crypto_gcm.cpp",
+  "output": "CMakeFiles/novaac_native.dir/crypto_gcm.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/file_io.cpp.o -c /app/applet/app/src/main/cpp/file_io.cpp",
+  "file": "/app/applet/app/src/main/cpp/file_io.cpp",
+  "output": "CMakeFiles/novaac_native.dir/file_io.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/pipeline.cpp.o -c /app/applet/app/src/main/cpp/pipeline.cpp",
+  "file": "/app/applet/app/src/main/cpp/pipeline.cpp",
+  "output": "CMakeFiles/novaac_native.dir/pipeline.cpp.o"
+},
+{
+  "directory": "/app/applet/app/.cxx/Debug/4e236u5v/x86_64",
+  "command": "/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/bin/clang++ --target=x86_64-none-linux-android26 --sysroot=/opt/android/sdk/ndk/27.3.13750724/toolchains/llvm/prebuilt/linux-x86_64/sysroot -DMBEDTLS_CONFIG_FILE=\\\"novaac_mbedtls_config.h\\\" -Dnovaac_native_EXPORTS -I/app/applet/app/src/main/cpp -I/app/applet/app/src/main/cpp/third_party -I/app/applet/app/src/main/cpp/third_party/mbedtls/include -g -DANDROID -fdata-sections -ffunction-sections -funwind-tables -fstack-protector-strong -no-canonical-prefixes -D_FORTIFY_SOURCE=2 -Wformat -Werror=format-security  -std=c++20 -fno-limit-debug-info  -std=c++20 -fPIC -O3 -fvisibility=hidden -Wall -Wextra -Wno-unused-parameter -o CMakeFiles/novaac_native.dir/novaac_jni.cpp.o -c /app/applet/app/src/main/cpp/novaac_jni.cpp",
+  "file": "/app/applet/app/src/main/cpp/novaac_jni.cpp",
+  "output": "CMakeFiles/novaac_native.dir/novaac_jni.cpp.o"
+}
+]

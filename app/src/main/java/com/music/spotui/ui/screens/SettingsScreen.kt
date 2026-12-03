@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -25,6 +26,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -260,7 +263,7 @@ fun SettingsScreen(navController: NavController) {
 
     var activeSideTab by rememberSaveable { mutableStateOf(SettingsSideTab.STYLE) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    val rightPaneScrollState = rememberScrollState()
+    val rightListState = rememberLazyListState()
     val railScrollState = rememberScrollState()
     fun showTab(vararg tabs: SettingsSideTab): Boolean =
         activeSideTab == SettingsSideTab.ALL || activeSideTab in tabs
@@ -337,7 +340,7 @@ fun SettingsScreen(navController: NavController) {
     var novaAcMrbeanSectionExpanded by rememberSaveable { mutableStateOf(true) }
     var novaAcMrbeanSnapshot by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)) }
     var novaAcMrbeanSummary by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNovaAcController.lastSummary(context)) }
-    var novaAcRecoveries by remember { mutableStateOf(NovaAcExportManager.listRecoverableArchives(context)) }
+    var novaAcRecoveries by remember { mutableStateOf<List<NovaAcExportManager.RecoverableArchive>>(emptyList()) }
     var pendingNovaAcRecoveryId by remember { mutableStateOf<String?>(null) }
     var novaAcRecoveryStatus by remember { mutableStateOf("") }
     var themeSectionExpanded by rememberSaveable { mutableStateOf(false) }
@@ -480,7 +483,7 @@ fun SettingsScreen(navController: NavController) {
     var moduleLibsExpanded by rememberSaveable { mutableStateOf(true) }
 
     LaunchedEffect(activeSideTab) {
-        rightPaneScrollState.scrollTo(0)
+        rightListState.scrollToItem(0)
         when (activeSideTab) {
             SettingsSideTab.STYLE -> {
                 uiAndStyleExpanded = true
@@ -496,8 +499,8 @@ fun SettingsScreen(navController: NavController) {
                 mrbeanSectionExpanded = true
                 novaAcMrbeanSectionExpanded = true
                 storageSectionExpanded = true
-                networkSessionSectionExpanded = true
-                explicitSectionExpanded = true
+                networkSessionSectionExpanded = false
+                explicitSectionExpanded = false
             }
             SettingsSideTab.SYSTEM -> {
                 permissionsSectionExpanded = true
@@ -509,18 +512,34 @@ fun SettingsScreen(navController: NavController) {
     }
 
     fun refreshCacheSummary() {
-        val summary = CacheStorageManager.summarize(context)
-        cacheSizeStr = summary.displaySize
-        cacheDetailStr = summary.detail
+        val appCtx = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            val summary = CacheStorageManager.summarize(appCtx)
+            withContext(Dispatchers.Main) {
+                cacheSizeStr = summary.displaySize
+                cacheDetailStr = summary.detail
+            }
+        }
     }
 
     fun refreshNovaAcRecoveries() {
-        novaAcRecoveries = NovaAcExportManager.listRecoverableArchives(context)
-        novaAcMrbeanSnapshot = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(context)
-        novaAcMrbeanSummary = org.eclipse.Mrbean.client.MrbeanNovaAcController.lastSummary(context)
+        val appCtx = context.applicationContext
+        scope.launch(Dispatchers.IO) {
+            val recoveries = NovaAcExportManager.listRecoverableArchives(appCtx)
+            val snap = org.eclipse.Mrbean.client.MrbeanNovaAcController.snapshot(appCtx)
+            val summary = org.eclipse.Mrbean.client.MrbeanNovaAcController.lastSummary(appCtx)
+            withContext(Dispatchers.Main) {
+                novaAcRecoveries = recoveries
+                novaAcMrbeanSnapshot = snap
+                novaAcMrbeanSummary = summary
+            }
+        }
     }
 
-    LaunchedEffect(Unit) { refreshCacheSummary() }
+    LaunchedEffect(Unit) {
+        refreshCacheSummary()
+        refreshNovaAcRecoveries()
+    }
 
     val dirPickerLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -904,22 +923,31 @@ fun SettingsScreen(navController: NavController) {
                         )
                     }
 
+                    val showAdvancedSections = advancedSettingsEnabled || activeSideTab != SettingsSideTab.ALL
                     // Material 3 Expressive Detail Content Pane (100% width on phones, centered responsive max width on tablets/landscape)
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight()
-                            .verticalScroll(rightPaneScrollState),
+                            .fillMaxHeight(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
-                        Column(
+                        LazyColumn(
+                            state = rightListState,
                             modifier = Modifier
                                 .widthIn(max = 860.dp)
                                 .fillMaxWidth()
-                                .padding(horizontal = if (isExpandedScreen) 24.dp else 14.dp, vertical = 10.dp)
-                                .padding(bottom = 200.dp),
+                                .fillMaxHeight()
+                                .testTag("settings_right_pane_list"),
+                            contentPadding = PaddingValues(
+                                start = if (isExpandedScreen) 24.dp else 14.dp,
+                                end = if (isExpandedScreen) 24.dp else 14.dp,
+                                top = 10.dp,
+                                bottom = 200.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                 // Expressive Category Hero Card
+                item(key = "hero_header") {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -971,9 +999,11 @@ fun SettingsScreen(navController: NavController) {
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                }
 
                 // Live Settings Search & Quick-Jump Bar + Studio Telemetry Ribbon
+                item(key = "search_telemetry_bar") {
+                Column(modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
@@ -1092,9 +1122,11 @@ fun SettingsScreen(navController: NavController) {
                         )
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                }
+                }
 
                 if (oneUiHeader && showTab(SettingsSideTab.STYLE)) {
+                item(key = "oneui_expanded_header") {
                 // One UI signature expanded header
                 Column(
                     modifier = Modifier
@@ -1202,10 +1234,11 @@ fun SettingsScreen(navController: NavController) {
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                }
             }
 
             if (activeSideTab == SettingsSideTab.ALL) {
+            item(key = "advanced_settings_toggle") {
             // Master Advanced Settings Toggle Card
             Row(
                 modifier = Modifier
@@ -1279,17 +1312,11 @@ fun SettingsScreen(navController: NavController) {
                     ),
                 )
             }
-
-            Spacer(Modifier.height(14.dp))
             }
 
-            AnimatedVisibility(
-                visible = advancedSettingsEnabled || activeSideTab != SettingsSideTab.ALL,
-                enter = expandVertically(),
-                exit = shrinkVertically(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-            if (showTab(SettingsSideTab.STYLE)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.STYLE)) {
+            item(key = "style_experience") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Experience & Style")
             CollapsibleSettingsSection(
                 title = "SongPlay UI, Live Clock & Tactile Sounds",
@@ -1301,11 +1328,13 @@ fun SettingsScreen(navController: NavController) {
                     onShowPatchNotes = { showPatchNotesModal = true },
                 )
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
+            }
             }
 
-            if (showTab(SettingsSideTab.SYSTEM)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_modules_17") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("SpotUI 17 Engine & Library Modules")
             CollapsibleSettingsSection(
                 title = "Engine & Library Modules (17 Modules)",
@@ -1315,10 +1344,12 @@ fun SettingsScreen(navController: NavController) {
             ) {
                 ModuleLibsSettingsSection()
             }
-
-            Spacer(Modifier.height(16.dp))
             }
-            if (showTab(SettingsSideTab.STYLE, SettingsSideTab.TRANSLATE)) {
+            }
+            }
+            if (showAdvancedSections && showTab(SettingsSideTab.STYLE, SettingsSideTab.TRANSLATE)) {
+            item(key = "oneui_accessibility_floater") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("System, One UI & Accessibility Floater")
             CollapsibleSettingsSection(
                 title = "One UI & Android 16 System Integration",
@@ -1700,16 +1731,18 @@ fun SettingsScreen(navController: NavController) {
                             }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
+            }
             }
 
-            if (showTab(SettingsSideTab.TRANSLATE)) {
-                TranslationsSettingsSection()
-                Spacer(Modifier.height(16.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.TRANSLATE)) {
+                item(key = "translate_game_audio") {
+                    TranslationsSettingsSection()
+                }
             }
 
-            if (showTab(SettingsSideTab.TURBO)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.TURBO)) {
+            item(key = "turbo_command_center_banner") {
             Surface(
                 shape = RoundedCornerShape(18.dp),
                 color = Color(0xFF131B29),
@@ -1804,6 +1837,8 @@ fun SettingsScreen(navController: NavController) {
                     }
                 }
             }
+            }
+            item(key = "turbo_explicit_content") {
             CollapsibleSettingsSection(
                 title = "Explicit Content & Playback Protection",
                 subtitle = "Manage explicit music, 'E' badges, and YouTube age-verification bypass",
@@ -1921,11 +1956,11 @@ fun SettingsScreen(navController: NavController) {
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.AUDIO)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.AUDIO)) {
+            item(key = "audio_studio_dsp") {
             CollapsibleSettingsSection(
                 title = "Studio Audio FX, 7-Band EQ & 3D Spatial",
                 subtitle = "Parametric Biquad EQ, Preamp, Limiter, Normalizer, Offload Guard & Binaural Soundstage",
@@ -1936,11 +1971,11 @@ fun SettingsScreen(navController: NavController) {
                 Spacer(Modifier.height(14.dp))
                 ProAudioChainSection()
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.TURBO)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.TURBO)) {
+            item(key = "turbo_network_dns_session") {
             CollapsibleSettingsSection(
                 title = "Network, DNS & InnerTube Session",
                 subtitle = "DnsOverHttps, proxy rotation, PoToken, and playback auth telemetry",
@@ -2170,11 +2205,11 @@ fun SettingsScreen(navController: NavController) {
                     )
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.SYSTEM)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_permissions") {
             CollapsibleSettingsSection(
                 title = "App Permissions & System Access",
                 subtitle = "Runtime permissions for notifications, local audio, Bluetooth, and battery",
@@ -2294,11 +2329,11 @@ fun SettingsScreen(navController: NavController) {
                     }
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.TURBO)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.TURBO)) {
+            item(key = "turbo_mrbean_network") {
             CollapsibleSettingsSection(
                 title = "Eclipse MrBean Network Engine",
                 subtitle = "Turbo 1–10 concurrent downloads, parallel HTTP/2 range slices & pooling",
@@ -2549,12 +2584,12 @@ fun SettingsScreen(navController: NavController) {
                     ) { Text("Restore recommended turbo defaults", color = AppPalette) }
                 }
             }
+            }
 
-            Spacer(Modifier.height(16.dp))
-
+            item(key = "turbo_novaac_controller") {
             CollapsibleSettingsSection(
                 title = "MrBean NovaAc Archive Controller",
-                subtitle = "Uncapped multi-worker pipeline, Lightning 16 MiB I/O, recovery & diagnostics",
+                subtitle = "Off-heap C++ Mbed TLS pipeline, 256 KiB–1 MiB AEAD frames & recovery",
                 expanded = novaAcMrbeanSectionExpanded,
                 onExpandedChange = { novaAcMrbeanSectionExpanded = it },
             ) {
@@ -2576,9 +2611,9 @@ fun SettingsScreen(navController: NavController) {
                     onRefreshRecoveries = { refreshNovaAcRecoveries() },
                 )
             }
+            }
 
-            Spacer(Modifier.height(16.dp))
-
+            item(key = "turbo_storage_cache") {
             CollapsibleSettingsSection(
                 title = "Storage & Cache",
                 subtitle = "Manage app-owned temporary media and artwork files",
@@ -2669,11 +2704,11 @@ fun SettingsScreen(navController: NavController) {
                 Icon(Icons.Default.FolderOpen, contentDescription = "Inspect NovaAc cache file", tint = AppPalette)
             }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.SYSTEM)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_diagnostics_hub") {
             CollapsibleSettingsSection(
                 title = "Diagnostics & Telemetry Hub",
                 subtitle = "Launch, warning, error, Floater, DSP, Network & Auth records (2000-entry buffer)",
@@ -2701,11 +2736,11 @@ fun SettingsScreen(navController: NavController) {
                     Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open diagnostic console", tint = AppPalette)
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.STYLE)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.STYLE)) {
+            item(key = "style_interface_nav") {
             CollapsibleSettingsSection(
                 title = "Interface & Navigation",
                 subtitle = "Choose navigation placement, UI density, and surface shape",
@@ -2794,9 +2829,9 @@ fun SettingsScreen(navController: NavController) {
                     }
                 }
             }
+            }
 
-            Spacer(Modifier.height(16.dp))
-
+            item(key = "style_theme_studio") {
             CollapsibleSettingsSection(
                 title = "Theme Studio",
                 subtitle = "Material 3 expressive presets, JSON themes, and image-derived palettes",
@@ -2926,11 +2961,11 @@ fun SettingsScreen(navController: NavController) {
                     if (themeStatus.isNotBlank()) Text(themeStatus, color = AppPalette, fontSize = 11.sp)
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.TRANSLATE)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.TRANSLATE)) {
+            item(key = "translate_accessibility") {
             CollapsibleSettingsSection(
                 title = "Accessibility",
                 subtitle = "Visual readability, motion comfort, touch targets, and audio access",
@@ -2993,11 +3028,12 @@ fun SettingsScreen(navController: NavController) {
                     )
                 }
             }
-
-            Spacer(Modifier.height(16.dp))
+            }
             }
 
-            if (showTab(SettingsSideTab.SYSTEM)) {
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_background_playback") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Background playback")
             Row(
                 modifier = Modifier
@@ -3048,9 +3084,12 @@ fun SettingsScreen(navController: NavController) {
             }
 
             }
+            }
+            }
 
-            if (showTab(SettingsSideTab.TURBO)) {
-            Spacer(Modifier.height(12.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.TURBO)) {
+            item(key = "turbo_streaming_links") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Link handling")
             Row(
                 modifier = Modifier
@@ -3264,11 +3303,12 @@ fun SettingsScreen(navController: NavController) {
                 setPreloadEnabled(context, it)
             }
             }
-                }
+            }
             }
 
             if (showTab(SettingsSideTab.AUDIO)) {
-            Spacer(Modifier.height(12.dp))
+            item(key = "audio_quality") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Audio quality")
             QualityPicker(
                 title = "Streaming over Wi-Fi",
@@ -3315,15 +3355,12 @@ fun SettingsScreen(navController: NavController) {
                 onSelectTimeout = { dlLosslessTimeout = it; setDownloadLosslessTimeout(context, it) },
             ) { dlQ = it; setDownloadQuality(context, it) }
             }
+            }
+            }
 
-            AnimatedVisibility(
-                visible = advancedSettingsEnabled || activeSideTab != SettingsSideTab.ALL,
-                enter = expandVertically(),
-                exit = shrinkVertically(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-            if (showTab(SettingsSideTab.AUDIO)) {
-            Spacer(Modifier.height(8.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.AUDIO)) {
+            item(key = "audio_lossless_matching_playback") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             LosslessProviderSection(
                 onOpenProviderStatusDialog = {
                     scope.launch {
@@ -3430,9 +3467,12 @@ fun SettingsScreen(navController: NavController) {
                 }
             }
             }
+            }
+            }
 
-            if (showTab(SettingsSideTab.AUDIO, SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(10.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.AUDIO, SettingsSideTab.SYSTEM)) {
+            item(key = "audio_system_playback_tools") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             PlaybackAndToolsSection(
                 onOpenDeveloperConsole = {
                     navController.navigate(com.music.spotui.ui.navigation.Routes.DeveloperConsole.route)
@@ -3441,11 +3481,12 @@ fun SettingsScreen(navController: NavController) {
             Spacer(Modifier.height(10.dp))
             AdvancedPlaybackSection()
             }
-                }
+            }
             }
 
             if (showTab(SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(12.dp))
+            item(key = "system_background_notifications") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Background Notifications")
             SettingsSwitchRow(
                 title = "Exit Play/Pause Mini-Notification",
@@ -3459,9 +3500,12 @@ fun SettingsScreen(navController: NavController) {
                 }
             }
             }
+            }
+            }
 
             if (showTab(SettingsSideTab.AUDIO)) {
-            Spacer(Modifier.height(12.dp))
+            item(key = "audio_crossfade") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Crossfade")
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -3501,8 +3545,11 @@ fun SettingsScreen(navController: NavController) {
                 setGaplessPlaybackEnabled(context, it)
             }
             }
+            }
+            }
             if (showTab(SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(12.dp))
+            item(key = "system_updates") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Updates")
             Text(
                 "Update source repository",
@@ -4137,14 +4184,11 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
             }
-            AnimatedVisibility(
-                visible = advancedSettingsEnabled || activeSideTab != SettingsSideTab.ALL,
-                enter = expandVertically(),
-                exit = shrinkVertically(),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
-            if (showTab(SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(12.dp))
+            }
+            }
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_backup_export") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Backup Everything & Settings Export")
             SettingsBackupExportSection(
                 backupDirUri = backupDirUri,
@@ -4199,9 +4243,12 @@ fun SettingsScreen(navController: NavController) {
                 },
             )
             }
+            }
+            }
 
-            if (showTab(SettingsSideTab.STYLE)) {
-            Spacer(Modifier.height(12.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.STYLE)) {
+            item(key = "style_ai_insights") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("AI & Music Insights")
             SettingsSwitchRow(
                 title = "Key-Free AI Mode",
@@ -4257,11 +4304,13 @@ fun SettingsScreen(navController: NavController) {
                     )
                 }
             }
-
+            }
+            }
             }
 
-            if (showTab(SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(12.dp))
+            if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
+            item(key = "system_developer_options") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Developer Options & Diagnostics")
             Row(
                 modifier = Modifier
@@ -4296,11 +4345,12 @@ fun SettingsScreen(navController: NavController) {
                 )
             }
             }
-                }
+            }
             }
 
             if (showTab(SettingsSideTab.SYSTEM)) {
-            Spacer(Modifier.height(12.dp))
+            item(key = "system_account") {
+            Column(modifier = Modifier.fillMaxWidth()) {
             SectionTitle("Account")
             val tokenAuth by com.music.spotui.data.api.SpotifyTokenProvider.isAuthenticated.collectAsStateWithLifecycle()
             LaunchedEffect(Unit) {
@@ -4326,7 +4376,11 @@ fun SettingsScreen(navController: NavController) {
                     .padding(vertical = 14.dp)
             )
             }
-            Spacer(Modifier.height(40.dp))
+            }
+            }
+            item(key = "bottom_spacer") {
+                Spacer(Modifier.height(40.dp))
+            }
             }
             }
             }
