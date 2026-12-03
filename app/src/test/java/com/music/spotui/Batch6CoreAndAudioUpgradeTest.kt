@@ -33,7 +33,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = MyApplication::class)
+@Config(sdk = [35], application = MyApplication::class)
 class Batch6CoreAndAudioUpgradeTest {
 
     @After

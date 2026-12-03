@@ -73,6 +73,7 @@ enum class SettingsExportCategory(
         prefNames = listOf(
             "mrbean_novaac_controller",
             "mrbean_network_settings",
+            "novaac_export_history",
         ),
     ),
     NETWORK_UPDATER(

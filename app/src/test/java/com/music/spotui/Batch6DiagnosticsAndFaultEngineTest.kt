@@ -27,7 +27,7 @@ import org.robolectric.annotation.Config
 import java.io.File
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], application = MyApplication::class)
+@Config(sdk = [35], application = MyApplication::class)
 class Batch6DiagnosticsAndFaultEngineTest {
 
     @After

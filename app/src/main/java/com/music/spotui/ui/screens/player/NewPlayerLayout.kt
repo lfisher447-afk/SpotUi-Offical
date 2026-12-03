@@ -455,10 +455,17 @@ fun NewPlayerLayout(
                 onClick = {
                     val nextLiked = !isLiked.value
                     UiSoundEngine.playToggleSound(context, nextLiked)
-                    if (nextLiked) addLikedSongId(context, songId.toString())
-                    else removeLikedSongId(context, songId.toString())
-                    isLiked.value = isSongLiked(context, songId.toString())
-                    currentTrack?.spotifyTrackId?.takeIf { it.isNotBlank() }?.let { tid ->
+                    if (nextLiked) {
+                        currentTrack?.let { com.music.spotui.data.preferences.LocalLikedSongsStore.addLikedSong(context, it) }
+                        addLikedSongId(context, songId.toString())
+                    } else {
+                        currentTrack?.let { com.music.spotui.data.preferences.LocalLikedSongsStore.removeLikedSong(context, it) }
+                        removeLikedSongId(context, songId.toString())
+                    }
+                    isLiked.value = currentTrack?.let {
+                        com.music.spotui.data.preferences.LocalLikedSongsStore.isSongLiked(context, it)
+                    } ?: isSongLiked(context, songId.toString())
+                    currentTrack?.spotifyTrackId?.takeIf { it.isNotBlank() && !it.startsWith("yt") }?.let { tid ->
                         SpotifySync.setTrackSaved(context, tid, isLiked.value)
                     }
                     ModuleLibsBridge.setLastFmLoveStatus(context, songTitle, songSinger, isLiked.value)

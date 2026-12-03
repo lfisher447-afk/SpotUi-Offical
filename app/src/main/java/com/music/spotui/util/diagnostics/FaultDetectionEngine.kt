@@ -276,7 +276,7 @@ object FaultDetectionEngine {
         if (!outOfBounds) return null
 
         return DetectedFault(
-            id = "floater_offscreen_bounds",
+            id = "floater_out_of_bounds",
             component = FaultComponent.FLOATER,
             severity = FaultSeverity.HIGH,
             title = "Floater or Translation Bubble Off-Screen",

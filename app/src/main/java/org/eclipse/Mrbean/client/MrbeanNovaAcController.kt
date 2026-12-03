@@ -19,10 +19,22 @@ object MrbeanNovaAcController {
     private const val KEY_UNCAPPED_SPEED = "uncapped_speed_mode"
     private const val KEY_SKIP_READBACK_VERIFY = "skip_post_readback_verify"
     private const val KEY_DIRECT_STREAM = "direct_stream_to_destination"
+    private const val KEY_DELIVERY_MODE = "delivery_mode"
+    private const val KEY_LEGACY_KEYSTORE_DIRECT = "legacy_keystore_direct"
+    private const val KEY_VOLUME_SPLIT_MIB = "volume_split_mib"
+    private const val KEY_BENCH_ENVELOPE_MBPS = "bench_envelope_mbps"
+    private const val KEY_BENCH_KEYSTORE_MBPS = "bench_keystore_mbps"
+    private const val KEY_BENCH_AT_MS = "bench_at_ms"
     private const val KEY_LAST_SUMMARY = "last_summary"
 
     const val MIN_WORKERS = 1
     const val MAX_WORKERS = 32
+
+    enum class DeliveryMode(val label: String, val detail: String) {
+        AUTO("Auto", "Uses Direct for local/fast URIs and Staged for external SAF providers"),
+        DIRECT("Direct", "Single-pass AES-GCM cipher output streamed straight to destination"),
+        STAGED("Staged", "Builds verified private archive first, then delivers & verifies"),
+    }
 
     enum class Profile(
         val archiveBufferBytes: Int,
@@ -45,6 +57,12 @@ object MrbeanNovaAcController {
         val uncappedSpeedMode: Boolean = false,
         val skipPostReadbackVerify: Boolean = false,
         val directStreamToDestination: Boolean = true,
+        val deliveryMode: DeliveryMode = DeliveryMode.AUTO,
+        val legacyKeystoreDirect: Boolean = false,
+        val volumeSplitMiB: Int = 0,
+        val lastBenchmarkEnvelopeMbps: Float = 0f,
+        val lastBenchmarkKeystoreMbps: Float = 0f,
+        val lastBenchmarkAtMs: Long = 0L,
     ) {
         val archiveBufferBytes: Int
             get() = when {
@@ -110,6 +128,8 @@ object MrbeanNovaAcController {
         val p = prefs(context)
         val raw = p.getString(KEY_PROFILE, Profile.FAST.name)
         val profile = runCatching { Profile.valueOf(raw.orEmpty()) }.getOrDefault(Profile.FAST)
+        val rawDelivery = p.getString(KEY_DELIVERY_MODE, DeliveryMode.AUTO.name)
+        val deliveryMode = runCatching { DeliveryMode.valueOf(rawDelivery.orEmpty()) }.getOrDefault(DeliveryMode.AUTO)
         return Snapshot(
             enabled = p.getBoolean(KEY_ENABLED, true),
             profile = profile,
@@ -118,6 +138,12 @@ object MrbeanNovaAcController {
             uncappedSpeedMode = p.getBoolean(KEY_UNCAPPED_SPEED, false),
             skipPostReadbackVerify = p.getBoolean(KEY_SKIP_READBACK_VERIFY, false),
             directStreamToDestination = p.getBoolean(KEY_DIRECT_STREAM, true),
+            deliveryMode = deliveryMode,
+            legacyKeystoreDirect = p.getBoolean(KEY_LEGACY_KEYSTORE_DIRECT, false),
+            volumeSplitMiB = p.getInt(KEY_VOLUME_SPLIT_MIB, 0).coerceAtLeast(0),
+            lastBenchmarkEnvelopeMbps = p.getFloat(KEY_BENCH_ENVELOPE_MBPS, 0f),
+            lastBenchmarkKeystoreMbps = p.getFloat(KEY_BENCH_KEYSTORE_MBPS, 0f),
+            lastBenchmarkAtMs = p.getLong(KEY_BENCH_AT_MS, 0L),
         )
     }
 
@@ -142,6 +168,65 @@ object MrbeanNovaAcController {
     fun setDirectStreamToDestination(context: Context, direct: Boolean) =
         prefs(context).edit().putBoolean(KEY_DIRECT_STREAM, direct).apply()
 
+    fun setDeliveryMode(context: Context, mode: DeliveryMode) =
+        prefs(context).edit().putString(KEY_DELIVERY_MODE, mode.name).apply()
+
+    fun setLegacyKeystoreDirect(context: Context, legacy: Boolean) =
+        prefs(context).edit().putBoolean(KEY_LEGACY_KEYSTORE_DIRECT, legacy).apply()
+
+    fun setVolumeSplitMiB(context: Context, splitMiB: Int) =
+        prefs(context).edit().putInt(KEY_VOLUME_SPLIT_MIB, if (splitMiB <= 0) 0 else splitMiB.coerceIn(64, 4096)).apply()
+
+    fun recordBenchmarkResult(context: Context, envelopeMbps: Float, keystoreMbps: Float) =
+        prefs(context).edit()
+            .putFloat(KEY_BENCH_ENVELOPE_MBPS, envelopeMbps)
+            .putFloat(KEY_BENCH_KEYSTORE_MBPS, keystoreMbps)
+            .putLong(KEY_BENCH_AT_MS, System.currentTimeMillis())
+            .apply()
+
+    fun resetToDefaults(context: Context) {
+        prefs(context).edit()
+            .putBoolean(KEY_ENABLED, true)
+            .putString(KEY_PROFILE, Profile.FAST.name)
+            .putBoolean(KEY_KEEP_RECOVERY, true)
+            .putInt(KEY_WORKER_COUNT, 0)
+            .putBoolean(KEY_UNCAPPED_SPEED, false)
+            .putBoolean(KEY_SKIP_READBACK_VERIFY, false)
+            .putBoolean(KEY_DIRECT_STREAM, true)
+            .putString(KEY_DELIVERY_MODE, DeliveryMode.AUTO.name)
+            .putBoolean(KEY_LEGACY_KEYSTORE_DIRECT, false)
+            .putInt(KEY_VOLUME_SPLIT_MIB, 0)
+            .apply()
+    }
+
+    /**
+     * Resolves active worker count while respecting thermal & battery saver state.
+     * In manual uncapped mode, battery saver gently trims workers unless explicitly overridden,
+     * while critical thermal states always throttle down to protect flash & SoC stability.
+     */
+    fun resolveAdaptiveWorkerCount(context: Context): Int {
+        val snap = snapshot(context)
+        val base = snap.effectiveWorkerCount
+        val pm = runCatching {
+            context.applicationContext.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        }.getOrNull() ?: return base
+
+        var target = base
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val thermal = runCatching { pm.currentThermalStatus }.getOrDefault(android.os.PowerManager.THERMAL_STATUS_NONE)
+            when {
+                thermal >= android.os.PowerManager.THERMAL_STATUS_CRITICAL -> target = 1
+                thermal >= android.os.PowerManager.THERMAL_STATUS_SEVERE -> target = target.coerceAtMost(2)
+                thermal >= android.os.PowerManager.THERMAL_STATUS_MODERATE -> target = target.coerceAtMost(4)
+            }
+        }
+        val powerSave = runCatching { pm.isPowerSaveMode }.getOrDefault(false)
+        if (powerSave && !snap.uncappedSpeedMode) {
+            target = target.coerceAtMost(4)
+        }
+        return target.coerceIn(MIN_WORKERS, MAX_WORKERS)
+    }
+
     fun archiveBufferBytes(context: Context): Int = snapshot(context).archiveBufferBytes
 
     fun deliveryBufferBytes(context: Context): Int = snapshot(context).deliveryBufferBytes
@@ -162,7 +247,7 @@ object MrbeanNovaAcController {
             etaMillis = 0L,
             includedCount = 0,
             skippedCount = 0,
-            workerCount = snap.effectiveWorkerCount,
+            workerCount = resolveAdaptiveWorkerCount(context),
         ).also { active[operationId] = it }
     }
 
