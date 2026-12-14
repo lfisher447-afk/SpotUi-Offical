@@ -431,10 +431,12 @@ public final class MicBridgeDaemon {
         }
     }
 
+    private int lastActiveRecCount = -1;
+
     private void runStateWatcher() {
         while (running.get()) {
             try {
-                Thread.sleep(250L);
+                Thread.sleep(500L);
                 if (stateFile.exists()) {
                     long mod = stateFile.lastModified();
                     if (mod != lastStateModified) {
@@ -445,6 +447,20 @@ public final class MicBridgeDaemon {
                             log("State updated via file watcher: enabled=" + enabled + ", gain=" + gain + ", mix_mic=" + mixRealMic);
                             syncPipelineWithState();
                         }
+                    }
+                }
+
+                if (enabled && audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                    try {
+                        java.util.List<?> recConfigs = audioManager.getActiveRecordingConfigurations();
+                        int count = recConfigs != null ? recConfigs.size() : 0;
+                        if (count != lastActiveRecCount) {
+                            lastActiveRecCount = count;
+                            if (count > 0) {
+                                log("Active microphone recording detected (" + count + " client(s) using mic). SpotUI audio is routing into their input stream.");
+                            }
+                        }
+                    } catch (Throwable ignored) {
                     }
                 }
             } catch (InterruptedException ignored) {
@@ -746,16 +762,20 @@ public final class MicBridgeDaemon {
         Object injectRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
         invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_INJECTOR);
 
-        if (includeMic) {
-            AudioAttributes micAttr = buildCaptureAttr(MediaRecorder.AudioSource.MIC);
-            if (micAttr != null) {
-                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, micAttr);
-            }
-        }
-        if (includeVoiceComm) {
-            AudioAttributes commAttr = buildCaptureAttr(MediaRecorder.AudioSource.VOICE_COMMUNICATION);
-            if (commAttr != null) {
-                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, commAttr);
+        int[] sources = new int[]{
+                MediaRecorder.AudioSource.MIC,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.UNPROCESSED,
+                9999 // fallback or general capture
+        };
+        for (int src : sources) {
+            AudioAttributes attr = buildCaptureAttr(src);
+            if (attr != null) {
+                try {
+                    invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, attr);
+                } catch (Throwable ignored) {}
             }
         }
         if (excludeSelfUid) {

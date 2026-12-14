@@ -143,6 +143,13 @@ jobs:
             fi
           fi
 
+      - name: Auto-increment versionCode from GitHub run number
+        run: |
+          RUN_NUM=${{ github.run_number }}
+          NEW_CODE=$((202611280 + RUN_NUM))
+          echo "Updating versionCode in app/build.gradle.kts to $NEW_CODE (run #$RUN_NUM)"
+          sed -i -E "s/(versionCode\s*=\s*[0-9]+)/versionCode = $NEW_CODE/" app/build.gradle.kts
+
       - name: Prepare release signing keystore
         id: keystore
         env:
