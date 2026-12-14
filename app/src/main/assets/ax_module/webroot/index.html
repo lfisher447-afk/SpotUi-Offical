@@ -87,7 +87,8 @@
     font-size: 11px; color: #c7d1e0; max-height: 240px; overflow-y: auto;
     white-space: pre-wrap; word-break: break-word;
   }
-  .meta-line { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .meta-line { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .path-line { font-size: 10px; color: #768096; font-family: ui-monospace, monospace; word-break: break-all; }
 </style>
 </head>
 <body>
@@ -95,7 +96,7 @@
   <div class="header">
     <div class="title-wrap">
       <h1>SpotUI AudioMicBridge</h1>
-      <p>AudioPolicy Loopback &amp; Mic Stream Injector</p>
+      <p>fOxygen &amp; AxManager AudioPolicy Mic Injector</p>
     </div>
     <span id="statusBadge" class="badge standby">CHECKING</span>
   </div>
@@ -143,6 +144,7 @@
       <span id="daemonPidText">PID: —</span>
       <span id="ipcPortText">IPC: 127.0.0.1:8765</span>
     </div>
+    <div id="modDirText" class="path-line">MODDIR: resolving…</div>
   </div>
 
   <div class="card">
@@ -158,53 +160,107 @@
 
 <script>
 (function() {
-  const MOD_PATHS = [
-    "/data/adb/modules/spotui_mic_bridge",
+  const CANDIDATE_MOD_PATHS = [
+    "/data/user_de/0/com.android.shell/axeron/plugins/spotui_mic_bridge",
+    "/data/data/com.android.shell/axeron/plugins/spotui_mic_bridge",
+    "/data/user_de/0/com.foxygen.manager/files/plugins/spotui_mic_bridge",
+    "/data/data/com.foxygen.manager/files/plugins/spotui_mic_bridge",
     "/data/user_de/0/com.fhrz.axeron/files/plugins/spotui_mic_bridge",
-    "/data/data/com.fhrz.axeron/files/plugins/spotui_mic_bridge"
+    "/data/data/com.fhrz.axeron/files/plugins/spotui_mic_bridge",
+    "/data/adb/modules/spotui_mic_bridge"
   ];
   let modDir = null;
   let cbSeq = 0;
 
-  function execCmd(cmd) {
+  function getShellBridge() {
+    if (typeof ksu !== "undefined" && typeof ksu.exec === "function") return ksu;
+    if (typeof axeron !== "undefined" && typeof axeron.exec === "function") return axeron;
+    return null;
+  }
+
+  function execCmd(cmd, cwd) {
     return new Promise((resolve) => {
-      if (typeof ksu === "undefined" || typeof ksu.exec !== "function") {
-        resolve({ errno: -1, stdout: "", stderr: "ksu.exec bridge unavailable" });
+      const bridge = getShellBridge();
+      if (!bridge) {
+        resolve({ errno: -1, stdout: "", stderr: "ksu/axeron exec bridge unavailable" });
         return;
       }
       const cbName = "__ax_cb_" + (++cbSeq);
+      let settled = false;
+      const timer = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        try { delete window[cbName]; } catch (_) {}
+        resolve({ errno: -2, stdout: "", stderr: "exec timeout" });
+      }, 6000);
+
       window[cbName] = function(errno, stdout, stderr) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
         try { delete window[cbName]; } catch (_) {}
         resolve({ errno: Number(errno), stdout: stdout || "", stderr: stderr || "" });
       };
       try {
-        if (ksu.exec.length >= 3) {
-          ksu.exec(cmd, "{}", cbName);
+        if (bridge.exec.length >= 3) {
+          const opts = cwd ? JSON.stringify({ cwd: cwd }) : "{}";
+          bridge.exec(cmd, opts, cbName);
         } else {
-          const out = ksu.exec(cmd, cbName);
-          if (typeof out === "string") {
-            delete window[cbName];
+          const out = bridge.exec(cmd, cbName);
+          if (typeof out === "string" && !settled) {
+            settled = true;
+            clearTimeout(timer);
+            try { delete window[cbName]; } catch (_) {}
             resolve({ errno: 0, stdout: out, stderr: "" });
           }
         }
       } catch (e) {
-        delete window[cbName];
-        resolve({ errno: -1, stdout: "", stderr: String(e) });
+        if (!settled) {
+          settled = true;
+          clearTimeout(timer);
+          try { delete window[cbName]; } catch (_) {}
+          resolve({ errno: -1, stdout: "", stderr: String(e) });
+        }
       }
     });
   }
 
   async function resolveModDir() {
     if (modDir) return modDir;
-    const cmd = 'if [ -n "$AXERONDIR" ] && [ -d "$AXERONDIR/plugins/spotui_mic_bridge" ]; then echo "$AXERONDIR/plugins/spotui_mic_bridge"; ' +
-      'elif [ -d "/data/adb/modules/spotui_mic_bridge" ]; then echo "/data/adb/modules/spotui_mic_bridge"; ' +
-      'else find /data -maxdepth 5 -type d -name "spotui_mic_bridge" 2>/dev/null | head -n 1; fi';
+
+    // 1) Native KernelSU / AxManager / fOxygen WebUI moduleInfo() hook
+    try {
+      const bridge = getShellBridge();
+      const infoRaw = (bridge && typeof bridge.moduleInfo === "function")
+        ? bridge.moduleInfo()
+        : (typeof ksu !== "undefined" && typeof ksu.moduleInfo === "function" ? ksu.moduleInfo() : null);
+      if (infoRaw) {
+        const info = typeof infoRaw === "string" ? JSON.parse(infoRaw) : infoRaw;
+        if (info && info.moduleDir) {
+          modDir = String(info.moduleDir).replace(/\/+$/, "");
+          modDirText.textContent = "MODDIR: " + modDir + " (moduleInfo)";
+          return modDir;
+        }
+      }
+    } catch (_) {}
+
+    // 2) Probe environment variables and exact candidate paths in shell (including depth-6 com.android.shell/axeron)
+    const checks = CANDIDATE_MOD_PATHS.map((p) => `"${p}"`).join(" ");
+    const cmd = [
+      'if [ -n "$MODPATH" ] && [ -f "$MODPATH/module.prop" ]; then echo "$MODPATH"; exit 0; fi',
+      'if [ -n "$AXERONDIR" ] && [ -f "$AXERONDIR/plugins/spotui_mic_bridge/module.prop" ]; then echo "$AXERONDIR/plugins/spotui_mic_bridge"; exit 0; fi',
+      `for p in ${checks}; do if [ -f "$p/module.prop" ] || [ -f "$p/service.sh" ]; then echo "$p"; exit 0; fi; done`,
+      'find /data/user_de/0/com.android.shell /data/data/com.android.shell /data/user_de/0/com.foxygen.manager /data/adb/modules -maxdepth 4 -type d -name "spotui_mic_bridge" 2>/dev/null | head -n 1'
+    ].join("; ");
+
     const res = await execCmd(cmd);
-    const found = res.stdout.trim();
+    const found = res.stdout.trim().split("\n")[0].trim();
     if (found) {
-      modDir = found;
+      modDir = found.replace(/\/+$/, "");
+      modDirText.textContent = "MODDIR: " + modDir;
     } else {
-      modDir = MOD_PATHS[0];
+      modDir = CANDIDATE_MOD_PATHS[0];
+      modDirText.textContent = "MODDIR (fallback): " + modDir;
     }
     return modDir;
   }
@@ -215,6 +271,7 @@
   const gainSlider = document.getElementById("gainSlider");
   const gainLabel = document.getElementById("gainLabel");
   const pidText = document.getElementById("daemonPidText");
+  const modDirText = document.getElementById("modDirText");
   const logBox = document.getElementById("logBox");
 
   function setBadge(state, label) {
@@ -229,26 +286,29 @@
     const gain = (Number(gainSlider.value) / 100.0).toFixed(2);
     const ts = Math.floor(Date.now() / 1000);
     const json = `{"enabled":${enabled},"gain":${gain},"mix_mic":${mixMic},"updated_at":${ts}}`;
-    await execCmd(`mkdir -p "${dir}/config" && printf '%s\\n' '${json}' > "${dir}/config/state.json" && chmod 0666 "${dir}/config/state.json"`);
-    refreshAll();
+    await execCmd(`mkdir -p "${dir}/config" && printf '%s\\n' '${json}' > "${dir}/config/state.json" && chmod 0666 "${dir}/config/state.json"`, dir);
+    setTimeout(refreshAll, 300);
   }
 
   async function refreshAll() {
     const dir = await resolveModDir();
-    const script = `
-      PID=$(cat "${dir}/daemon.pid" 2>/dev/null | tr -dc '0-9')
-      ALIVE=0
-      if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then ALIVE=1; fi
-      STATE=$(cat "${dir}/config/state.json" 2>/dev/null)
-      echo "__PID__:$PID:__ALIVE__:$ALIVE"
-      echo "__STATE__:$STATE"
-      echo "__LOG_START__"
-      tail -n 60 "${dir}/bridge.log" 2>/dev/null || echo "(no logs yet)"
-    `;
-    const res = await execCmd(script);
-    if (res.errno === -1 && res.stderr.includes("ksu.exec")) {
+    const script = [
+      `PID=$(cat "${dir}/daemon.pid" 2>/dev/null | tr -dc '0-9')`,
+      'ALIVE=0',
+      'if [ -n "$PID" ] && kill -0 "$PID" 2>/dev/null; then ALIVE=1; fi',
+      'if [ "$ALIVE" -eq 0 ] && grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then ALIVE=1; fi',
+      'if [ "$ALIVE" -eq 0 ] && ps -ef 2>/dev/null | grep -q "[c]om\\.spotui\\.bridge\\.MicBridgeDaemon"; then ALIVE=1; fi',
+      'if [ -z "$PID" ] && [ "$ALIVE" -eq 1 ]; then PID=$(ps -ef 2>/dev/null | awk \'/MicBridgeDaemon/ {print $2; exit}\'); fi',
+      `STATE=$(cat "${dir}/config/state.json" 2>/dev/null)`,
+      'echo "__PID__:$PID:__ALIVE__:$ALIVE"',
+      'echo "__STATE__:$STATE"',
+      'echo "__LOG_START__"',
+      `tail -n 60 "${dir}/bridge.log" 2>/dev/null || echo "(no logs yet in ${dir})"`
+    ].join("\n");
+    const res = await execCmd(script, dir);
+    if (res.errno === -1 && res.stderr.includes("unavailable")) {
       setBadge("error", "NO BRIDGE");
-      logBox.textContent = "AxManager / KernelSU JavaScript bridge (ksu.exec) not detected in this browser.";
+      logBox.textContent = "fOxygen / AxManager / KernelSU JavaScript bridge (ksu.exec / axeron.exec) not detected.";
       return;
     }
     const lines = res.stdout.split("\n");
@@ -270,7 +330,9 @@
       }
     }
 
-    pidText.textContent = alive && pid ? `PID: ${pid} (Running)` : "PID: Stopped";
+    pidText.textContent = alive
+      ? (pid ? `PID: ${pid} (Running)` : "IPC :8765 Listening")
+      : "PID: Stopped";
     try {
       if (stateLine.trim()) {
         const st = JSON.parse(stateLine);
@@ -288,7 +350,7 @@
 
     if (!alive) {
       setBadge("error", "OFFLINE");
-    } else if (logText.includes("FATAL") || logText.includes("AudioPolicy registration failed")) {
+    } else if (logText.includes("FATAL") || (logText.includes("AudioPolicy registration failed") && !logText.includes("Audio bridge ACTIVE"))) {
       setBadge("error", "ERROR");
     } else if (toggleEnabled.checked) {
       setBadge("active", "ACTIVE");
@@ -305,17 +367,18 @@
   document.getElementById("btnRestart").addEventListener("click", async () => {
     const dir = await resolveModDir();
     setBadge("standby", "STARTING");
-    await execCmd(`sh "${dir}/service.sh"`);
+    await execCmd(`MODPATH="${dir}" sh "${dir}/service.sh"`, dir);
     setTimeout(refreshAll, 900);
+    setTimeout(refreshAll, 2100);
   });
   document.getElementById("btnClearLog").addEventListener("click", async () => {
     const dir = await resolveModDir();
-    await execCmd(`: > "${dir}/bridge.log"`);
+    await execCmd(`: > "${dir}/bridge.log"`, dir);
     refreshAll();
   });
 
   refreshAll();
-  setInterval(refreshAll, 2000);
+  setInterval(refreshAll, 2500);
 })();
 </script>
 </body>

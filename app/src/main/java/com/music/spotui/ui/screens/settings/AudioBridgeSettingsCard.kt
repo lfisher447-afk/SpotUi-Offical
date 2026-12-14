@@ -1,5 +1,6 @@
 package com.music.spotui.ui.screens.settings
 
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,6 +74,8 @@ fun AudioBridgeSettingsCard(
     val scope = rememberCoroutineScope()
 
     val isAxInstalled by MicBridgeController.isAxManagerInstalled.collectAsStateWithLifecycle()
+    val isFoxygenInstalled by MicBridgeController.isFoxygenInstalled.collectAsStateWithLifecycle()
+    val installedManagerLabel by MicBridgeController.installedManagerLabel.collectAsStateWithLifecycle()
     val isModuleInstalled by MicBridgeController.isModuleInstalled.collectAsStateWithLifecycle()
     val isDaemonRunning by MicBridgeController.isDaemonRunning.collectAsStateWithLifecycle()
     val isRoutingEnabled by MicBridgeController.isRoutingEnabled.collectAsStateWithLifecycle()
@@ -85,6 +89,7 @@ fun AudioBridgeSettingsCard(
 
     var isExportingZip by remember { mutableStateOf(false) }
     var lastExportedPath by remember { mutableStateOf<String?>(null) }
+    var lastExportedUri by remember { mutableStateOf<Uri?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -107,6 +112,16 @@ fun AudioBridgeSettingsCard(
             Color(0x2AFFB74D),
             Color(0xFFFFCA7A),
         )
+        isFoxygenInstalled && isAxInstalled -> Triple(
+            "FOXYGEN / AX READY",
+            Color(0x2A64B5F6),
+            Color(0xFF90CAF9),
+        )
+        isFoxygenInstalled -> Triple(
+            "FOXYGEN READY",
+            Color(0x2A64B5F6),
+            Color(0xFF90CAF9),
+        )
         isAxInstalled -> Triple(
             "AXMANAGER READY",
             Color(0x2A64B5F6),
@@ -117,6 +132,12 @@ fun AudioBridgeSettingsCard(
             Color(0x22FFFFFF),
             Color(0xFFB3B3B3),
         )
+    }
+
+    val managerButtonLabel = when {
+        isFoxygenInstalled -> "Open fOxygen"
+        isAxInstalled -> "Open AxManager"
+        else -> "fOxygen / Ax"
     }
 
     Column(
@@ -148,13 +169,13 @@ fun AudioBridgeSettingsCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "AxManager Music-to-Mic Bridge",
+                    text = "fOxygen / AxManager Mic Bridge",
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "Routes SpotUI audio into system microphone input (One UI / Shizuku / Root)",
+                    text = "Routes SpotUI audio into system microphone input (One UI / ADB Shell / Root)",
                     color = Color(0xFFA0A8B8),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -187,9 +208,11 @@ fun AudioBridgeSettingsCard(
                         AxModulePackager.exportModuleZipToDownloads(context)
                             .onSuccess { exported ->
                                 lastExportedPath = exported.displayPath
+                                lastExportedUri = exported.contentUri
+                                val targetApp = installedManagerLabel ?: "fOxygen / AxManager"
                                 Toast.makeText(
                                     context,
-                                    "Saved ${exported.fileName} to Downloads (${exported.byteSize / 1024} KB)",
+                                    "Saved ${exported.fileName} to Downloads (${exported.byteSize / 1024} KB). Install inside $targetApp.",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -236,11 +259,11 @@ fun AudioBridgeSettingsCard(
 
             OutlinedButton(
                 onClick = {
-                    val opened = AxModulePackager.openAxManager(context)
+                    val opened = AxModulePackager.openPreferredManager(context)
                     if (!opened) {
                         Toast.makeText(
                             context,
-                            "AxManager (com.fhrz.axeron) not installed. Flash ${AxModulePackager.MODULE_ZIP_FILENAME} inside AxManager/Shizuku or Root.",
+                            "fOxygen (${AxModulePackager.FOXYGEN_PACKAGE}) or AxManager (${AxModulePackager.AX_MANAGER_PACKAGE}) not found. Install one and flash ${AxModulePackager.MODULE_ZIP_FILENAME}.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }
@@ -255,21 +278,75 @@ fun AudioBridgeSettingsCard(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                    contentDescription = "Open AxManager",
+                    contentDescription = "Open Manager",
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(Modifier.width(5.dp))
-                Text("AxManager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text(managerButtonLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        if (isFoxygenInstalled && isAxInstalled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { AxModulePackager.openFoxygen(context) },
+                    border = BorderStroke(1.dp, Color(0xFF343B4D)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF90CAF9)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("open_foxygen_button"),
+                ) {
+                    Text("fOxygen", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+                OutlinedButton(
+                    onClick = { AxModulePackager.openAxManager(context) },
+                    border = BorderStroke(1.dp, Color(0xFF343B4D)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFC5CAE9)),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("open_axeron_secondary_button"),
+                ) {
+                    Text("AxManager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
         lastExportedPath?.let { savedPath ->
-            Text(
-                text = "Saved to $savedPath — flash inside AxManager → Plugins → Install from storage.",
-                color = Color(0xFF8EE9C0),
-                fontSize = 11.sp,
-                lineHeight = 15.sp,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "Saved to $savedPath — flash inside ${installedManagerLabel ?: "fOxygen / AxManager"} -> Plugins -> Install from storage.",
+                    color = Color(0xFF8EE9C0),
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp,
+                    modifier = Modifier.weight(1f),
+                )
+                lastExportedUri?.let { zipUri ->
+                    IconButton(
+                        onClick = { AxModulePackager.shareModuleZip(context, zipUri) },
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("share_ax_bridge_zip_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = "Share module ZIP",
+                            tint = AppPalette,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
         }
 
         HorizontalDivider(color = Color(0xFF272B38))
@@ -293,7 +370,7 @@ fun AudioBridgeSettingsCard(
                     text = if (isDaemonRunning) {
                         "Injects SpotUI audio into voice & mic capture apps"
                     } else {
-                        "Flash & enable AxManager plugin to activate daemon (IPC :8765)"
+                        "Flash & enable plugin in ${installedManagerLabel ?: "fOxygen / AxManager"} to activate daemon (IPC :8765)"
                     },
                     color = Color(0xFF9EA6B8),
                     fontSize = 11.sp,
@@ -396,7 +473,7 @@ fun AudioBridgeSettingsCard(
             IconButton(
                 onClick = { MicBridgeController.refreshStatus(context) },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("mic_bridge_refresh_button"),
             ) {
                 Icon(
@@ -438,13 +515,15 @@ fun AudioBridgeSettingsCard(
                 if (isDaemonRunning) {
                     TextButton(
                         onClick = { MicBridgeController.restartAudioPolicy() },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("mic_bridge_rebuild_policy_button"),
                     ) {
                         Text("Rebuild AudioPolicy Pipeline", color = AppPalette, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 val logBody = if (recentLogs.isEmpty()) {
-                    "No daemon IPC logs yet. Install SpotUI-AudioMicBridge-v1.0.zip in AxManager (UID 2000 Shizuku or Root) and start the module."
+                    "No daemon IPC logs yet. Install ${AxModulePackager.MODULE_ZIP_FILENAME} in fOxygen or AxManager (UID 2000 Shell or Root) and start the module."
                 } else {
                     recentLogs.takeLast(12).joinToString("\n")
                 }

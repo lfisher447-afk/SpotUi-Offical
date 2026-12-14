@@ -225,6 +225,7 @@ val settingsQuickTopics = listOf(
     SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export benchmark", SettingsSideTab.TURBO, "novaac_controller"),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM, "backup_export"),
     SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM, "updates_roadmap"),
+    SettingsQuickTopic("fOxygen & AxManager Mic Bridge", "foxygen axeron axmanager com.foxygen.manager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM, "system_ax_audio_bridge"),
 )
 
 class SettingsSectionSpec(

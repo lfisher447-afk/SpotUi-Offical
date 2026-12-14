@@ -236,7 +236,7 @@ private enum class SettingsSideTab(
     AUDIO("Audio", "3D Studio & Quality", "7-Band EQ, Advanced 8D Audio, SpotFlac & Crossfade", "8D", Icons.Rounded.GraphicEq, listOf("eq", "8d", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify")),
     TRANSLATE("Translate", "Game Audio & Floater", "Internal game audio capture, Vosk ASR, 7 engines & Floater overlay", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture", "floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
     TURBO("Turbo", "NovaAc, MrBean & Net", "Uncapped NovaAc workers, 8x HTTP/2 slices, DoH, YTM & Cache", "MAX", Icons.Rounded.Bolt, listOf("mrbean", "download", "cache", "novaac", "worker", "lightning", "uncapped", "storage", "slice", "chunk", "pool", "dns", "doh", "proxy", "potoken", "youtube", "cookie", "sync", "oauth", "explicit")),
-    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Logs", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic")),
+    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Logs", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic", "foxygen", "axmanager", "axeron", "mic", "bridge")),
     ALL("All", "All SpotUI Settings", "Full scrollable configuration dashboard", "ALL", Icons.Rounded.Apps, emptyList());
 }
 
@@ -254,7 +254,7 @@ private val settingsQuickTopics = listOf(
     SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export", SettingsSideTab.TURBO),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM),
     SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM),
-    SettingsQuickTopic("AxManager Mic Bridge", "axeron axmanager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM),
+    SettingsQuickTopic("fOxygen & AxManager Mic Bridge", "foxygen axeron axmanager com.foxygen.manager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -4193,7 +4193,7 @@ fun SettingsScreen(navController: NavController) {
             if (showTab(SettingsSideTab.SYSTEM)) {
                 item(key = "system_ax_audio_bridge") {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        SectionTitle("AxManager AudioMicBridge")
+                        SectionTitle("fOxygen / AxManager AudioMicBridge")
                         com.music.spotui.ui.screens.settings.AudioBridgeSettingsCard()
                     }
                 }

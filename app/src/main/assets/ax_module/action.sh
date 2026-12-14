@@ -1,10 +1,14 @@
 #!/system/bin/sh
 # SpotUI AudioMicBridge - Quick action toggle (enables/disables Music-to-Mic routing)
 
-case "$0" in
-    */*) MODDIR="${0%/*}" ;;
-    *) MODDIR="." ;;
-esac
+if [ -n "$MODPATH" ] && [ -d "$MODPATH" ]; then
+    MODDIR="$MODPATH"
+else
+    case "$0" in
+        */*) MODDIR="${0%/*}" ;;
+        *) MODDIR="." ;;
+    esac
+fi
 
 STATE_DIR="$MODDIR/config"
 STATE_FILE="$STATE_DIR/state.json"
@@ -39,19 +43,26 @@ printf '{"enabled":%s,"gain":%s,"mix_mic":%s,"updated_at":%s}\n' \
     "$NEW_ENABLED" "$GAIN_VAL" "$MIX_VAL" "$NOW_TS" > "$STATE_FILE"
 chmod 0666 "$STATE_FILE" 2>/dev/null
 
-# Ensure daemon is running if enabled
+# Ensure daemon is running (check PID file or IPC TCP port 8765 / hex 223D)
 NEED_START=0
-if [ ! -f "$PID_FILE" ]; then
-    NEED_START=1
-else
-    D_PID="$(cat "$PID_FILE" 2>/dev/null | tr -dc '0-9')"
-    if [ -z "$D_PID" ] || ! kill -0 "$D_PID" 2>/dev/null; then
+IS_LISTENING=0
+if grep -q ':223D ' /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+    IS_LISTENING=1
+fi
+
+if [ "$IS_LISTENING" -eq 0 ]; then
+    if [ ! -f "$PID_FILE" ]; then
         NEED_START=1
+    else
+        D_PID="$(cat "$PID_FILE" 2>/dev/null | tr -dc '0-9')"
+        if [ -z "$D_PID" ] || ! kill -0 "$D_PID" 2>/dev/null; then
+            NEED_START=1
+        fi
     fi
 fi
 
-if [ "$NEED_START" -eq 1 ] && [ -x "$MODDIR/service.sh" ]; then
-    sh "$MODDIR/service.sh"
+if [ "$NEED_START" -eq 1 ] && [ -f "$MODDIR/service.sh" ]; then
+    MODPATH="$MODDIR" sh "$MODDIR/service.sh"
 fi
 
 echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)] action.sh toggled routing -> $NEXT_LABEL" >> "$LOG_FILE"

@@ -20,7 +20,7 @@ import java.nio.charset.StandardCharsets
 
 /**
  * Controls the privileged MicBridgeDaemon (com.spotui.bridge.MicBridgeDaemon) running under
- * AxManager / Shizuku shell UID 2000 or root UID 0 via local loopback socket 127.0.0.1:8765.
+ * fOxygen / AxManager / Shizuku shell UID 2000 or root UID 0 via local loopback socket 127.0.0.1:8765.
  */
 object MicBridgeController {
     private const val IPC_HOST = "127.0.0.1"
@@ -31,6 +31,12 @@ object MicBridgeController {
 
     private val _isAxManagerInstalled = MutableStateFlow(false)
     val isAxManagerInstalled: StateFlow<Boolean> = _isAxManagerInstalled.asStateFlow()
+
+    private val _isFoxygenInstalled = MutableStateFlow(false)
+    val isFoxygenInstalled: StateFlow<Boolean> = _isFoxygenInstalled.asStateFlow()
+
+    private val _installedManagerLabel = MutableStateFlow<String?>(null)
+    val installedManagerLabel: StateFlow<String?> = _installedManagerLabel.asStateFlow()
 
     private val _isModuleInstalled = MutableStateFlow(false)
     val isModuleInstalled: StateFlow<Boolean> = _isModuleInstalled.asStateFlow()
@@ -68,6 +74,8 @@ object MicBridgeController {
     fun refreshStatus(context: Context? = null) {
         if (context != null) {
             _isAxManagerInstalled.value = AxModulePackager.isAxManagerInstalled(context)
+            _isFoxygenInstalled.value = AxModulePackager.isFoxygenInstalled(context)
+            _installedManagerLabel.value = AxModulePackager.getInstalledManagerLabel(context)
         }
         scope.launch {
             val statusJson = sendIpcCommand("STATUS")
@@ -94,7 +102,7 @@ object MicBridgeController {
                 applyStatusJson(reply)
             } else {
                 _isDaemonRunning.value = false
-                _lastError.value = "Daemon not reachable on 127.0.0.1:$IPC_PORT. Flash & enable module in AxManager first."
+                _lastError.value = "Daemon not reachable on 127.0.0.1:$IPC_PORT. Flash & enable module in fOxygen / AxManager first."
             }
         }
     }
@@ -180,9 +188,13 @@ object MicBridgeController {
 
     private fun probeModuleInstalledOnDisk(): Boolean {
         val knownPaths = listOf(
-            "/data/adb/modules/spotui_mic_bridge/module.prop",
+            "/data/user_de/0/com.android.shell/axeron/plugins/spotui_mic_bridge/module.prop",
+            "/data/data/com.android.shell/axeron/plugins/spotui_mic_bridge/module.prop",
+            "/data/user_de/0/com.foxygen.manager/files/plugins/spotui_mic_bridge/module.prop",
+            "/data/data/com.foxygen.manager/files/plugins/spotui_mic_bridge/module.prop",
             "/data/user_de/0/com.fhrz.axeron/files/plugins/spotui_mic_bridge/module.prop",
             "/data/data/com.fhrz.axeron/files/plugins/spotui_mic_bridge/module.prop",
+            "/data/adb/modules/spotui_mic_bridge/module.prop",
         )
         return knownPaths.any { path ->
             runCatching { java.io.File(path).exists() }.getOrDefault(false)

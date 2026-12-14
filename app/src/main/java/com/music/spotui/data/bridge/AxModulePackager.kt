@@ -17,6 +17,7 @@ import java.util.zip.ZipOutputStream
 
 object AxModulePackager {
     const val AX_MANAGER_PACKAGE = "com.fhrz.axeron"
+    const val FOXYGEN_PACKAGE = "com.foxygen.manager"
     const val MODULE_ASSET_DIR = "ax_module"
     const val MODULE_ZIP_FILENAME = "SpotUI-AudioMicBridge-v1.0.zip"
 
@@ -27,25 +28,70 @@ object AxModulePackager {
         val contentUri: Uri?,
     )
 
-    fun isAxManagerInstalled(context: Context): Boolean = runCatching {
+    private fun isPackageInstalled(context: Context, packageName: String): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             context.packageManager.getPackageInfo(
-                AX_MANAGER_PACKAGE,
+                packageName,
                 PackageManager.PackageInfoFlags.of(0L),
             )
         } else {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(AX_MANAGER_PACKAGE, 0)
+            context.packageManager.getPackageInfo(packageName, 0)
         }
         true
     }.getOrDefault(false)
 
-    fun openAxManager(context: Context): Boolean {
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(AX_MANAGER_PACKAGE)
+    fun isAxManagerInstalled(context: Context): Boolean =
+        isPackageInstalled(context, AX_MANAGER_PACKAGE)
+
+    fun isFoxygenInstalled(context: Context): Boolean =
+        isPackageInstalled(context, FOXYGEN_PACKAGE)
+
+    fun isAnyManagerInstalled(context: Context): Boolean =
+        isFoxygenInstalled(context) || isAxManagerInstalled(context)
+
+    fun getInstalledManagerLabel(context: Context): String? {
+        val hasFoxygen = isFoxygenInstalled(context)
+        val hasAx = isAxManagerInstalled(context)
+        return when {
+            hasFoxygen && hasAx -> "fOxygen & AxManager"
+            hasFoxygen -> "fOxygen"
+            hasAx -> "AxManager"
+            else -> null
+        }
+    }
+
+    private fun openPackage(context: Context, packageName: String): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(packageName)
             ?: return false
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         return runCatching {
             context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openFoxygen(context: Context): Boolean = openPackage(context, FOXYGEN_PACKAGE)
+
+    fun openAxManager(context: Context): Boolean = openPackage(context, AX_MANAGER_PACKAGE)
+
+    fun openPreferredManager(context: Context): Boolean {
+        if (isFoxygenInstalled(context) && openFoxygen(context)) return true
+        if (isAxManagerInstalled(context) && openAxManager(context)) return true
+        return openFoxygen(context) || openAxManager(context)
+    }
+
+    fun shareModuleZip(context: Context, contentUri: Uri): Boolean {
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, contentUri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "Flash $MODULE_ZIP_FILENAME in fOxygen / AxManager").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(chooser)
             true
         }.getOrDefault(false)
     }
@@ -59,7 +105,7 @@ object AxModulePackager {
 
                 val assetFiles = collectAssetRelativePaths(app, MODULE_ASSET_DIR)
                 require(assetFiles.isNotEmpty()) {
-                    "AxManager module assets ($MODULE_ASSET_DIR) missing from APK"
+                    "Plugin module assets ($MODULE_ASSET_DIR) missing from APK"
                 }
 
                 ZipOutputStream(FileOutputStream(tempZip).buffered()).use { zos ->

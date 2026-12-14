@@ -1,6 +1,7 @@
 id=spotui_mic_bridge
 name=SpotUI Music-to-Mic Audio Bridge
-version=v1.0.0
-versionCode=100
+version=v1.1.0
+versionCode=110
 author=SpotUI
-description=Routes SpotUI internal audio playback directly into the Android microphone input stream via privileged AudioPolicy loopback/submix injection for Samsung One UI & Android 14-16.
+description=Routes SpotUI audio playback directly into Android microphone input via AudioPolicy loopback & injector mix for Samsung One UI / Android 14-16 (fOxygen & AxManager).
+axeronPlugin=1

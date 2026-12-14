@@ -21,7 +21,7 @@ log_msg " SpotUI Music-to-Mic Audio Bridge v1.0.0  "
 log_msg "=========================================="
 
 if [ -n "$AXERON" ] || [ -n "$AXERONDIR" ]; then
-    log_msg "- Environment: AxManager (AXERON=${AXERON:-true}, UID=$(id -u 2>/dev/null || echo unknown))"
+    log_msg "- Environment: fOxygen / AxManager (AXERON=${AXERON:-true}, UID=$(id -u 2>/dev/null || echo unknown))"
 elif [ -n "$KSU" ]; then
     log_msg "- Environment: KernelSU (UID=$(id -u 2>/dev/null || echo unknown))"
 else

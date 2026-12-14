@@ -47,6 +47,7 @@
         <package android:name="com.google.android.youtube" />
         <package android:name="com.google.android.projection.gearhead" />
         <package android:name="com.fhrz.axeron" />
+        <package android:name="com.foxygen.manager" />
         <intent>
             <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />
         </intent>
