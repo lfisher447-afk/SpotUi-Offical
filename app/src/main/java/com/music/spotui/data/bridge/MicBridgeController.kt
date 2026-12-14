@@ -643,12 +643,15 @@ object MicBridgeController {
         }
     }
 
-    fun copyLogsToClipboard(context: Context): Boolean = runCatching {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
-        cm.setPrimaryClip(ClipData.newPlainText("SpotUI CODM Bridge Logs", buildFullBridgeReport(context)))
-        DevConsoleManager.logInfo("MicBridge", "Copied full bridge diagnostics & logs to clipboard")
-        true
-    }.getOrDefault(false)
+    fun copyLogsToClipboard(context: Context): Boolean {
+        return runCatching {
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                ?: return@runCatching false
+            cm.setPrimaryClip(ClipData.newPlainText("SpotUI CODM Bridge Logs", buildFullBridgeReport(context)))
+            DevConsoleManager.logInfo("MicBridge", "Copied full bridge diagnostics & logs to clipboard")
+            true
+        }.getOrDefault(false)
+    }
 
     private fun sendPatch(patch: JSONObject) {
         scope.launch {

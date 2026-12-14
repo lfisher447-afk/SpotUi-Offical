@@ -220,35 +220,40 @@ object MultiEngineTranslationRouter {
         sourceLang: String,
         targetLang: String,
         config: TranslationConfigState,
-    ): Pair<String, String>? = when (backend) {
-        TranslationEngineBackend.HYBRID_CASCADE -> null
-        TranslationEngineBackend.GAMING_LEXICON -> {
-            if (targetLang != "en") null
-            else GamingCalloutLexicon.lookupSmart(text, sourceLang)?.let { it.englishMeaning to it.detectedLangCode }
-        }
-        TranslationEngineBackend.MLKIT_OFFLINE -> {
-            if (sourceLang == "auto") return null
-            val (_, translated) = TranslationApi.translatePhrase(text, sourceLang, targetLang)
-            translated.takeIf { it.isNotBlank() && !it.equals(text, ignoreCase = true) }?.let { it to sourceLang }
-        }
-        TranslationEngineBackend.LINGVA_MIRROR -> {
-            val mirrors = (listOf(config.lingvaMirrorUrl) + lingvaFallbackMirrors).distinct()
-            var found: String? = null
-            for (mirror in mirrors) {
-                found = runCatching { queryLingva(mirror, text, sourceLang, targetLang) }.getOrNull()
-                if (!found.isNullOrBlank()) break
+    ): Pair<String, String>? {
+        return when (backend) {
+            TranslationEngineBackend.HYBRID_CASCADE -> null
+            TranslationEngineBackend.GAMING_LEXICON -> {
+                if (targetLang != "en") null
+                else GamingCalloutLexicon.lookupSmart(text, sourceLang)?.let { it.englishMeaning to it.detectedLangCode }
             }
-            found?.let { it to sourceLang }
+            TranslationEngineBackend.MLKIT_OFFLINE -> {
+                if (sourceLang == "auto") {
+                    null
+                } else {
+                    val (_, translated) = TranslationApi.translatePhrase(text, sourceLang, targetLang)
+                    translated.takeIf { it.isNotBlank() && !it.equals(text, ignoreCase = true) }?.let { it to sourceLang }
+                }
+            }
+            TranslationEngineBackend.LINGVA_MIRROR -> {
+                val mirrors = (listOf(config.lingvaMirrorUrl) + lingvaFallbackMirrors).distinct()
+                var found: String? = null
+                for (mirror in mirrors) {
+                    found = runCatching { queryLingva(mirror, text, sourceLang, targetLang) }.getOrNull()
+                    if (!found.isNullOrBlank()) break
+                }
+                found?.let { it to sourceLang }
+            }
+            TranslationEngineBackend.LIBRE_TRANSLATE -> queryLibreTranslate(
+                config.libreTranslateUrl,
+                config.libreApiKey,
+                text,
+                sourceLang,
+                targetLang,
+            )?.let { it to sourceLang }
+            TranslationEngineBackend.MYMEMORY_API -> queryMyMemory(text, sourceLang, targetLang)?.let { it to sourceLang }
+            TranslationEngineBackend.GOOGLE_GTX -> queryGoogleGtxWithSource(text, sourceLang, targetLang)
         }
-        TranslationEngineBackend.LIBRE_TRANSLATE -> queryLibreTranslate(
-            config.libreTranslateUrl,
-            config.libreApiKey,
-            text,
-            sourceLang,
-            targetLang,
-        )?.let { it to sourceLang }
-        TranslationEngineBackend.MYMEMORY_API -> queryMyMemory(text, sourceLang, targetLang)?.let { it to sourceLang }
-        TranslationEngineBackend.GOOGLE_GTX -> queryGoogleGtxWithSource(text, sourceLang, targetLang)
     }
 
     internal fun parseLingvaJson(body: String): String? = runCatching {
@@ -273,32 +278,34 @@ object MultiEngineTranslationRouter {
 
     internal fun parseGoogleGtxJson(body: String): String? = parseGoogleGtxRich(body)?.first
 
-    private fun parseGoogleGtxRich(body: String): Pair<String, String>? = runCatching {
-        val trimmed = body.trim()
-        if (trimmed.startsWith("{")) {
-            val obj = JSONObject(trimmed)
-            val sentences = obj.optJSONArray("sentences") ?: return null
-            val sb = StringBuilder()
-            for (i in 0 until sentences.length()) {
-                val chunk = sentences.optJSONObject(i)?.optString("trans").orEmpty()
-                sb.append(chunk)
+    private fun parseGoogleGtxRich(body: String): Pair<String, String>? {
+        return runCatching {
+            val trimmed = body.trim()
+            if (trimmed.startsWith("{")) {
+                val obj = JSONObject(trimmed)
+                val sentences = obj.optJSONArray("sentences") ?: return@runCatching null
+                val sb = StringBuilder()
+                for (i in 0 until sentences.length()) {
+                    val chunk = sentences.optJSONObject(i)?.optString("trans").orEmpty()
+                    sb.append(chunk)
+                }
+                val trans = sb.toString().trim()
+                val detected = obj.optString("src", "").trim().lowercase(Locale.US)
+                if (trans.isNotEmpty()) trans to detected else null
+            } else {
+                val root = JSONArray(trimmed)
+                val sentences = root.optJSONArray(0) ?: return@runCatching null
+                val sb = StringBuilder()
+                for (i in 0 until sentences.length()) {
+                    val chunk = sentences.optJSONArray(i)?.optString(0).orEmpty()
+                    sb.append(chunk)
+                }
+                val trans = sb.toString().trim()
+                val detected = root.optString(2, "").trim().lowercase(Locale.US)
+                if (trans.isNotEmpty()) trans to detected else null
             }
-            val trans = sb.toString().trim()
-            val detected = obj.optString("src", "").trim().lowercase(Locale.US)
-            if (trans.isNotEmpty()) trans to detected else null
-        } else {
-            val root = JSONArray(trimmed)
-            val sentences = root.optJSONArray(0) ?: return null
-            val sb = StringBuilder()
-            for (i in 0 until sentences.length()) {
-                val chunk = sentences.optJSONArray(i)?.optString(0).orEmpty()
-                sb.append(chunk)
-            }
-            val trans = sb.toString().trim()
-            val detected = root.optString(2, "").trim().lowercase(Locale.US)
-            if (trans.isNotEmpty()) trans to detected else null
-        }
-    }.getOrNull()
+        }.getOrNull()
+    }
 
     private fun queryLingva(
         mirrorBaseUrl: String,
