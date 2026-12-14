@@ -66,10 +66,10 @@ jobs:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
-      - name: Ensure Android Build-Tools 36.0.0, NDK 27.3 & CMake 3.31
+      - name: Ensure Android SDK 36, Build-Tools 36.0.0, NDK 27.3 & CMake 3.31
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
-            if [ ! -d "${ANDROID_HOME}/build-tools/36.0.0" ] || [ ! -d "${ANDROID_HOME}/ndk/27.3.13750724" ] || [ ! -d "${ANDROID_HOME}/cmake/3.31.6" ]; then
+            if [ ! -d "${ANDROID_HOME}/platforms/android-36" ] || [ ! -d "${ANDROID_HOME}/build-tools/36.0.0" ] || [ ! -d "${ANDROID_HOME}/ndk/27.3.13750724" ] || [ ! -d "${ANDROID_HOME}/cmake/3.31.6" ]; then
               yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
                 "platforms;android-36" \
                 "build-tools;36.0.0" \
@@ -89,8 +89,12 @@ jobs:
       - name: Run unit tests across all modules
         run: |
           chmod +x gradlew
-          ./gradlew :spotify:test :innertube:testDebugUnitTest :app:testDebugUnitTest \
-            --no-daemon --parallel --build-cache --max-workers=4 --console=plain
+          if ! ./gradlew :spotify:test :innertube:testDebugUnitTest :app:testDebugUnitTest \
+            --no-daemon --parallel --build-cache --max-workers=4 --console=plain; then
+            rm -rf ~/.gradle/caches/modules-2/metadata-* ~/.gradle/caches/modules-2/files-2.1/com.google.devtools.ksp || true
+            ./gradlew :spotify:test :innertube:testDebugUnitTest :app:testDebugUnitTest \
+              --no-daemon --parallel --refresh-dependencies --max-workers=4 --console=plain
+          fi
 
       - name: Upload test reports on failure
         if: failure()
@@ -127,10 +131,10 @@ jobs:
           cache-provider: basic
           cache-read-only: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/master' }}
 
-      - name: Ensure Android Build-Tools 36.0.0, NDK 27.3 & CMake 3.31
+      - name: Ensure Android SDK 36, Build-Tools 36.0.0, NDK 27.3 & CMake 3.31
         run: |
           if [ -n "${ANDROID_HOME:-}" ] && [ -x "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" ]; then
-            if [ ! -d "${ANDROID_HOME}/build-tools/36.0.0" ] || [ ! -d "${ANDROID_HOME}/ndk/27.3.13750724" ] || [ ! -d "${ANDROID_HOME}/cmake/3.31.6" ]; then
+            if [ ! -d "${ANDROID_HOME}/platforms/android-36" ] || [ ! -d "${ANDROID_HOME}/build-tools/36.0.0" ] || [ ! -d "${ANDROID_HOME}/ndk/27.3.13750724" ] || [ ! -d "${ANDROID_HOME}/cmake/3.31.6" ]; then
               yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" \
                 "platforms;android-36" \
                 "build-tools;36.0.0" \
@@ -151,8 +155,12 @@ jobs:
       - name: Assemble Release APK
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleRelease \
-            --no-daemon --parallel --build-cache --max-workers=4 --console=plain
+          if ! ./gradlew :app:assembleRelease \
+            --no-daemon --parallel --build-cache --max-workers=4 --console=plain; then
+            rm -rf ~/.gradle/caches/modules-2/metadata-* ~/.gradle/caches/modules-2/files-2.1/com.google.devtools.ksp || true
+            ./gradlew :app:assembleRelease \
+              --no-daemon --parallel --refresh-dependencies --max-workers=4 --console=plain
+          fi
 
       - name: Verify APK signature, package & checksum
         id: package
