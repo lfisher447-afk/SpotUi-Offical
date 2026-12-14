@@ -17,7 +17,7 @@ import java.io.FileReader
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.security.MessageDigest
 
 /**
@@ -220,7 +220,7 @@ object FilterListUpdater {
         var reader: BufferedReader? = null
         
         try {
-            val url = URL(urlString)
+            val url = URI(urlString).toURL()
             connection = url.openConnection() as HttpURLConnection
             connection.apply {
                 connectTimeout = TIMEOUT_MS

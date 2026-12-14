@@ -2,6 +2,7 @@ package com.music.spotui.engine
 
 import okhttp3.Interceptor
 import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.json.JSONObject
 
 /**
@@ -33,11 +34,11 @@ class ContentFilterInterceptor : Interceptor {
                     json.put("items", newItems)
                 }
                 
-                val newBody = okhttp3.ResponseBody.create(contentType, json.toString())
+                val newBody = json.toString().toResponseBody(contentType)
                 return response.newBuilder().body(newBody).build()
             } catch (e: Exception) {
                 // If it's not JSON or parsing fails, just return original
-                val newBody = okhttp3.ResponseBody.create(contentType, bodyString)
+                val newBody = bodyString.toResponseBody(contentType)
                 return response.newBuilder().body(newBody).build()
             }
         }

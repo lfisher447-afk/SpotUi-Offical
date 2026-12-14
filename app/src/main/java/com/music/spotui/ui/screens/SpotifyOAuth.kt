@@ -18,7 +18,7 @@ import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
-import java.net.URL
+import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -222,7 +222,7 @@ object SpotifyOAuth {
             "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
         }
 
-        val conn = (URL(TOKEN_URL).openConnection() as HttpURLConnection).apply {
+        val conn = (URI(TOKEN_URL).toURL().openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             doOutput = true
             connectTimeout = 15_000

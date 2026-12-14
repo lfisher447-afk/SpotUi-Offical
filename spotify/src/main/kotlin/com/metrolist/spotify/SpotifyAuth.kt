@@ -7,7 +7,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.floor
@@ -186,7 +186,7 @@ object SpotifyAuth {
     }
 
     private fun httpGet(urlString: String, extraHeaders: Map<String, String>): String {
-        val connection = URL(urlString).openConnection() as HttpURLConnection
+        val connection = URI(urlString).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "GET"
             connection.instanceFollowRedirects = true

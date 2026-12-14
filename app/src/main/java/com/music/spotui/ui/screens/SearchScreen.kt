@@ -30,16 +30,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
+import androidx.compose.material.icons.automirrored.filled.PlaylistAddCheck
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.PlaylistAddCheck
-import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
-import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -377,7 +377,7 @@ fun SumUpSearchScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Default.TrendingUp,
+                            imageVector = Icons.AutoMirrored.Filled.TrendingUp,
                             contentDescription = null,
                             tint = AppPalette,
                             modifier = Modifier.size(16.dp),
@@ -977,7 +977,7 @@ fun SearchSongRow(
                         .testTag("search_play_next_${song.id}"),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.QueueMusic,
+                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
                         contentDescription = "Play Next",
                         tint = Color(0xFFB3B3B3),
                         modifier = Modifier.size(20.dp),
@@ -1002,7 +1002,7 @@ fun SearchSongRow(
                         .testTag("search_save_in_${song.id}"),
                 ) {
                     Icon(
-                        imageVector = if (isInAnyLocalPlaylist) Icons.Default.PlaylistAddCheck else Icons.Default.PlaylistAdd,
+                        imageVector = if (isInAnyLocalPlaylist) Icons.AutoMirrored.Filled.PlaylistAddCheck else Icons.AutoMirrored.Filled.PlaylistAdd,
                         contentDescription = "Add to playlist",
                         tint = if (isInAnyLocalPlaylist) AppPalette else Color(0xFFB3B3B3),
                         modifier = Modifier.size(22.dp),

@@ -264,8 +264,12 @@ fun PlayerScreen(navController: NavController) {
             ) {
                 dw.attributes = attrs
             }
-            dw.statusBarColor = android.graphics.Color.TRANSPARENT
-            dw.navigationBarColor = android.graphics.Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                dw.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                dw.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
 
             val w = activityWindow.decorView.width
             val h = activityWindow.decorView.height

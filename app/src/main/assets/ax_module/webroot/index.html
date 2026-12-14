@@ -1071,13 +1071,15 @@
   });
   el("btnRestartAudio").addEventListener("click", async () => {
     const dir = await resolveModDir();
-    await execCmd(`echo "RESTART_AUDIO" | nc 127.0.0.1 8765 2>/dev/null || MODPATH="${dir}" sh "${dir}/service.sh"`, dir);
+    const port = Number((lastStateJson && lastStateJson.ipc_port) || (lastLiveJson && lastLiveJson.ipc_port) || 8765) || 8765;
+    await execCmd(`printf 'RESTART_AUDIO\\n' | nc -w 1 127.0.0.1 ${port} 2>/dev/null || MODPATH="${dir}" sh "${dir}/service.sh"`, dir);
     setTimeout(refreshAll, 600);
     showToast("AudioPolicy rebuild requested");
   });
   el("btnClearLog").addEventListener("click", async () => {
     const dir = await resolveModDir();
-    await execCmd(`: > "${dir}/bridge.log"`, dir);
+    const port = Number((lastStateJson && lastStateJson.ipc_port) || (lastLiveJson && lastLiveJson.ipc_port) || 8765) || 8765;
+    await execCmd(`printf 'CLEAR_LOGS\\n' | nc -w 1 127.0.0.1 ${port} 2>/dev/null || true; : > "${dir}/bridge.log"`, dir);
     refreshAll();
   });
 

@@ -1,6 +1,7 @@
 package com.music.spotui.util
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import java.io.File
@@ -151,7 +152,15 @@ object AppDiagnostics {
 
     private fun buildLaunchMessage(context: Context): String {
         val packageInfo = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(0L),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.getPackageInfo(context.packageName, 0)
+            }
         }.getOrNull()
         val version = packageInfo?.versionName ?: "unknown"
         return "Launch: version=$version sdk=${Build.VERSION.SDK_INT} device=${Build.MANUFACTURER.take(32)} ${Build.MODEL.take(48)}"

@@ -1,7 +1,9 @@
 package com.music.spotui.data.export
 
 import android.content.Context
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.security.keystore.KeyGenParameterSpec
@@ -2772,6 +2774,14 @@ object NovaAcExportManager {
     )
 
     internal fun appVersion(context: Context): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                context.packageName,
+                PackageManager.PackageInfoFlags.of(0L),
+            ).versionName
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }
     }.getOrNull().orEmpty().ifBlank { "unknown" }
 }

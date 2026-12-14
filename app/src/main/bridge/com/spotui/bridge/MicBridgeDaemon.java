@@ -425,6 +425,7 @@ public final class MicBridgeDaemon {
     }
 
     @SuppressLint("PrivateApi")
+    @SuppressWarnings("deprecation")
     private void initContextAndAudioManager() {
         try {
             if (Looper.getMainLooper() == null) {

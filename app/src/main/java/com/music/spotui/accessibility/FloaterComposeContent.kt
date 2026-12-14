@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.automirrored.rounded.VolumeMute
@@ -65,7 +66,6 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -715,7 +715,7 @@ internal fun FloaterExpressiveConsole(
                                     modifier = Modifier.size(48.dp).testTag("floater_sidebar_compact_toggle"),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.MenuOpen,
+                                        imageVector = Icons.AutoMirrored.Rounded.MenuOpen,
                                         contentDescription = "Toggle Sidebar Width",
                                         tint = cs.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp),

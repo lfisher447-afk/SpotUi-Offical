@@ -32,20 +32,41 @@ object DefaultLinkHelper {
             false
         } else {
             val testIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/55T3HvQKuTr6N57mMoIgMc"))
-            val resolveInfo = context.packageManager.resolveActivity(testIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.resolveActivity(
+                    testIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                context.packageManager.resolveActivity(testIntent, PackageManager.MATCH_DEFAULT_ONLY)
+            }
             resolveInfo?.activityInfo?.packageName == context.packageName
         }
     }.getOrDefault(false)
 
     fun isOfficialSpotifyInstalled(context: Context): Boolean = runCatching {
-        context.packageManager.getPackageInfo("com.spotify.music", 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo("com.spotify.music", PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo("com.spotify.music", 0)
+        }
         true
     }.getOrDefault(false)
 
     fun getCurrentDefaultHandlerApp(context: Context): HandlerAppInfo? = runCatching {
         val testIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/55T3HvQKuTr6N57mMoIgMc"))
         val pm = context.packageManager ?: return@runCatching null
-        val resolveInfo = pm.resolveActivity(testIntent, PackageManager.MATCH_DEFAULT_ONLY) ?: return@runCatching null
+        val resolveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.resolveActivity(
+                testIntent,
+                PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            pm.resolveActivity(testIntent, PackageManager.MATCH_DEFAULT_ONLY)
+        } ?: return@runCatching null
         val activityInfo = resolveInfo.activityInfo ?: return@runCatching null
         val targetPackage = activityInfo.packageName ?: return@runCatching null
 
@@ -56,7 +77,12 @@ object DefaultLinkHelper {
         }
 
         val appLabel = runCatching {
-            val appInfo = pm.getApplicationInfo(targetPackage, 0)
+            val appInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                pm.getApplicationInfo(targetPackage, PackageManager.ApplicationInfoFlags.of(0L))
+            } else {
+                @Suppress("DEPRECATION")
+                pm.getApplicationInfo(targetPackage, 0)
+            }
             pm.getApplicationLabel(appInfo).toString()
         }.getOrDefault(targetPackage)
 

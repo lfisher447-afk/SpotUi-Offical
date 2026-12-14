@@ -2,6 +2,7 @@ package com.music.spotui.util
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.util.Log
@@ -131,7 +132,15 @@ object CrashHandler {
             appendLine("----------------- APPLICATION INFO -----------------")
             if (context != null) {
                 val packageInfo = runCatching {
-                    context.packageManager.getPackageInfo(context.packageName, 0)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        context.packageManager.getPackageInfo(
+                            context.packageName,
+                            PackageManager.PackageInfoFlags.of(0L),
+                        )
+                    } else {
+                        @Suppress("DEPRECATION")
+                        context.packageManager.getPackageInfo(context.packageName, 0)
+                    }
                 }.getOrNull()
                 appendLine("Package Name:        ${context.packageName}")
                 appendLine("Version Name:        ${packageInfo?.versionName ?: "unknown"}")

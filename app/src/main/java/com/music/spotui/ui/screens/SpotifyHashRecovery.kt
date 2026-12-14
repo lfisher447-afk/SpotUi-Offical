@@ -11,7 +11,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
+import java.net.URI
 import java.util.concurrent.atomic.AtomicBoolean
 
 private const val HASH_STORE_FILE = "spotify_learned_hashes.json"
@@ -54,7 +54,7 @@ internal fun installSpotifyHashRecovery(context: Context) {
 }
 
 private suspend fun fetchText(url: String): String = withContext(Dispatchers.IO) {
-    val connection = URL(url).openConnection() as HttpURLConnection
+    val connection = URI(url).toURL().openConnection() as HttpURLConnection
     try {
         connection.connectTimeout = 15_000
         connection.readTimeout = 20_000
