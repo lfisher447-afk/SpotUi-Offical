@@ -1,0 +1,162 @@
+package com.music.spotui.data.bridge
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+object AxModulePackager {
+    const val AX_MANAGER_PACKAGE = "com.fhrz.axeron"
+    const val MODULE_ASSET_DIR = "ax_module"
+    const val MODULE_ZIP_FILENAME = "SpotUI-AudioMicBridge-v1.0.zip"
+
+    data class ExportedModuleZip(
+        val fileName: String,
+        val displayPath: String,
+        val byteSize: Long,
+        val contentUri: Uri?,
+    )
+
+    fun isAxManagerInstalled(context: Context): Boolean = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(
+                AX_MANAGER_PACKAGE,
+                PackageManager.PackageInfoFlags.of(0L),
+            )
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(AX_MANAGER_PACKAGE, 0)
+        }
+        true
+    }.getOrDefault(false)
+
+    fun openAxManager(context: Context): Boolean {
+        val launchIntent = context.packageManager.getLaunchIntentForPackage(AX_MANAGER_PACKAGE)
+            ?: return false
+        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching {
+            context.startActivity(launchIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    suspend fun exportModuleZipToDownloads(context: Context): Result<ExportedModuleZip> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val app = context.applicationContext
+                val tempZip = File(app.cacheDir, MODULE_ZIP_FILENAME)
+                if (tempZip.exists()) tempZip.delete()
+
+                val assetFiles = collectAssetRelativePaths(app, MODULE_ASSET_DIR)
+                require(assetFiles.isNotEmpty()) {
+                    "AxManager module assets ($MODULE_ASSET_DIR) missing from APK"
+                }
+
+                ZipOutputStream(FileOutputStream(tempZip).buffered()).use { zos ->
+                    val buffer = ByteArray(16 * 1024)
+                    for (relPath in assetFiles.sorted()) {
+                        val fullAssetPath = "$MODULE_ASSET_DIR/$relPath"
+                        val entry = ZipEntry(relPath).apply {
+                            time = System.currentTimeMillis()
+                        }
+                        zos.putNextEntry(entry)
+                        app.assets.open(fullAssetPath).use { input ->
+                            while (true) {
+                                val n = input.read(buffer)
+                                if (n <= 0) break
+                                zos.write(buffer, 0, n)
+                            }
+                        }
+                        zos.closeEntry()
+                    }
+                }
+
+                val zipBytes = tempZip.length()
+                require(zipBytes > 0L) { "Generated empty module archive" }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val resolver = app.contentResolver
+                    val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+                    runCatching {
+                        resolver.delete(
+                            collection,
+                            "${MediaStore.Downloads.DISPLAY_NAME} = ?",
+                            arrayOf(MODULE_ZIP_FILENAME),
+                        )
+                    }
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, MODULE_ZIP_FILENAME)
+                        put(MediaStore.Downloads.MIME_TYPE, "application/zip")
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    val itemUri = resolver.insert(collection, values)
+                        ?: error("MediaStore.Downloads rejected $MODULE_ZIP_FILENAME")
+                    try {
+                        resolver.openOutputStream(itemUri, "w")?.use { out ->
+                            tempZip.inputStream().use { inp -> inp.copyTo(out) }
+                        } ?: error("Unable to open Downloads output stream")
+                        values.clear()
+                        values.put(MediaStore.Downloads.IS_PENDING, 0)
+                        resolver.update(itemUri, values, null, null)
+                        ExportedModuleZip(
+                            fileName = MODULE_ZIP_FILENAME,
+                            displayPath = "Downloads/$MODULE_ZIP_FILENAME",
+                            byteSize = zipBytes,
+                            contentUri = itemUri,
+                        )
+                    } catch (t: Throwable) {
+                        runCatching { resolver.delete(itemUri, null, null) }
+                        throw t
+                    } finally {
+                        tempZip.delete()
+                    }
+                } else {
+                    val dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: app.filesDir
+                    if (!dir.exists()) dir.mkdirs()
+                    val destFile = File(dir, MODULE_ZIP_FILENAME)
+                    tempZip.copyTo(destFile, overwrite = true)
+                    tempZip.delete()
+                    ExportedModuleZip(
+                        fileName = MODULE_ZIP_FILENAME,
+                        displayPath = destFile.absolutePath,
+                        byteSize = destFile.length(),
+                        contentUri = Uri.fromFile(destFile),
+                    )
+                }
+            }
+        }
+
+    private fun collectAssetRelativePaths(context: Context, rootDir: String): List<String> {
+        val out = mutableListOf<String>()
+        fun walk(assetSubPath: String, relPrefix: String) {
+            val children = runCatching { context.assets.list(assetSubPath) }.getOrNull() ?: return
+            if (children.isEmpty()) {
+                if (relPrefix.isNotEmpty()) out.add(relPrefix)
+                return
+            }
+            for (child in children) {
+                val nextAsset = "$assetSubPath/$child"
+                val nextRel = if (relPrefix.isEmpty()) child else "$relPrefix/$child"
+                val sub = runCatching { context.assets.list(nextAsset) }.getOrNull()
+                if (sub != null && sub.isNotEmpty()) {
+                    walk(nextAsset, nextRel)
+                } else {
+                    out.add(nextRel)
+                }
+            }
+        }
+        walk(rootDir, "")
+        return out
+    }
+}

@@ -254,6 +254,7 @@ private val settingsQuickTopics = listOf(
     SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export", SettingsSideTab.TURBO),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM),
     SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM),
+    SettingsQuickTopic("AxManager Mic Bridge", "axeron axmanager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -4188,6 +4189,14 @@ fun SettingsScreen(navController: NavController) {
             }
             }
             }
+            }
+            if (showTab(SettingsSideTab.SYSTEM)) {
+                item(key = "system_ax_audio_bridge") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        SectionTitle("AxManager AudioMicBridge")
+                        com.music.spotui.ui.screens.settings.AudioBridgeSettingsCard()
+                    }
+                }
             }
             if (showAdvancedSections && showTab(SettingsSideTab.SYSTEM)) {
             item(key = "system_backup_export") {

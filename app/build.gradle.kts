@@ -214,3 +214,86 @@ dependencies {
     //core library desugaring (required by :innertube)
     coreLibraryDesugaring(libs.desugaring)
 }
+
+val compileBridgeDex by tasks.registering {
+    group = "build"
+    description = "Compiles privileged MicBridgeDaemon.java into app/src/main/assets/ax_module/bridge.dex"
+
+    val bridgeSourceDir = layout.projectDirectory.dir("src/main/bridge")
+    val bridgeJavaFile = bridgeSourceDir.file("com/spotui/bridge/MicBridgeDaemon.java")
+    val classesOutDir = layout.buildDirectory.dir("bridge/classes")
+    val dexWorkDir = layout.buildDirectory.dir("bridge/dex")
+    val targetAssetDex = layout.projectDirectory.file("src/main/assets/ax_module/bridge.dex")
+
+    inputs.file(bridgeJavaFile)
+    outputs.file(targetAssetDex)
+
+    doLast {
+        val sdkDir = android.sdkDirectory
+        val androidJar = File(sdkDir, "platforms/${android.compileSdkVersion}/android.jar")
+        require(androidJar.exists()) { "android.jar not found at ${androidJar.absolutePath}" }
+
+        val buildToolsDir = File(sdkDir, "build-tools/${android.buildToolsVersion}")
+        val isWindows = System.getProperty("os.name").lowercase().contains("win")
+        val d8Executable = File(buildToolsDir, if (isWindows) "d8.bat" else "d8")
+        require(d8Executable.exists()) { "d8 executable not found at ${d8Executable.absolutePath}" }
+
+        val classesDir = classesOutDir.get().asFile
+        val dexDir = dexWorkDir.get().asFile
+        classesDir.deleteRecursively()
+        dexDir.deleteRecursively()
+        classesDir.mkdirs()
+        dexDir.mkdirs()
+
+        val javacBin = File(System.getProperty("java.home"), if (isWindows) "bin/javac.exe" else "bin/javac")
+            .takeIf { it.exists() }?.absolutePath ?: "javac"
+
+        val javacProc = ProcessBuilder(
+            javacBin,
+            "--release", "11",
+            "-Xlint:none",
+            "-classpath", androidJar.absolutePath,
+            "-d", classesDir.absolutePath,
+            bridgeJavaFile.asFile.absolutePath,
+        ).redirectErrorStream(true).start()
+        val javacLog = javacProc.inputStream.bufferedReader().readText()
+        val javacExit = javacProc.waitFor()
+        if (javacExit != 0) {
+            throw GradleException("javac failed for MicBridgeDaemon ($javacExit):\n$javacLog")
+        }
+
+        val classFiles = classesDir.walkTopDown()
+            .filter { it.isFile && it.extension == "class" }
+            .map { it.absolutePath }
+            .toList()
+        require(classFiles.isNotEmpty()) { "No .class files emitted for MicBridgeDaemon" }
+
+        val d8Cmd = mutableListOf(
+            d8Executable.absolutePath,
+            "--min-api", "26",
+            "--lib", androidJar.absolutePath,
+            "--output", dexDir.absolutePath,
+        )
+        d8Cmd.addAll(classFiles)
+
+        val d8Proc = ProcessBuilder(d8Cmd).redirectErrorStream(true).start()
+        val d8Log = d8Proc.inputStream.bufferedReader().readText()
+        val d8Exit = d8Proc.waitFor()
+        if (d8Exit != 0) {
+            throw GradleException("d8 failed for MicBridgeDaemon ($d8Exit):\n$d8Log")
+        }
+
+        val generatedDex = File(dexDir, "classes.dex")
+        require(generatedDex.exists()) { "d8 did not produce ${generatedDex.absolutePath}" }
+
+        val destDex = targetAssetDex.asFile
+        destDex.parentFile?.mkdirs()
+        generatedDex.copyTo(destDex, overwrite = true)
+        logger.lifecycle("Built AxManager bridge.dex -> ${destDex.absolutePath} (${destDex.length()} bytes)")
+    }
+}
+
+tasks.matching { it.name == "preBuild" }.configureEach {
+    dependsOn(compileBridgeDex)
+}
+

@@ -22,11 +22,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -97,6 +102,7 @@ fun SavedInSheet(
     val membership = remember { mutableStateMapOf<String, Boolean>() }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
+    var playlistFilter by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var isCreatingPlaylist by remember { mutableStateOf(false) }
 
@@ -234,6 +240,47 @@ fun SavedInSheet(
                 }
             }
 
+            if (localPlaylists.size + remotePlaylists.orEmpty().size >= 3) {
+                OutlinedTextField(
+                    value = playlistFilter,
+                    onValueChange = { playlistFilter = it },
+                    placeholder = { Text("Find a playlist…", color = Color(0xFF8E95A4), fontSize = 13.sp) },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SpotifyGreen) },
+                    trailingIcon = {
+                        if (playlistFilter.isNotEmpty()) {
+                            IconButton(onClick = { playlistFilter = "" }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear filter", tint = Color.White)
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SpotifyGreen,
+                        unfocusedBorderColor = Color(0xFF2E323D),
+                        focusedContainerColor = Color(0xFF22242A),
+                        unfocusedContainerColor = Color(0xFF22242A),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp)
+                        .testTag("saved_in_playlist_filter_input"),
+                )
+            }
+
+            val cleanFilter = playlistFilter.trim()
+            val visibleLocalPlaylists = remember(localPlaylists, cleanFilter) {
+                if (cleanFilter.isBlank()) localPlaylists
+                else localPlaylists.filter { it.name.contains(cleanFilter, ignoreCase = true) }
+            }
+            val visibleRemotePlaylists = remember(remotePlaylists, cleanFilter) {
+                val list = remotePlaylists.orEmpty()
+                if (cleanFilter.isBlank()) list
+                else list.filter { it.name.contains(cleanFilter, ignoreCase = true) }
+            }
+
             LazyColumn(modifier = Modifier.heightIn(max = 420.dp)) {
                 // ── Liked Songs ──
                 item {
@@ -275,8 +322,8 @@ fun SavedInSheet(
                 }
 
                 // ── Local Playlists ──
-                items(localPlaylists.size, key = { "local_${localPlaylists[it].id}" }) { index ->
-                    val pl = localPlaylists[index]
+                items(visibleLocalPlaylists.size, key = { "local_${visibleLocalPlaylists[it].id}" }) { index ->
+                    val pl = visibleLocalPlaylists[index]
                     val saved = membership[pl.id] ?: LocalPlaylistPref.isSongInPlaylist(context, pl.id, song.id, song.spotifyTrackId)
                     SavedInRow(
                         name = pl.name,
@@ -330,7 +377,7 @@ fun SavedInSheet(
                 }
 
                 // ── Remote Spotify Playlists ──
-                val remoteList = remotePlaylists.orEmpty()
+                val remoteList = visibleRemotePlaylists
                 items(remoteList.size, key = { "remote_${remoteList[it].id}" }) { i ->
                     val pl = remoteList[i]
                     LaunchedEffect(pl.id, song.spotifyTrackId) {
@@ -468,3 +515,179 @@ private fun SavedInRow(
         }
     }
 }
+
+/**
+ * Batch "Add N songs to playlist" bottom sheet used from multi-select mode in playlists
+ * and queue actions. Supports creating a new local playlist or appending with deduplication.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalGlideComposeApi::class)
+@Composable
+fun BatchSavedInSheet(
+    songs: List<SongsModel>,
+    context: Context,
+    onDismiss: () -> Unit,
+) {
+    if (songs.isEmpty()) {
+        onDismiss()
+        return
+    }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var localPlaylists by remember { mutableStateOf(LocalPlaylistPref.getLocalPlaylists(context)) }
+    var creating by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf("") }
+
+    fun createAndAdd() {
+        val name = newName.trim().ifBlank { "My Playlist (${songs.size})" }
+        LocalPlaylistPref.createPlaylistWithSongs(context, name, songs)
+        Api.HomeCache.library = null
+        UiSoundEngine.playToggleSound(context, true)
+        android.widget.Toast.makeText(
+            context,
+            "Created '$name' with ${songs.size} track(s)",
+            android.widget.Toast.LENGTH_SHORT,
+        ).show()
+        onDismiss()
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF1A1A1A),
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp, 4.dp, 20.dp, 8.dp),
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Add ${songs.size} track${if (songs.size == 1) "" else "s"} to playlist",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Duplicate tracks already in target playlist are skipped automatically",
+                        color = Color(0xFF9EA6B8),
+                        fontSize = 11.sp,
+                    )
+                }
+                Text(
+                    "New playlist",
+                    color = SpotifyGreen,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clickable { creating = true }
+                        .padding(8.dp),
+                )
+            }
+
+            if (creating) {
+                TextField(
+                    value = newName,
+                    onValueChange = { newName = it },
+                    singleLine = true,
+                    placeholder = { Text("Playlist name", color = Color.Gray) },
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { createAndAdd() }),
+                    colors = TextFieldDefaults.colors(
+                        focusedContainerColor = Color(0xFF2A2A2A),
+                        unfocusedContainerColor = Color(0xFF2A2A2A),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                        cursorColor = SpotifyGreen,
+                        focusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent,
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp, 4.dp, 20.dp, 8.dp)
+                        .clip(RoundedCornerShape(8.dp)),
+                )
+                Row(modifier = Modifier.padding(20.dp, 4.dp, 20.dp, 12.dp)) {
+                    Text(
+                        "Create & Add",
+                        color = SpotifyGreen,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { createAndAdd() },
+                    )
+                    Spacer(Modifier.width(24.dp))
+                    Text(
+                        "Cancel",
+                        color = Color.Gray,
+                        fontSize = 14.sp,
+                        modifier = Modifier.clickable { creating = false; newName = "" },
+                    )
+                }
+            }
+
+            if (localPlaylists.size >= 3) {
+                OutlinedTextField(
+                    value = filter,
+                    onValueChange = { filter = it },
+                    placeholder = { Text("Filter playlists…", color = Color(0xFF8E95A4), fontSize = 13.sp) },
+                    singleLine = true,
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = SpotifyGreen) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SpotifyGreen,
+                        unfocusedBorderColor = Color(0xFF2E323D),
+                        focusedContainerColor = Color(0xFF22242A),
+                        unfocusedContainerColor = Color(0xFF22242A),
+                        focusedTextColor = Color.White,
+                        unfocusedTextColor = Color.White,
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                )
+            }
+
+            val visible = remember(localPlaylists, filter) {
+                val f = filter.trim()
+                if (f.isBlank()) localPlaylists else localPlaylists.filter { it.name.contains(f, ignoreCase = true) }
+            }
+
+            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                items(visible.size, key = { "batch_local_${visible[it].id}" }) { index ->
+                    val pl = visible[index]
+                    SavedInRow(
+                        name = pl.name,
+                        subtitle = "${pl.songs.size} song${if (pl.songs.size == 1) "" else "s"}",
+                        saved = false,
+                        isLocal = true,
+                        cover = {
+                            GlideImage(
+                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(4.dp)),
+                                model = pl.coverUri,
+                                contentScale = ContentScale.Crop,
+                                failure = placeholder(R.drawable.placeholder),
+                                loading = placeholder(R.drawable.placeholder),
+                                contentDescription = pl.name,
+                            )
+                        },
+                    ) {
+                        val res = LocalPlaylistPref.addSongsToPlaylist(context, pl.id, songs)
+                        localPlaylists = LocalPlaylistPref.getLocalPlaylists(context)
+                        Api.HomeCache.library = null
+                        UiSoundEngine.playToggleSound(context, true)
+                        val msg = buildString {
+                            append("Added ${res.addedCount} track(s) to '${pl.name}'")
+                            if (res.skippedDuplicates > 0) append(" (${res.skippedDuplicates} already present)")
+                        }
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        onDismiss()
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.padding(10.dp))
+        }
+    }
+}
+

@@ -26,8 +26,11 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
@@ -40,6 +43,8 @@ import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.AlertDialog
@@ -291,6 +296,8 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
     var menuSong by remember { mutableStateOf<com.music.spotui.data.entity.SongsModel?>(null) }
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showRenameDialog by remember { mutableStateOf(false) }
+    var showAddSongsSheet by remember { mutableStateOf(false) }
+    var batchPlaylistSongs by remember { mutableStateOf<List<com.music.spotui.data.entity.SongsModel>?>(null) }
 
     if (showRenameDialog) {
         val currentName = playlist.name.ifBlank { playlistName }
@@ -617,6 +624,29 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
         )
     }
 
+    if (showAddSongsSheet) {
+        com.music.spotui.ui.components.AddSongsToPlaylistSheet(
+            playlistId = playlistId,
+            playlistName = playlist.name.ifBlank { playlistName }.ifBlank { "Playlist" },
+            existingSongs = songs,
+            playlistViewModel = playlistViewModel,
+            context = context,
+            onSongsAdded = { playlistViewModel.reloadPlaylist(playlistId) },
+            onDismiss = { showAddSongsSheet = false },
+        )
+    }
+
+    batchPlaylistSongs?.let { batchSongs ->
+        com.music.spotui.ui.components.BatchSavedInSheet(
+            songs = batchSongs,
+            context = context,
+            onDismiss = {
+                batchPlaylistSongs = null
+                playlistViewModel.reloadPlaylist(playlistId)
+            },
+        )
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxSize()
@@ -668,6 +698,19 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                         }
                     },
                     actions = {
+                        val isLocalTop = playlistId.startsWith("local_pl_")
+                        if (isLocalTop && !selectionMode) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = "Add songs to playlist",
+                                tint = AppPalette,
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { showAddSongsSheet = true }
+                                    .padding(11.dp),
+                            )
+                        }
                         if (songs.isNotEmpty()) {
                             Text(
                                 text = if (selectionMode) "Done" else "Select",
@@ -683,7 +726,7 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                             Box {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "NovaAc Options",
+                                    contentDescription = "Playlist Options",
                                     tint = Color.White,
                                     modifier = Modifier
                                         .clickable { showNovaAcMenu = true }
@@ -694,6 +737,40 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                                     onDismissRequest = { showNovaAcMenu = false },
                                     modifier = Modifier.background(Color(0xFF282828))
                                 ) {
+                                    if (isLocalTop) {
+                                        DropdownMenuItem(
+                                            text = { Text("Add songs", color = Color.White) },
+                                            onClick = {
+                                                showNovaAcMenu = false
+                                                showAddSongsSheet = true
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text("Duplicate playlist", color = Color.White) },
+                                            onClick = {
+                                                showNovaAcMenu = false
+                                                val copyName = "${playlist.name.ifBlank { playlistName }} (Copy)"
+                                                val copied = com.music.spotui.data.preferences.LocalPlaylistPref.duplicatePlaylist(context, playlistId, copyName)
+                                                if (copied != null) {
+                                                    com.music.spotui.data.api.Api.HomeCache.library = null
+                                                    android.widget.Toast.makeText(context, "Created '${copied.name}'", android.widget.Toast.LENGTH_SHORT).show()
+                                                    navController.navigate(com.music.spotui.ui.navigation.playlistRoute(copied.id, copied.name))
+                                                }
+                                            }
+                                        )
+                                    } else {
+                                        DropdownMenuItem(
+                                            text = { Text("Save as Editable Local Playlist", color = Color.White) },
+                                            onClick = {
+                                                showNovaAcMenu = false
+                                                val localName = playlist.name.ifBlank { playlistName }.ifBlank { "Saved Playlist" }
+                                                val saved = com.music.spotui.data.preferences.LocalPlaylistPref.createPlaylistWithSongs(context, localName, songs)
+                                                com.music.spotui.data.api.Api.HomeCache.library = null
+                                                android.widget.Toast.makeText(context, "Saved '${saved.name}' locally", android.widget.Toast.LENGTH_SHORT).show()
+                                                navController.navigate(com.music.spotui.ui.navigation.playlistRoute(saved.id, saved.name))
+                                            }
+                                        )
+                                    }
                                     DropdownMenuItem(
                                         text = { Text("Multi-select tracks", color = Color.White) },
                                         onClick = {
@@ -798,7 +875,7 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                         }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(20.dp, 4.dp, 0.dp, 0.dp)
+                            modifier = Modifier.padding(20.dp, 4.dp, 20.dp, 0.dp)
                         ) {
                             if (playlistId.startsWith("local_pl_")) {
                                 Icon(
@@ -823,6 +900,33 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                                     fontWeight = FontWeight.Medium
                                 )
                             }
+                        }
+                        val totalDurationText = remember(songs) {
+                            val totalSec = songs.sumOf { (it.durationMs / 1000L).coerceAtLeast(0L) }
+                            val hrs = totalSec / 3600L
+                            val mins = (totalSec % 3600L) / 60L
+                            when {
+                                hrs > 0 -> "${hrs}h ${mins}m"
+                                mins > 0 -> "${mins}m"
+                                else -> ""
+                            }
+                        }
+                        val offlineTrackCount = remember(songs) {
+                            songs.count { com.music.spotui.data.preferences.isDownloaded(context, it.id.toString()) }
+                        }
+                        if (songs.isNotEmpty()) {
+                            val statsLine = buildString {
+                                append("${songs.size} track${if (songs.size == 1) "" else "s"}")
+                                if (totalDurationText.isNotBlank()) append(" · $totalDurationText")
+                                if (offlineTrackCount > 0) append(" · $offlineTrackCount offline")
+                            }
+                            Text(
+                                text = statsLine,
+                                color = Color(0xFF9EA6B8),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(20.dp, 2.dp, 20.dp, 4.dp),
+                            )
                         }
 
                         Row(
@@ -938,7 +1042,30 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                                             contentDescription = "Shuffle play",
                                         )
                                         if (playlistId.startsWith("local_pl_")) {
-                                            Spacer(modifier = Modifier.width(18.dp))
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0xFF232732))
+                                                    .clickable { showAddSongsSheet = true }
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Add,
+                                                    contentDescription = "Add songs",
+                                                    tint = AppPalette,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text(
+                                                    text = "Add",
+                                                    color = Color.White,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.width(14.dp))
                                             Icon(
                                                 imageVector = Icons.Default.Delete,
                                                 contentDescription = "Delete Playlist",
@@ -950,6 +1077,20 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                                                         indication = null,
                                                     ) { showDeleteDialog = true }
                                             )
+                                        }
+                                    } else if (playlistId.startsWith("local_pl_")) {
+                                        Button(
+                                            onClick = { showAddSongsSheet = true },
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = AppPalette,
+                                                contentColor = Color.Black,
+                                            ),
+                                            shape = RoundedCornerShape(20.dp),
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                        ) {
+                                            Icon(Icons.Default.Add, contentDescription = "Add songs", modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Add songs", fontSize = 13.sp, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -1100,53 +1241,185 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                     }
                 }
 
+                if (songs.isEmpty() && playlistId.startsWith("local_pl_") && songsResp is Response.Success) {
+                    item {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 20.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(Color(0xFF191C24))
+                                .padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Text(
+                                text = "This playlist is empty",
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = "Search tracks or pick directly from your Liked Songs, Downloads, and History.",
+                                color = Color(0xFF9EA6B8),
+                                fontSize = 12.sp,
+                            )
+                            Button(
+                                onClick = { showAddSongsSheet = true },
+                                colors = ButtonDefaults.buttonColors(containerColor = AppPalette, contentColor = Color.Black),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Add songs now", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 if (selectionMode) {
                     item {
                         val selectedSongs = songs.filter { trackSelectionId(it) in selectedTrackIds }
-                        Row(
+                        val isLocalSelection = playlistId.startsWith("local_pl_")
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp, vertical = 4.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(Color(0xFF20252A))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text(
-                                "${selectedSongs.size} selected",
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                if (selectedSongs.size == filteredSongs.size && filteredSongs.isNotEmpty()) "Clear" else "Select all",
-                                color = AppPalette,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable {
-                                    selectedTrackIds = if (selectedSongs.size == filteredSongs.size) {
-                                        emptySet()
-                                    } else {
-                                        filteredSongs.map(::trackSelectionId).toSet()
-                                    }
-                                },
-                            )
-                            Text(
-                                "Export selected .NovaAc",
-                                color = if (selectedSongs.isEmpty()) Color.Gray else AppPalette,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.clickable(enabled = selectedSongs.isNotEmpty()) {
-                                    // Selected exports share the same streaming writer as the complete
-                                    // playlist. This keeps one chosen subset in one archive without ever
-                                    // accumulating its audio payloads in a ByteArray.
-                                    novaAcSongsOverride = selectedSongs
-                                    novaAcExportName = playlist.name.ifBlank { playlistName }.ifBlank { "Playlist archive" } + " selection"
-                                    showNovaAcExportConfig = true
-                                },
-                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Text(
+                                    "${selectedSongs.size} selected",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    if (selectedSongs.size == filteredSongs.size && filteredSongs.isNotEmpty()) "Clear" else "Select all",
+                                    color = AppPalette,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.clickable {
+                                        selectedTrackIds = if (selectedSongs.size == filteredSongs.size) {
+                                            emptySet()
+                                        } else {
+                                            filteredSongs.map(::trackSelectionId).toSet()
+                                        }
+                                    },
+                                )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    "Play Next",
+                                    color = if (selectedSongs.isEmpty()) Color.Gray else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2C3240))
+                                        .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                            selectedSongs.asReversed().forEach { playerViewModel.playNext(it) }
+                                            android.widget.Toast.makeText(context, "${selectedSongs.size} track(s) set to play next", android.widget.Toast.LENGTH_SHORT).show()
+                                            selectionMode = false
+                                            selectedTrackIds = emptySet()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
+                                Text(
+                                    "Queue",
+                                    color = if (selectedSongs.isEmpty()) Color.Gray else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2C3240))
+                                        .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                            playlistViewModel.addAllToQueue(selectedSongs)
+                                            android.widget.Toast.makeText(context, "Added ${selectedSongs.size} track(s) to queue", android.widget.Toast.LENGTH_SHORT).show()
+                                            selectionMode = false
+                                            selectedTrackIds = emptySet()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
+                                Text(
+                                    "+ Playlist",
+                                    color = if (selectedSongs.isEmpty()) Color.Gray else AppPalette,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2C3240))
+                                        .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                            batchPlaylistSongs = selectedSongs
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
+                                Text(
+                                    "Download",
+                                    color = if (selectedSongs.isEmpty()) Color.Gray else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2C3240))
+                                        .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                            SongPlayer.downloadAll(selectedSongs, context)
+                                            android.widget.Toast.makeText(context, "Downloading ${selectedSongs.size} track(s)…", android.widget.Toast.LENGTH_SHORT).show()
+                                            selectionMode = false
+                                            selectedTrackIds = emptySet()
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
+                                if (isLocalSelection) {
+                                    Text(
+                                        "Remove",
+                                        color = if (selectedSongs.isEmpty()) Color.Gray else Color(0xFFFF8A8A),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFF3A2326))
+                                            .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                                val removed = com.music.spotui.data.preferences.LocalPlaylistPref.removeSongsFromPlaylist(context, playlistId, selectedSongs)
+                                                com.music.spotui.data.api.Api.HomeCache.library = null
+                                                playlistViewModel.reloadPlaylist(playlistId)
+                                                selectedTrackIds = emptySet()
+                                                selectionMode = false
+                                                android.widget.Toast.makeText(context, "Removed $removed track(s)", android.widget.Toast.LENGTH_SHORT).show()
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                                    )
+                                }
+                                Text(
+                                    "Export .NovaAc",
+                                    color = if (selectedSongs.isEmpty()) Color.Gray else AppPalette,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF2C3240))
+                                        .clickable(enabled = selectedSongs.isNotEmpty()) {
+                                            novaAcSongsOverride = selectedSongs
+                                            novaAcExportName = playlist.name.ifBlank { playlistName }.ifBlank { "Playlist archive" } + " selection"
+                                            showNovaAcExportConfig = true
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 7.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1244,7 +1517,41 @@ fun PlaylistScreen(navController: NavController, playlistId: String, playlistNam
                                     maxLines = 1
                                 )
                             }
-                            if (!selectionMode) {
+                            val canReorderLocal = selectionMode &&
+                                playlistId.startsWith("local_pl_") &&
+                                currentSort == PlaylistSortOption.DATE &&
+                                !isDescending &&
+                                searchQuery.isBlank()
+                            if (canReorderLocal) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowUp,
+                                        contentDescription = "Move up",
+                                        tint = if (index > 0) Color.White else Color(0xFF555555),
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clickable(enabled = index > 0) {
+                                                if (com.music.spotui.data.preferences.LocalPlaylistPref.moveSongInPlaylist(context, playlistId, index, index - 1)) {
+                                                    playlistViewModel.reloadPlaylist(playlistId)
+                                                }
+                                            }
+                                            .padding(6.dp),
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = "Move down",
+                                        tint = if (index < filteredSongs.lastIndex) Color.White else Color(0xFF555555),
+                                        modifier = Modifier
+                                            .size(36.dp)
+                                            .clickable(enabled = index < filteredSongs.lastIndex) {
+                                                if (com.music.spotui.data.preferences.LocalPlaylistPref.moveSongInPlaylist(context, playlistId, index, index + 1)) {
+                                                    playlistViewModel.reloadPlaylist(playlistId)
+                                                }
+                                            }
+                                            .padding(6.dp),
+                                    )
+                                }
+                            } else if (!selectionMode) {
                                 Icon(
                                     imageVector = Icons.Default.MoreVert,
                                     contentDescription = "Options for ${song.title}",

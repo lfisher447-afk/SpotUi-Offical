@@ -87,6 +87,14 @@ class PlayerViewModel @Inject constructor(private val currentSongState: CurrentS
         currentSongState.updateQueue(q)
     }
 
+    fun deduplicateQueue(): Int = currentSongState.deduplicateQueue()
+
+    fun shuffleUpcoming(): Int = currentSongState.shuffleUpcoming()
+
+    fun trimPlayedHistory(): Int = currentSongState.trimPlayedHistory()
+
+    fun clearUpcoming(): Int = currentSongState.clearUpcoming()
+
 
     val shuffleState = currentSongState.shuffle
     val repeatState = currentSongState.repeat

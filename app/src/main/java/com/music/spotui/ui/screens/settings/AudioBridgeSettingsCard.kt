@@ -1,0 +1,461 @@
+package com.music.spotui.ui.screens.settings
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.music.spotui.data.bridge.AxModulePackager
+import com.music.spotui.data.bridge.MicBridgeController
+import com.music.spotui.ui.theme.AppPalette
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+@Composable
+fun AudioBridgeSettingsCard(
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val isAxInstalled by MicBridgeController.isAxManagerInstalled.collectAsStateWithLifecycle()
+    val isModuleInstalled by MicBridgeController.isModuleInstalled.collectAsStateWithLifecycle()
+    val isDaemonRunning by MicBridgeController.isDaemonRunning.collectAsStateWithLifecycle()
+    val isRoutingEnabled by MicBridgeController.isRoutingEnabled.collectAsStateWithLifecycle()
+    val isPolicyActive by MicBridgeController.isPolicyActive.collectAsStateWithLifecycle()
+    val musicGain by MicBridgeController.musicGain.collectAsStateWithLifecycle()
+    val mixRealMic by MicBridgeController.mixRealMic.collectAsStateWithLifecycle()
+    val sampleRateHz by MicBridgeController.sampleRateHz.collectAsStateWithLifecycle()
+    val daemonPid by MicBridgeController.daemonPid.collectAsStateWithLifecycle()
+    val lastError by MicBridgeController.lastError.collectAsStateWithLifecycle()
+    val recentLogs by MicBridgeController.recentLogs.collectAsStateWithLifecycle()
+
+    var isExportingZip by remember { mutableStateOf(false) }
+    var lastExportedPath by remember { mutableStateOf<String?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        MicBridgeController.refreshStatus(context)
+    }
+
+    val (badgeLabel, badgeBg, badgeFg) = when {
+        isDaemonRunning && isPolicyActive && isRoutingEnabled -> Triple(
+            "ACTIVE · ${sampleRateHz / 1000} kHz",
+            Color(0x2A1ED760),
+            Color(0xFF1ED760),
+        )
+        isDaemonRunning && !lastError.isNullOrBlank() -> Triple(
+            "HAL ERROR",
+            Color(0x2AFF6B6B),
+            Color(0xFFFF8A8A),
+        )
+        isDaemonRunning -> Triple(
+            "STANDBY",
+            Color(0x2AFFB74D),
+            Color(0xFFFFCA7A),
+        )
+        isAxInstalled -> Triple(
+            "AXMANAGER READY",
+            Color(0x2A64B5F6),
+            Color(0xFF90CAF9),
+        )
+        else -> Triple(
+            "OFFLINE",
+            Color(0x22FFFFFF),
+            Color(0xFFB3B3B3),
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color(0xFF181B24))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(AppPalette.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.GraphicEq,
+                    contentDescription = "AudioMicBridge",
+                    tint = AppPalette,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "AxManager Music-to-Mic Bridge",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Routes SpotUI audio into system microphone input (One UI / Shizuku / Root)",
+                    color = Color(0xFFA0A8B8),
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                )
+            }
+            Surface(
+                color = badgeBg,
+                shape = RoundedCornerShape(999.dp),
+                border = BorderStroke(1.dp, badgeFg.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = badgeLabel,
+                    color = badgeFg,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Button(
+                enabled = !isExportingZip,
+                onClick = {
+                    isExportingZip = true
+                    scope.launch {
+                        AxModulePackager.exportModuleZipToDownloads(context)
+                            .onSuccess { exported ->
+                                lastExportedPath = exported.displayPath
+                                Toast.makeText(
+                                    context,
+                                    "Saved ${exported.fileName} to Downloads (${exported.byteSize / 1024} KB)",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                            .onFailure { err ->
+                                Toast.makeText(
+                                    context,
+                                    "Failed to export module ZIP: ${err.message}",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        isExportingZip = false
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AppPalette,
+                    contentColor = Color.Black,
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1.25f)
+                    .heightIn(min = 48.dp)
+                    .testTag("download_ax_bridge_zip_button"),
+            ) {
+                if (isExportingZip) {
+                    CircularProgressIndicator(
+                        color = Color.Black,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = "Download Module ZIP",
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isExportingZip) "Packing…" else "Download Module (.ZIP)",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    val opened = AxModulePackager.openAxManager(context)
+                    if (!opened) {
+                        Toast.makeText(
+                            context,
+                            "AxManager (com.fhrz.axeron) not installed. Flash ${AxModulePackager.MODULE_ZIP_FILENAME} inside AxManager/Shizuku or Root.",
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                },
+                border = BorderStroke(1.dp, Color(0xFF343B4D)),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("open_ax_manager_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = "Open AxManager",
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(5.dp))
+                Text("AxManager", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+
+        lastExportedPath?.let { savedPath ->
+            Text(
+                text = "Saved to $savedPath — flash inside AxManager → Plugins → Install from storage.",
+                color = Color(0xFF8EE9C0),
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+        }
+
+        HorizontalDivider(color = Color(0xFF272B38))
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Mic,
+                contentDescription = null,
+                tint = if (isRoutingEnabled) AppPalette else Color(0xFF8C94A6),
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Send Music to Mic", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = if (isDaemonRunning) {
+                        "Injects SpotUI audio into voice & mic capture apps"
+                    } else {
+                        "Flash & enable AxManager plugin to activate daemon (IPC :8765)"
+                    },
+                    color = Color(0xFF9EA6B8),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = isRoutingEnabled,
+                onCheckedChange = { MicBridgeController.setRoutingEnabled(it) },
+                modifier = Modifier.testTag("mic_bridge_routing_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppPalette,
+                    uncheckedThumbColor = Color(0xFFB3B3B3),
+                    uncheckedTrackColor = Color(0xFF333333),
+                ),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Mix Voice Mic + Music", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Keep your real microphone voice blended with SpotUI music",
+                    color = Color(0xFF9EA6B8),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = mixRealMic,
+                onCheckedChange = { MicBridgeController.setMixRealMic(it) },
+                modifier = Modifier.testTag("mic_bridge_mix_mic_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppPalette,
+                    uncheckedThumbColor = Color(0xFFB3B3B3),
+                    uncheckedTrackColor = Color(0xFF333333),
+                ),
+            )
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Music Feed Volume", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "${(musicGain * 100f).roundToInt()}%",
+                    color = AppPalette,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Slider(
+                value = musicGain,
+                onValueChange = { MicBridgeController.setMusicGain(it) },
+                valueRange = 0f..1f,
+                colors = SliderDefaults.colors(
+                    thumbColor = AppPalette,
+                    activeTrackColor = AppPalette,
+                    inactiveTrackColor = Color(0xFF2D3242),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mic_bridge_gain_slider"),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF12141C))
+                .clickable {
+                    showDiagnostics = !showDiagnostics
+                    MicBridgeController.refreshStatus(context)
+                }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (isDaemonRunning) {
+                    "Daemon PID $daemonPid · Port 8765"
+                } else if (isModuleInstalled) {
+                    "Module files found · Daemon stopped"
+                } else {
+                    "Daemon status & HAL diagnostics"
+                },
+                color = Color(0xFFB3BAC8),
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = { MicBridgeController.refreshStatus(context) },
+                modifier = Modifier
+                    .size(40.dp)
+                    .testTag("mic_bridge_refresh_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Refresh Bridge Status",
+                    tint = AppPalette,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Icon(
+                imageVector = if (showDiagnostics) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                contentDescription = if (showDiagnostics) "Collapse diagnostics" else "Expand diagnostics",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showDiagnostics,
+            enter = expandVertically(),
+            exit = shrinkVertically(),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF0E1016))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                lastError?.let { err ->
+                    Text(
+                        text = err,
+                        color = Color(0xFFFF8A8A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                if (isDaemonRunning) {
+                    TextButton(
+                        onClick = { MicBridgeController.restartAudioPolicy() },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Rebuild AudioPolicy Pipeline", color = AppPalette, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                val logBody = if (recentLogs.isEmpty()) {
+                    "No daemon IPC logs yet. Install SpotUI-AudioMicBridge-v1.0.zip in AxManager (UID 2000 Shizuku or Root) and start the module."
+                } else {
+                    recentLogs.takeLast(12).joinToString("\n")
+                }
+                Text(
+                    text = logBody,
+                    color = Color(0xFFC0C8D6),
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 14.sp,
+                )
+            }
+        }
+    }
+}

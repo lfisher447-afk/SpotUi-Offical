@@ -228,6 +228,20 @@ class CurrentSongState @Inject constructor(
         return curIdx
     }
 
+    /** Clears all upcoming items after the currently active track without interrupting playback. */
+    fun clearUpcoming(): Int {
+        val q = _queue.value
+        if (q.size <= 1) return 0
+        val curIdx = q.indexOfFirst { it.id == _songId.value }
+            .let { if (it >= 0) it else _songIndex.value }
+            .coerceIn(0, q.lastIndex)
+        val removed = (q.size - 1 - curIdx).coerceAtLeast(0)
+        if (removed <= 0) return 0
+        updateQueue(q.subList(0, curIdx + 1))
+        _songIndex.value = curIdx
+        return removed
+    }
+
     private val _isResolving: MutableState<Boolean> = mutableStateOf(false)
     val isResolving: State<Boolean> get() = _isResolving
 

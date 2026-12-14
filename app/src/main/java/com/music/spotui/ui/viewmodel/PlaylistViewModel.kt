@@ -62,6 +62,35 @@ class PlaylistViewModel @Inject constructor(
 
     private var playlistKey: String? = null
 
+    private val _candidateSongs: MutableStateFlow<Response<List<SongsModel>>> =
+        MutableStateFlow(Response.Success(emptyList()))
+    val candidateSongs: StateFlow<Response<List<SongsModel>>> = _candidateSongs
+
+    private var candidateSearchJob: kotlinx.coroutines.Job? = null
+
+    fun searchCandidateTracks(query: String) {
+        candidateSearchJob?.cancel()
+        if (query.isBlank()) {
+            _candidateSongs.value = Response.Success(emptyList())
+            return
+        }
+        candidateSearchJob = viewModelScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(180)
+            repository.searchEverything(query).collect { res ->
+                _candidateSongs.value = when (res) {
+                    is Response.Loading -> Response.Loading()
+                    is Response.Error -> Response.Error(res.error)
+                    is Response.Success -> Response.Success(res.data.songs)
+                }
+            }
+        }
+    }
+
+    fun clearCandidateSearch() {
+        candidateSearchJob?.cancel()
+        _candidateSongs.value = Response.Success(emptyList())
+    }
+
     fun loadPlaylist(playlistId: String) {
         if (playlistKey == playlistId) return
         reloadPlaylist(playlistId)
