@@ -1,9 +1,11 @@
 package com.spotui.bridge;
 
 import android.annotation.SuppressLint;
+import android.app.Application;
 import android.content.AttributionSource;
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
@@ -25,6 +27,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.PrintWriter;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
@@ -49,9 +52,9 @@ public final class MicBridgeDaemon {
     private static final String TARGET_PACKAGE = "com.music.spotui";
     private static final String SHELL_PACKAGE = "com.android.shell";
     private static final int IPC_PORT = 8765;
-    private static final int MAX_LOG_RING = 100;
+    private static final int MAX_LOG_RING = 120;
 
-    // Hidden AOSP AudioMixingRule / AudioMix constants
+    // Hidden AOSP AudioMixingRule / AudioMix / AudioAttributes constants
     private static final int RULE_MATCH_ATTRIBUTE_USAGE = 0x1;
     private static final int RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2;
     private static final int RULE_MATCH_UID = 0x4;
@@ -59,6 +62,7 @@ public final class MicBridgeDaemon {
     private static final int MIX_ROLE_INJECTOR = 1;
     private static final int ROUTE_FLAG_RENDER = 0x1;
     private static final int ROUTE_FLAG_LOOP_BACK = 0x2;
+    private static final int USAGE_VIRTUAL_SOURCE_VALUE = 15;
 
     private final File modDir;
     private final File stateFile;
@@ -92,8 +96,7 @@ public final class MicBridgeDaemon {
 
     /**
      * Wraps system/package Context with an explicit UID-matched AttributionSource & opPackageName
-     * so Android 12–16 (API 31–36) AudioRecord/AudioPolicy checks accept UID 2000 (com.android.shell)
-     * instead of rejecting systemContext's "android" package identity.
+     * so Android 12–16 (API 31–36) AudioRecord/AudioTrack/AudioPolicy checks accept UID 2000 (com.android.shell).
      */
     private static final class ShellContextWrapper extends ContextWrapper {
         private final String effectivePkg;
@@ -140,6 +143,22 @@ public final class MicBridgeDaemon {
                 return attributionSource;
             }
             return super.getAttributionSource();
+        }
+    }
+
+    /**
+     * Attached to ActivityThread.mInitialApplication so AOSP helpers that read
+     * ActivityThread.currentApplication() / ActivityThread.currentAttributionSource()
+     * receive our valid ShellContextWrapper identity instead of null.
+     */
+    private static final class ShellApplication extends Application {
+        ShellApplication(Context base) {
+            attachBaseContext(base);
+        }
+
+        @Override
+        public Context getApplicationContext() {
+            return getBaseContext();
         }
     }
 
@@ -219,9 +238,10 @@ public final class MicBridgeDaemon {
         } catch (Throwable ignored) {
         }
 
+        Class<?> atClass = null;
+        Object at = null;
         try {
-            Class<?> atClass = Class.forName("android.app.ActivityThread");
-            Object at = null;
+            atClass = Class.forName("android.app.ActivityThread");
             try {
                 Method systemMain = atClass.getDeclaredMethod("systemMain");
                 at = systemMain.invoke(null);
@@ -245,6 +265,7 @@ public final class MicBridgeDaemon {
 
         if (systemContext != null) {
             policyContext = buildPrivilegedAudioContext(systemContext);
+            bindShellIdentityToActivityThread(atClass, at, policyContext);
             audioManager = (AudioManager) policyContext.getSystemService(Context.AUDIO_SERVICE);
             if (audioManager == null) {
                 audioManager = (AudioManager) systemContext.getSystemService(Context.AUDIO_SERVICE);
@@ -257,6 +278,53 @@ public final class MicBridgeDaemon {
         } else {
             lastError = "FATAL: Failed to acquire Android Context under UID " + Process.myUid();
             log(lastError);
+        }
+    }
+
+    @SuppressLint("PrivateApi")
+    private void bindShellIdentityToActivityThread(Class<?> atClass, Object at, Context shellCtx) {
+        if (atClass == null || at == null || shellCtx == null || Process.myUid() == 0) return;
+        try {
+            Field initAppField = atClass.getDeclaredField("mInitialApplication");
+            initAppField.setAccessible(true);
+            if (initAppField.get(at) == null) {
+                initAppField.set(at, new ShellApplication(shellCtx));
+            }
+        } catch (Throwable t) {
+            log("ActivityThread.mInitialApplication bind warning: " + rootCauseMessage(t));
+        }
+
+        try {
+            Field boundAppField = atClass.getDeclaredField("mBoundApplication");
+            boundAppField.setAccessible(true);
+            if (boundAppField.get(at) == null) {
+                ApplicationInfo shellInfo = null;
+                try {
+                    shellInfo = systemContext.getPackageManager().getApplicationInfo(SHELL_PACKAGE, 0);
+                } catch (Throwable ignored) {
+                }
+                if (shellInfo == null) {
+                    shellInfo = new ApplicationInfo();
+                    shellInfo.packageName = SHELL_PACKAGE;
+                    shellInfo.uid = Process.myUid();
+                }
+                Class<?> bindDataClass = Class.forName("android.app.ActivityThread$AppBindData");
+                Constructor<?> ctor = bindDataClass.getDeclaredConstructor();
+                ctor.setAccessible(true);
+                Object bindData = ctor.newInstance();
+
+                Field appInfoField = bindDataClass.getDeclaredField("appInfo");
+                appInfoField.setAccessible(true);
+                appInfoField.set(bindData, shellInfo);
+
+                Field procNameField = bindDataClass.getDeclaredField("processName");
+                procNameField.setAccessible(true);
+                procNameField.set(bindData, SHELL_PACKAGE);
+
+                boundAppField.set(at, bindData);
+            }
+        } catch (Throwable t) {
+            log("ActivityThread.mBoundApplication bind warning: " + rootCauseMessage(t));
         }
     }
 
@@ -405,6 +473,12 @@ public final class MicBridgeDaemon {
         }
     }
 
+    private static final class PipelineDiag {
+        String captureOutcome = "";
+        String injectOutcome = "";
+        String summary = "No AudioPolicy attempt completed";
+    }
+
     private synchronized void startAudioPipeline() {
         stopAudioPipeline();
         if (policyContext == null || audioManager == null) {
@@ -416,57 +490,55 @@ public final class MicBridgeDaemon {
             resolvedTargetUid = resolvePackageUid(TARGET_PACKAGE);
         }
 
-        // For MIX_ROLE_PLAYERS (capture), AOSP AudioPolicy.createAudioRecordSink calls
-        // AudioFormat.inChannelMaskFromOutChannelMask(mix.getFormat().getChannelMask()),
-        // which REQUIRES an OUT channel mask (CHANNEL_OUT_STEREO / CHANNEL_OUT_MONO).
+        // Mask matrix: {captureOutMask, injectMask}
+        // CHANNEL_IN_STEREO (0x0C) == CHANNEL_OUT_STEREO (0x0C).
         final int[][] maskPairs = new int[][]{
-                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_MONO},
                 {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_STEREO},
+                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO},
+                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_MONO},
+                {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_OUT_MONO},
                 {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO},
         };
         final int[] sampleRates = new int[]{48000, 44100, 16000};
+        final PipelineDiag diag = new PipelineDiag();
 
         boolean registered = false;
-        String lastStageFailure = "No AudioPolicy combination succeeded";
 
         outer:
         for (int rate : sampleRates) {
+            boolean[][] opts = new boolean[][]{
+                    {true, true, true, false},    // matchUid, dualRender, excludeSelf, combined
+                    {false, true, true, false},   // all USAGE_MEDIA, dualRender, excludeSelf, combined
+                    {false, true, false, true},   // split capture & inject AudioPolicies (dualRender)
+                    {false, false, false, true},  // split capture & inject AudioPolicies (loopback only)
+            };
             for (int[] masks : maskPairs) {
                 int capMask = masks[0];
                 int injMask = masks[1];
-
-                // 1) Preferred combined AudioPolicy (target UID + dual speaker render -> global)
-                boolean[][] opts = new boolean[][]{
-                        {true, true, true, false},   // matchUid, dualRender, excludeSelf, splitPolicy
-                        {false, true, true, false},  // all USAGE_MEDIA, dualRender, excludeSelf, combined
-                        {false, false, false, false},// all USAGE_MEDIA, loopback only, no exclude, combined
-                        {false, true, false, true},  // split capture & inject AudioPolicies (dualRender)
-                        {false, false, false, true}, // split capture & inject AudioPolicies (loopback only)
-                };
                 for (boolean[] opt : opts) {
                     if (opt[0] && resolvedTargetUid <= 0) continue;
-                    String err = tryRegisterPipeline(rate, capMask, injMask, opt[0], opt[1], opt[2], opt[3]);
-                    if (err == null) {
+                    if (tryRegisterPipeline(rate, capMask, injMask, opt[0], opt[1], opt[2], opt[3], diag)) {
                         activeSampleRate = rate;
                         registered = true;
                         break outer;
                     }
-                    lastStageFailure = err;
                 }
             }
-            // Last-chance direct REMOTE_SUBMIX sink + separate inject policy at this rate
-            String submixErr = tryDirectSubmixFallback(rate);
-            if (submixErr == null) {
+            // Inject-first & direct REMOTE_SUBMIX fallback at this rate
+            if (tryDirectSubmixFallback(rate, true, diag) || tryDirectSubmixFallback(rate, false, diag)) {
                 activeSampleRate = rate;
                 registered = true;
                 break;
             }
-            lastStageFailure = submixErr;
         }
 
         if (!registered) {
             lastError = "AudioPolicy failed under UID=" + Process.myUid()
-                    + " (" + policyContext.getOpPackageName() + "): " + lastStageFailure;
+                    + " (" + policyContext.getOpPackageName() + "): "
+                    + (diag.injectOutcome.isEmpty() ? diag.summary : diag.injectOutcome);
+            if (!diag.captureOutcome.isEmpty()) {
+                lastError += " | capture: " + diag.captureOutcome;
+            }
             log("ERROR: " + lastError);
             policyActive = false;
             return;
@@ -490,17 +562,15 @@ public final class MicBridgeDaemon {
                 + ", targetUid=" + resolvedTargetUid + ", mix_mic=" + mixRealMic + ", gain=" + gain + ")");
     }
 
-    /**
-     * @return null on success, or a diagnostic failure string on failure.
-     */
-    private String tryRegisterPipeline(
+    private boolean tryRegisterPipeline(
             int sampleRate,
             int captureOutMask,
-            int injectInMask,
+            int injectMask,
             boolean matchTargetUid,
             boolean dualRenderSpeaker,
             boolean excludeSelfUid,
-            boolean splitPolicies
+            boolean splitPolicies,
+            PipelineDiag diag
     ) {
         Object capPolicy = null;
         Object injPolicy = null;
@@ -516,60 +586,16 @@ public final class MicBridgeDaemon {
             Class<?> audioPolicyBuilderClass = Class.forName("android.media.audiopolicy.AudioPolicy$Builder");
 
             stage = "buildCaptureMix";
-            Object captureRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
-            invokeIfPresent(mixingRuleBuilderClass, captureRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
-
-            AudioAttributes mediaAttr = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build();
-            invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, mediaAttr);
-
-            if (matchTargetUid && resolvedTargetUid > 0) {
-                invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_UID, resolvedTargetUid);
-            }
-            Object captureRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(captureRuleBuilder);
-
-            AudioFormat captureFormat = new AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(captureOutMask)
-                    .build();
-
-            int captureFlags = dualRenderSpeaker ? (ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER) : ROUTE_FLAG_LOOP_BACK;
-            Object captureMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(captureRule);
-            audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(captureMixBuilder, captureFormat);
-            audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(captureMixBuilder, captureFlags);
-            Object captureMix = audioMixBuilderClass.getDeclaredMethod("build").invoke(captureMixBuilder);
+            Object captureMix = buildCaptureMix(
+                    mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                    sampleRate, captureOutMask, matchTargetUid, dualRenderSpeaker
+            );
 
             stage = "buildInjectMix";
-            Object injectRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
-            invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_INJECTOR);
-
-            AudioAttributes micAttr = buildCaptureAttr(MediaRecorder.AudioSource.MIC);
-            AudioAttributes commAttr = buildCaptureAttr(MediaRecorder.AudioSource.VOICE_COMMUNICATION);
-            if (micAttr != null) {
-                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, micAttr);
-            }
-            if (commAttr != null) {
-                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, commAttr);
-            }
-            if (excludeSelfUid) {
-                invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
-                        new Class[]{int.class, Object.class}, RULE_MATCH_UID, Process.myUid());
-            }
-
-            Object injectRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(injectRuleBuilder);
-
-            AudioFormat injectFormat = new AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(sampleRate)
-                    .setChannelMask(injectInMask)
-                    .build();
-
-            Object injectMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(injectRule);
-            audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(injectMixBuilder, injectFormat);
-            audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(injectMixBuilder, ROUTE_FLAG_LOOP_BACK);
-            Object injectMix = audioMixBuilderClass.getDeclaredMethod("build").invoke(injectMixBuilder);
+            Object injectMix = buildInjectMix(
+                    mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                    sampleRate, injectMask, true, true, excludeSelfUid
+            );
 
             Constructor<?> policyCtor = audioPolicyBuilderClass.getDeclaredConstructor(Context.class);
             Method addMix = audioPolicyBuilderClass.getDeclaredMethod("addMix", audioMixClass);
@@ -586,19 +612,25 @@ public final class MicBridgeDaemon {
 
                 int res = (Integer) regMethod.invoke(audioManager, capPolicy);
                 if (res != 0) {
-                    String msg = stage + " returned " + res;
-                    logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, false, msg);
-                    return msg;
+                    diag.summary = stage + " returned " + res;
+                    logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeaker, false, diag.summary);
+                    return false;
                 }
                 injPolicy = null;
 
-                stage = "createAudioRecordSink";
-                Method createSink = audioPolicyClass.getDeclaredMethod("createAudioRecordSink", audioMixClass);
-                candidateSink = (AudioRecord) createSink.invoke(capPolicy, captureMix);
+                stage = "obtainSink";
+                candidateSink = obtainSink(audioPolicyClass, capPolicy, captureMix, audioMixClass, sampleRate, captureOutMask, diag);
+                if (candidateSink == null) {
+                    cleanupPolicies(capPolicy, null, null, null);
+                    return false;
+                }
 
-                stage = "createAudioTrackSource";
-                Method createSource = audioPolicyClass.getDeclaredMethod("createAudioTrackSource", audioMixClass);
-                candidateInject = (AudioTrack) createSource.invoke(capPolicy, injectMix);
+                stage = "obtainInjectTrack";
+                candidateInject = obtainInjectSource(audioPolicyClass, capPolicy, injectMix, audioMixClass, sampleRate, injectMask, diag);
+                if (candidateInject == null) {
+                    cleanupPolicies(capPolicy, null, candidateSink, null);
+                    return false;
+                }
             } else {
                 stage = "registerCapturePolicy";
                 Object capBuilder = policyCtor.newInstance(policyContext);
@@ -607,14 +639,17 @@ public final class MicBridgeDaemon {
                 capPolicy = buildPolicy.invoke(capBuilder);
                 int res1 = (Integer) regMethod.invoke(audioManager, capPolicy);
                 if (res1 != 0) {
-                    String msg = stage + " returned " + res1;
-                    logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, true, msg);
-                    return msg;
+                    diag.captureOutcome = stage + " returned " + res1;
+                    diag.summary = diag.captureOutcome;
+                    return false;
                 }
 
-                stage = "createAudioRecordSink(split)";
-                Method createSink = audioPolicyClass.getDeclaredMethod("createAudioRecordSink", audioMixClass);
-                candidateSink = (AudioRecord) createSink.invoke(capPolicy, captureMix);
+                stage = "obtainSink(split)";
+                candidateSink = obtainSink(audioPolicyClass, capPolicy, captureMix, audioMixClass, sampleRate, captureOutMask, diag);
+                if (candidateSink == null) {
+                    cleanupPolicies(capPolicy, null, null, null);
+                    return false;
+                }
 
                 stage = "registerInjectPolicy";
                 Object injBuilder = policyCtor.newInstance(policyContext);
@@ -623,29 +658,18 @@ public final class MicBridgeDaemon {
                 injPolicy = buildPolicy.invoke(injBuilder);
                 int res2 = (Integer) regMethod.invoke(audioManager, injPolicy);
                 if (res2 != 0) {
+                    diag.injectOutcome = stage + " returned " + res2;
+                    diag.summary = diag.injectOutcome;
                     cleanupPolicies(capPolicy, injPolicy, candidateSink, null);
-                    String msg = stage + " returned " + res2;
-                    logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, true, msg);
-                    return msg;
+                    return false;
                 }
 
-                stage = "createAudioTrackSource(split)";
-                Method createSource = audioPolicyClass.getDeclaredMethod("createAudioTrackSource", audioMixClass);
-                candidateInject = (AudioTrack) createSource.invoke(injPolicy, injectMix);
-            }
-
-            stage = "verifyState";
-            if (candidateSink == null || candidateSink.getState() != AudioRecord.STATE_INITIALIZED) {
-                cleanupPolicies(capPolicy, injPolicy, candidateSink, candidateInject);
-                String msg = "sink uninitialized (state=" + (candidateSink == null ? "null" : candidateSink.getState()) + ")";
-                logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, splitPolicies, msg);
-                return msg;
-            }
-            if (candidateInject == null || candidateInject.getState() != AudioTrack.STATE_INITIALIZED) {
-                cleanupPolicies(capPolicy, injPolicy, candidateSink, candidateInject);
-                String msg = "injectTrack uninitialized (state=" + (candidateInject == null ? "null" : candidateInject.getState()) + ")";
-                logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, splitPolicies, msg);
-                return msg;
+                stage = "obtainInjectTrack(split)";
+                candidateInject = obtainInjectSource(audioPolicyClass, injPolicy, injectMix, audioMixClass, sampleRate, injectMask, diag);
+                if (candidateInject == null) {
+                    cleanupPolicies(capPolicy, injPolicy, candidateSink, null);
+                    return false;
+                }
             }
 
             stage = "startStreams";
@@ -656,29 +680,319 @@ public final class MicBridgeDaemon {
             this.activeInjectPolicy = injPolicy;
             this.loopbackSink = candidateSink;
             this.injectTrack = candidateInject;
-            this.activeCaptureChannels = (captureOutMask == AudioFormat.CHANNEL_OUT_STEREO) ? 2 : 1;
-            this.activeInjectChannels = (injectInMask == AudioFormat.CHANNEL_IN_STEREO) ? 2 : 1;
+            this.activeCaptureChannels = channelCountFromMask(captureOutMask);
+            this.activeInjectChannels = channelCountFromMask(injectMask);
             log("Registered AudioPolicy (" + (splitPolicies ? "split" : "combined")
                     + ", rate=" + sampleRate
                     + ", capCh=" + activeCaptureChannels
                     + ", injCh=" + activeInjectChannels
                     + ", uidMatch=" + matchTargetUid
                     + ", dualSpeaker=" + dualRenderSpeaker + ")");
-            return null;
+            return true;
         } catch (Throwable t) {
             String detail = "[" + stage + "] " + rootCauseMessage(t);
-            logAttempt(sampleRate, captureOutMask, injectInMask, matchTargetUid, dualRenderSpeaker, splitPolicies, detail);
+            diag.summary = detail;
+            logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeaker, splitPolicies, detail);
             cleanupPolicies(capPolicy, injPolicy, candidateSink, candidateInject);
-            return detail;
+            return false;
         }
     }
 
+    private Object buildCaptureMix(
+            Class<?> mixingRuleClass,
+            Class<?> mixingRuleBuilderClass,
+            Class<?> audioMixBuilderClass,
+            int sampleRate,
+            int captureOutMask,
+            boolean matchTargetUid,
+            boolean dualRenderSpeaker
+    ) throws Exception {
+        Object captureRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
+        invokeIfPresent(mixingRuleBuilderClass, captureRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
+
+        AudioAttributes mediaAttr = new AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .build();
+        invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, mediaAttr);
+
+        if (matchTargetUid && resolvedTargetUid > 0) {
+            invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_UID, resolvedTargetUid);
+        }
+        Object captureRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(captureRuleBuilder);
+
+        AudioFormat captureFormat = new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(captureOutMask)
+                .build();
+
+        int captureFlags = dualRenderSpeaker ? (ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER) : ROUTE_FLAG_LOOP_BACK;
+        Object captureMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(captureRule);
+        audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(captureMixBuilder, captureFormat);
+        audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(captureMixBuilder, captureFlags);
+        return audioMixBuilderClass.getDeclaredMethod("build").invoke(captureMixBuilder);
+    }
+
+    private Object buildInjectMix(
+            Class<?> mixingRuleClass,
+            Class<?> mixingRuleBuilderClass,
+            Class<?> audioMixBuilderClass,
+            int sampleRate,
+            int injectMask,
+            boolean includeMic,
+            boolean includeVoiceComm,
+            boolean excludeSelfUid
+    ) throws Exception {
+        Object injectRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
+        invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_INJECTOR);
+
+        if (includeMic) {
+            AudioAttributes micAttr = buildCaptureAttr(MediaRecorder.AudioSource.MIC);
+            if (micAttr != null) {
+                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, micAttr);
+            }
+        }
+        if (includeVoiceComm) {
+            AudioAttributes commAttr = buildCaptureAttr(MediaRecorder.AudioSource.VOICE_COMMUNICATION);
+            if (commAttr != null) {
+                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, commAttr);
+            }
+        }
+        if (excludeSelfUid) {
+            invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
+                    new Class[]{int.class, Object.class}, RULE_MATCH_UID, Process.myUid());
+        }
+
+        Object injectRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(injectRuleBuilder);
+
+        AudioFormat injectFormat = new AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(sampleRate)
+                .setChannelMask(injectMask)
+                .build();
+
+        Object injectMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(injectRule);
+        audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(injectMixBuilder, injectFormat);
+        audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(injectMixBuilder, ROUTE_FLAG_LOOP_BACK);
+        return audioMixBuilderClass.getDeclaredMethod("build").invoke(injectMixBuilder);
+    }
+
+    @SuppressLint("MissingPermission")
+    private AudioRecord obtainSink(
+            Class<?> audioPolicyClass,
+            Object policy,
+            Object captureMix,
+            Class<?> audioMixClass,
+            int sampleRate,
+            int captureOutMask,
+            PipelineDiag diag
+    ) {
+        String helperErr = "";
+        try {
+            Method createSink = audioPolicyClass.getDeclaredMethod("createAudioRecordSink", audioMixClass);
+            AudioRecord rec = (AudioRecord) createSink.invoke(policy, captureMix);
+            if (rec != null && rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                diag.captureOutcome = "OK(createAudioRecordSink)";
+                return rec;
+            }
+            helperErr = "createAudioRecordSink uninitialized";
+            if (rec != null) {
+                try { rec.release(); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable t) {
+            helperErr = rootCauseMessage(t);
+        }
+
+        // Manual AudioRecord builder using explicit ShellContextWrapper + mix registration address
+        String reg = getMixRegistration(captureMix);
+        int inMask = (captureOutMask == AudioFormat.CHANNEL_OUT_STEREO)
+                ? AudioFormat.CHANNEL_IN_STEREO
+                : AudioFormat.CHANNEL_IN_MONO;
+        String manualErr = "";
+        for (boolean withAddr : new boolean[]{true, false}) {
+            if (withAddr && (reg == null || reg.isEmpty())) continue;
+            try {
+                AudioRecord rec = buildManualSubmixAudioRecord(sampleRate, inMask, withAddr ? reg : null);
+                if (rec != null && rec.getState() == AudioRecord.STATE_INITIALIZED) {
+                    diag.captureOutcome = "OK(manualRecord, addr=" + (withAddr ? reg : "none") + ")";
+                    return rec;
+                }
+                if (rec != null) rec.release();
+            } catch (Throwable t) {
+                manualErr = rootCauseMessage(t);
+            }
+        }
+
+        diag.captureOutcome = helperErr + (manualErr.isEmpty() ? "" : "; manual: " + manualErr);
+        return null;
+    }
+
+    private AudioTrack obtainInjectSource(
+            Class<?> audioPolicyClass,
+            Object policy,
+            Object injectMix,
+            Class<?> audioMixClass,
+            int sampleRate,
+            int injectMask,
+            PipelineDiag diag
+    ) {
+        String helperErr = "";
+        try {
+            Method createSource = audioPolicyClass.getDeclaredMethod("createAudioTrackSource", audioMixClass);
+            AudioTrack trk = (AudioTrack) createSource.invoke(policy, injectMix);
+            if (trk != null && trk.getState() == AudioTrack.STATE_INITIALIZED) {
+                diag.injectOutcome = "OK(createAudioTrackSource)";
+                return trk;
+            }
+            helperErr = "createAudioTrackSource uninitialized";
+            if (trk != null) {
+                try { trk.release(); } catch (Throwable ignored) {}
+            }
+        } catch (Throwable t) {
+            helperErr = rootCauseMessage(t);
+        }
+
+        String reg = getMixRegistration(injectMix);
+        int outMask = toOutChannelMask(injectMask);
+        String manualErr = "";
+        for (boolean useSystemUsage : new boolean[]{true, false}) {
+            for (boolean withAddr : new boolean[]{true, false}) {
+                if (withAddr && (reg == null || reg.isEmpty())) continue;
+                try {
+                    AudioTrack trk = buildManualVirtualAudioTrack(sampleRate, outMask, withAddr ? reg : null, useSystemUsage);
+                    if (trk != null && trk.getState() == AudioTrack.STATE_INITIALIZED) {
+                        diag.injectOutcome = "OK(manualTrack, sysUsage=" + useSystemUsage + ", addr=" + (withAddr ? reg : "none") + ")";
+                        return trk;
+                    }
+                    if (trk != null) trk.release();
+                } catch (Throwable t) {
+                    manualErr = rootCauseMessage(t);
+                }
+            }
+        }
+
+        diag.injectOutcome = helperErr + (manualErr.isEmpty() ? "" : "; manualTrack: " + manualErr);
+        return null;
+    }
+
+    @SuppressLint("MissingPermission")
+    private AudioRecord buildManualSubmixAudioRecord(int sampleRate, int channelInMask, String mixReg) throws Exception {
+        int minBuf = AudioRecord.getMinBufferSize(sampleRate, channelInMask, AudioFormat.ENCODING_PCM_16BIT);
+        int channels = channelCountFromMask(channelInMask);
+        if (minBuf <= 0) minBuf = Math.max(4096, (sampleRate / 10) * 2 * channels);
+
+        AudioRecord.Builder recBuilder = new AudioRecord.Builder()
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelInMask)
+                        .build())
+                .setBufferSizeInBytes(Math.max(minBuf * 2, 8192));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && policyContext != null) {
+            recBuilder.setContext(policyContext);
+        }
+
+        AudioAttributes.Builder ab = new AudioAttributes.Builder();
+        boolean presetSet = false;
+        try {
+            Method m = AudioAttributes.Builder.class.getDeclaredMethod("setInternalCapturePreset", int.class);
+            m.invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX);
+            presetSet = true;
+        } catch (Throwable ignored) {
+            try {
+                Method m = AudioAttributes.Builder.class.getDeclaredMethod("setCapturePreset", int.class);
+                m.invoke(ab, MediaRecorder.AudioSource.REMOTE_SUBMIX);
+                presetSet = true;
+            } catch (Throwable ignored2) {
+            }
+        }
+        if (mixReg != null && !mixReg.isEmpty()) {
+            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag",
+                    new Class[]{String.class}, "addr=" + mixReg);
+        }
+        if (presetSet) {
+            try {
+                Method setAttrMethod = AudioRecord.Builder.class.getDeclaredMethod("setAudioAttributes", AudioAttributes.class);
+                setAttrMethod.invoke(recBuilder, ab.build());
+            } catch (Throwable ignored) {
+                recBuilder.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX);
+            }
+        } else {
+            recBuilder.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX);
+        }
+        return recBuilder.build();
+    }
+
+    private AudioTrack buildManualVirtualAudioTrack(int sampleRate, int outChannelMask, String mixReg, boolean useSystemUsage) throws Exception {
+        int minBuf = AudioTrack.getMinBufferSize(sampleRate, outChannelMask, AudioFormat.ENCODING_PCM_16BIT);
+        int channels = channelCountFromMask(outChannelMask);
+        if (minBuf <= 0) minBuf = Math.max(4096, (sampleRate / 10) * 2 * channels);
+
+        int virtualUsage = USAGE_VIRTUAL_SOURCE_VALUE;
+        try {
+            Field f = AudioAttributes.class.getDeclaredField("USAGE_VIRTUAL_SOURCE");
+            virtualUsage = f.getInt(null);
+        } catch (Throwable ignored) {
+        }
+
+        AudioAttributes.Builder ab = new AudioAttributes.Builder();
+        if (useSystemUsage) {
+            try {
+                Method setSysUsage = AudioAttributes.Builder.class.getDeclaredMethod("setSystemUsage", int.class);
+                setSysUsage.invoke(ab, virtualUsage);
+            } catch (Throwable t) {
+                ab.setUsage(virtualUsage);
+            }
+        } else {
+            ab.setUsage(virtualUsage);
+        }
+        if (mixReg != null && !mixReg.isEmpty()) {
+            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag",
+                    new Class[]{String.class}, "addr=" + mixReg);
+        }
+
+        AudioTrack.Builder tb = new AudioTrack.Builder()
+                .setAudioAttributes(ab.build())
+                .setAudioFormat(new AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(outChannelMask)
+                        .build())
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .setBufferSizeInBytes(Math.max(minBuf * 2, 8192));
+
+        invokeIfPresent(AudioTrack.Builder.class, tb, "setContext", new Class[]{Context.class}, policyContext);
+        return tb.build();
+    }
+
+    private String getMixRegistration(Object audioMix) {
+        if (audioMix == null) return null;
+        try {
+            Method m = audioMix.getClass().getDeclaredMethod("getRegistration");
+            Object v = m.invoke(audioMix);
+            return v != null ? v.toString() : null;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static int toOutChannelMask(int mask) {
+        if (mask == AudioFormat.CHANNEL_IN_STEREO || mask == AudioFormat.CHANNEL_OUT_STEREO) {
+            return AudioFormat.CHANNEL_OUT_STEREO;
+        }
+        return AudioFormat.CHANNEL_OUT_MONO;
+    }
+
+    private static int channelCountFromMask(int mask) {
+        return (mask == AudioFormat.CHANNEL_OUT_STEREO || mask == AudioFormat.CHANNEL_IN_STEREO) ? 2 : 1;
+    }
+
     /**
-     * Secondary fallback: registers the injector AudioPolicy for MIC/VOICE_COMMUNICATION and attempts
-     * to read system media output directly via REMOTE_SUBMIX AudioRecord with ShellContextWrapper.
+     * Secondary fallback: tests split capture & inject policies using both createAudioTrackSource
+     * and manual ShellContextWrapper AudioTrack/AudioRecord builders.
      */
     @SuppressLint("MissingPermission")
-    private String tryDirectSubmixFallback(int sampleRate) {
+    private boolean tryDirectSubmixFallback(int sampleRate, boolean registerInjectFirst, PipelineDiag diag) {
         Object capPolicy = null;
         Object injPolicy = null;
         AudioRecord submixSink = null;
@@ -697,105 +1011,113 @@ public final class MicBridgeDaemon {
             Method buildPolicy = audioPolicyBuilderClass.getDeclaredMethod("build");
             Method regMethod = AudioManager.class.getDeclaredMethod("registerAudioPolicy", audioPolicyClass);
 
-            // Capture rule with LOOP_BACK | RENDER
-            stage = "submixCapturePolicy";
-            Object captureRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
-            invokeIfPresent(mixingRuleBuilderClass, captureRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
-            invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_ATTRIBUTE_USAGE,
-                    new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build());
-            Object captureRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(captureRuleBuilder);
+            final int[] injectMaskCandidates = new int[]{
+                    AudioFormat.CHANNEL_IN_STEREO,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.CHANNEL_IN_MONO,
+            };
 
-            Object captureMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(captureRule);
-            audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(
-                    captureMixBuilder,
-                    new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                            .build()
-            );
-            audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class)
-                    .invoke(captureMixBuilder, ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER);
-            Object captureMix = audioMixBuilderClass.getDeclaredMethod("build").invoke(captureMixBuilder);
+            if (registerInjectFirst) {
+                for (int injMask : injectMaskCandidates) {
+                    Object injectMix = buildInjectMix(
+                            mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                            sampleRate, injMask, true, true, false
+                    );
+                    stage = "submixInjectFirst";
+                    Object injBuilder = policyCtor.newInstance(policyContext);
+                    invokeIfPresent(audioPolicyBuilderClass, injBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
+                    addMix.invoke(injBuilder, injectMix);
+                    injPolicy = buildPolicy.invoke(injBuilder);
+                    int resInj = (Integer) regMethod.invoke(audioManager, injPolicy);
+                    if (resInj != 0) {
+                        diag.injectOutcome = stage + " returned " + resInj;
+                        injPolicy = null;
+                        continue;
+                    }
+                    candidateInject = obtainInjectSource(audioPolicyClass, injPolicy, injectMix, audioMixClass, sampleRate, injMask, diag);
+                    if (candidateInject != null) {
+                        this.activeInjectChannels = channelCountFromMask(injMask);
+                        break;
+                    }
+                    cleanupPolicies(null, injPolicy, null, null);
+                    injPolicy = null;
+                }
+                if (candidateInject == null) {
+                    return false;
+                }
 
-            Object capBuilder = policyCtor.newInstance(policyContext);
-            invokeIfPresent(audioPolicyBuilderClass, capBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
-            addMix.invoke(capBuilder, captureMix);
-            capPolicy = buildPolicy.invoke(capBuilder);
-            int resCap = (Integer) regMethod.invoke(audioManager, capPolicy);
-            if (resCap != 0) {
-                return stage + " returned " + resCap;
-            }
+                stage = "submixCaptureSecond";
+                Object captureMix = buildCaptureMix(
+                        mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, true
+                );
+                Object capBuilder = policyCtor.newInstance(policyContext);
+                invokeIfPresent(audioPolicyBuilderClass, capBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
+                addMix.invoke(capBuilder, captureMix);
+                capPolicy = buildPolicy.invoke(capBuilder);
+                int resCap = (Integer) regMethod.invoke(audioManager, capPolicy);
+                if (resCap != 0) {
+                    diag.captureOutcome = stage + " returned " + resCap;
+                    cleanupPolicies(capPolicy, injPolicy, null, candidateInject);
+                    return false;
+                }
+                submixSink = obtainSink(audioPolicyClass, capPolicy, captureMix, audioMixClass, sampleRate, AudioFormat.CHANNEL_OUT_STEREO, diag);
+                if (submixSink == null) {
+                    cleanupPolicies(capPolicy, injPolicy, null, candidateInject);
+                    return false;
+                }
+            } else {
+                stage = "submixCaptureFirst";
+                Object captureMix = buildCaptureMix(
+                        mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, true
+                );
+                Object capBuilder = policyCtor.newInstance(policyContext);
+                invokeIfPresent(audioPolicyBuilderClass, capBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
+                addMix.invoke(capBuilder, captureMix);
+                capPolicy = buildPolicy.invoke(capBuilder);
+                int resCap = (Integer) regMethod.invoke(audioManager, capPolicy);
+                if (resCap != 0) {
+                    diag.captureOutcome = stage + " returned " + resCap;
+                    return false;
+                }
+                submixSink = obtainSink(audioPolicyClass, capPolicy, captureMix, audioMixClass, sampleRate, AudioFormat.CHANNEL_OUT_STEREO, diag);
+                if (submixSink == null) {
+                    cleanupPolicies(capPolicy, null, null, null);
+                    return false;
+                }
 
-            stage = "directSubmixAudioRecord";
-            int minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_STEREO, AudioFormat.ENCODING_PCM_16BIT);
-            if (minBuf <= 0) minBuf = sampleRate * 4 / 10;
-            AudioRecord.Builder recBuilder = new AudioRecord.Builder()
-                    .setAudioFormat(new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_STEREO)
-                            .build())
-                    .setBufferSizeInBytes(Math.max(minBuf * 2, 8192));
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                recBuilder.setContext(policyContext);
-            }
-            AudioAttributes submixAttr = buildCaptureAttr(MediaRecorder.AudioSource.REMOTE_SUBMIX);
-            boolean setViaAttr = false;
-            if (submixAttr != null) {
-                try {
-                    Method setAttrMethod = AudioRecord.Builder.class.getDeclaredMethod("setAudioAttributes", AudioAttributes.class);
-                    setAttrMethod.invoke(recBuilder, submixAttr);
-                    setViaAttr = true;
-                } catch (Throwable ignored) {
+                for (int injMask : injectMaskCandidates) {
+                    stage = "submixInjectSecond";
+                    Object injectMix = buildInjectMix(
+                            mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
+                            sampleRate, injMask, true, false, false
+                    );
+                    Object injBuilder = policyCtor.newInstance(policyContext);
+                    invokeIfPresent(audioPolicyBuilderClass, injBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
+                    addMix.invoke(injBuilder, injectMix);
+                    injPolicy = buildPolicy.invoke(injBuilder);
+                    int resInj = (Integer) regMethod.invoke(audioManager, injPolicy);
+                    if (resInj != 0) {
+                        diag.injectOutcome = stage + " returned " + resInj;
+                        injPolicy = null;
+                        continue;
+                    }
+                    candidateInject = obtainInjectSource(audioPolicyClass, injPolicy, injectMix, audioMixClass, sampleRate, injMask, diag);
+                    if (candidateInject != null) {
+                        this.activeInjectChannels = channelCountFromMask(injMask);
+                        break;
+                    }
+                    cleanupPolicies(null, injPolicy, null, null);
+                    injPolicy = null;
+                }
+                if (candidateInject == null) {
+                    cleanupPolicies(capPolicy, null, submixSink, null);
+                    return false;
                 }
             }
-            if (!setViaAttr) {
-                recBuilder.setAudioSource(MediaRecorder.AudioSource.REMOTE_SUBMIX);
-            }
-            submixSink = recBuilder.build();
-            if (submixSink.getState() != AudioRecord.STATE_INITIALIZED) {
-                cleanupPolicies(capPolicy, null, submixSink, null);
-                return stage + " uninitialized";
-            }
 
-            stage = "submixInjectPolicy";
-            Object injectRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
-            invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_INJECTOR);
-            AudioAttributes micAttr = buildCaptureAttr(MediaRecorder.AudioSource.MIC);
-            if (micAttr != null) {
-                invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET, micAttr);
-            }
-            Object injectRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(injectRuleBuilder);
-            Object injectMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(injectRule);
-            audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(
-                    injectMixBuilder,
-                    new AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(sampleRate)
-                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
-                            .build()
-            );
-            audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(injectMixBuilder, ROUTE_FLAG_LOOP_BACK);
-            Object injectMix = audioMixBuilderClass.getDeclaredMethod("build").invoke(injectMixBuilder);
-
-            Object injBuilder = policyCtor.newInstance(policyContext);
-            invokeIfPresent(audioPolicyBuilderClass, injBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
-            addMix.invoke(injBuilder, injectMix);
-            injPolicy = buildPolicy.invoke(injBuilder);
-            int resInj = (Integer) regMethod.invoke(audioManager, injPolicy);
-            if (resInj != 0) {
-                cleanupPolicies(capPolicy, injPolicy, submixSink, null);
-                return stage + " returned " + resInj;
-            }
-
-            Method createSource = audioPolicyClass.getDeclaredMethod("createAudioTrackSource", audioMixClass);
-            candidateInject = (AudioTrack) createSource.invoke(injPolicy, injectMix);
-            if (candidateInject == null || candidateInject.getState() != AudioTrack.STATE_INITIALIZED) {
-                cleanupPolicies(capPolicy, injPolicy, submixSink, candidateInject);
-                return stage + " injectTrack uninitialized";
-            }
-
+            stage = "startDirectFallbackStreams";
             submixSink.startRecording();
             candidateInject.play();
 
@@ -804,14 +1126,15 @@ public final class MicBridgeDaemon {
             this.loopbackSink = submixSink;
             this.injectTrack = candidateInject;
             this.activeCaptureChannels = 2;
-            this.activeInjectChannels = 1;
-            log("Registered direct REMOTE_SUBMIX fallback at " + sampleRate + " Hz");
-            return null;
+            log("Registered direct submix pipeline (injectFirst=" + registerInjectFirst
+                    + ", rate=" + sampleRate + " Hz, injCh=" + this.activeInjectChannels + ")");
+            return true;
         } catch (Throwable t) {
             String detail = "[" + stage + "] " + rootCauseMessage(t);
-            log("Fallback directSubmix (" + sampleRate + "Hz) failed: " + detail);
+            diag.summary = detail;
+            log("Fallback directSubmix (" + sampleRate + "Hz, injectFirst=" + registerInjectFirst + ") failed: " + detail);
             cleanupPolicies(capPolicy, injPolicy, submixSink, candidateInject);
-            return detail;
+            return false;
         }
     }
 
@@ -825,7 +1148,9 @@ public final class MicBridgeDaemon {
             String detail
     ) {
         String capLabel = (capMask == AudioFormat.CHANNEL_OUT_STEREO) ? "OUT_STEREO" : "OUT_MONO";
-        String injLabel = (injMask == AudioFormat.CHANNEL_IN_STEREO) ? "IN_STEREO" : "IN_MONO";
+        String injLabel = (injMask == AudioFormat.CHANNEL_IN_STEREO)
+                ? "STEREO"
+                : (injMask == AudioFormat.CHANNEL_OUT_MONO ? "OUT_MONO" : "IN_MONO");
         log("AudioPolicy attempt failed (rate=" + rate
                 + ", cap=" + capLabel
                 + ", inj=" + injLabel
@@ -996,7 +1321,6 @@ public final class MicBridgeDaemon {
                     log("PCM pump streaming (" + captureChannels + "ch -> " + injectChannels + "ch, " + framesToWrite + " frames)");
                 }
             } else {
-                // No playback audio buffered right now; check if real mic has audio to pass through
                 Arrays.fill(musicBuf, (short) 0);
                 AudioRecord mic = mixRealMic ? realMicRecord : null;
                 int readMic = 0;
