@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# SpotUI AudioMicBridge - Privileged daemon service launcher (fOxygen / AxManager / Magisk / KSU)
+# SpotUI x CODM AudioMicBridge v2.0.0 - Daemon Service Launcher
 
 case "$0" in
     */*) MODDIR="${0%/*}" ;;
@@ -15,16 +15,17 @@ PID_FILE="$MODDIR/daemon.pid"
 DEX_FILE="$MODDIR/bridge.dex"
 STATE_DIR="$MODDIR/config"
 STATE_FILE="$STATE_DIR/state.json"
+LIVE_FILE="$STATE_DIR/live_status.json"
 
 mkdir -p "$STATE_DIR" 2>/dev/null
 chmod 0755 "$STATE_DIR" 2>/dev/null
 
 if [ ! -f "$STATE_FILE" ]; then
-    printf '{"enabled":false,"gain":0.85,"mix_mic":true,"updated_at":0}\n' > "$STATE_FILE"
+    printf '{"enabled":false,"auto_on_mic":true,"target_mode":"codm","gain":0.45,"mic_gain":1.30,"mix_mic":true,"duck_on_voice":true,"preset":"codm","updated_at":0}\n' > "$STATE_FILE"
 fi
 chmod 0666 "$STATE_FILE" 2>/dev/null
 
-# Wait briefly for Android system server during early boot (max 20s)
+# Wait briefly for Android system server during boot (max 20s)
 WAIT_COUNT=0
 while [ "$(getprop sys.boot_completed 2>/dev/null)" != "1" ] && [ "$WAIT_COUNT" -lt 20 ]; do
     sleep 1
@@ -51,7 +52,7 @@ if [ ! -f "$DEX_FILE" ]; then
     exit 1
 fi
 
-# Rotate oversized log (>512 KB) to prevent unbounded growth
+# Rotate oversized log (>512 KB)
 if [ -f "$LOG_FILE" ]; then
     LOG_SIZE="$(wc -c < "$LOG_FILE" 2>/dev/null | tr -dc '0-9')"
     if [ -n "$LOG_SIZE" ] && [ "$LOG_SIZE" -gt 524288 ]; then
@@ -59,7 +60,7 @@ if [ -f "$LOG_FILE" ]; then
     fi
 fi
 
-echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)] Starting MicBridgeDaemon (UID=$(id -u 2>/dev/null), MODDIR=$MODDIR)" >> "$LOG_FILE"
+echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)] Starting MicBridgeDaemon v2.0 (UID=$(id -u 2>/dev/null), MODDIR=$MODDIR)" >> "$LOG_FILE"
 
 trap '' HUP
 if command -v nohup >/dev/null 2>&1; then
@@ -72,10 +73,11 @@ DAEMON_PID=$!
 echo "$DAEMON_PID" > "$PID_FILE"
 chmod 0644 "$PID_FILE" 2>/dev/null
 chmod 0644 "$LOG_FILE" 2>/dev/null
+[ -f "$LIVE_FILE" ] && chmod 0644 "$LIVE_FILE" 2>/dev/null
 
-# Confirm startup cleanly so WebUI restart immediately detects live daemon
+# Confirm IPC socket (8765 / hex 223D) startup cleanly for WebUI & SpotUI
 READY_WAIT=0
-while [ "$READY_WAIT" -lt 6 ]; do
+while [ "$READY_WAIT" -lt 8 ]; do
     if grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
         break
     fi

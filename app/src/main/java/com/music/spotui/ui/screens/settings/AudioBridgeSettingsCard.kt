@@ -28,9 +28,12 @@ import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -57,12 +60,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.spotui.data.bridge.AxModulePackager
 import com.music.spotui.data.bridge.MicBridgeController
 import com.music.spotui.ui.theme.AppPalette
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -79,9 +85,19 @@ fun AudioBridgeSettingsCard(
     val isModuleInstalled by MicBridgeController.isModuleInstalled.collectAsStateWithLifecycle()
     val isDaemonRunning by MicBridgeController.isDaemonRunning.collectAsStateWithLifecycle()
     val isRoutingEnabled by MicBridgeController.isRoutingEnabled.collectAsStateWithLifecycle()
+    val autoOnMic by MicBridgeController.autoOnMic.collectAsStateWithLifecycle()
+    val targetMode by MicBridgeController.targetMode.collectAsStateWithLifecycle()
     val isPolicyActive by MicBridgeController.isPolicyActive.collectAsStateWithLifecycle()
+    val bridgePhase by MicBridgeController.bridgePhase.collectAsStateWithLifecycle()
     val musicGain by MicBridgeController.musicGain.collectAsStateWithLifecycle()
+    val voiceMicGain by MicBridgeController.voiceMicGain.collectAsStateWithLifecycle()
     val mixRealMic by MicBridgeController.mixRealMic.collectAsStateWithLifecycle()
+    val duckOnVoice by MicBridgeController.duckOnVoice.collectAsStateWithLifecycle()
+    val micInUse by MicBridgeController.micInUse.collectAsStateWithLifecycle()
+    val activeMicPkg by MicBridgeController.activeMicPkg.collectAsStateWithLifecycle()
+    val activeMicLabel by MicBridgeController.activeMicLabel.collectAsStateWithLifecycle()
+    val activeMicSource by MicBridgeController.activeMicSource.collectAsStateWithLifecycle()
+    val keepPlayingInVoiceChat by MicBridgeController.keepPlayingInVoiceChat.collectAsStateWithLifecycle()
     val sampleRateHz by MicBridgeController.sampleRateHz.collectAsStateWithLifecycle()
     val daemonPid by MicBridgeController.daemonPid.collectAsStateWithLifecycle()
     val lastError by MicBridgeController.lastError.collectAsStateWithLifecycle()
@@ -92,15 +108,23 @@ fun AudioBridgeSettingsCard(
     var lastExportedUri by remember { mutableStateOf<Uri?>(null) }
     var showDiagnostics by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        MicBridgeController.refreshStatus(context)
+    LaunchedEffect(showDiagnostics) {
+        while (isActive) {
+            MicBridgeController.refreshStatus(context, includeLogs = showDiagnostics)
+            delay(2_200L)
+        }
     }
 
     val (badgeLabel, badgeBg, badgeFg) = when {
-        isDaemonRunning && isPolicyActive && isRoutingEnabled -> Triple(
-            "ACTIVE · ${sampleRateHz / 1000} kHz",
+        isDaemonRunning && bridgePhase == "ROUTING" && isPolicyActive -> Triple(
+            "ROUTING · ${sampleRateHz / 1000} kHz",
             Color(0x2A1ED760),
             Color(0xFF1ED760),
+        )
+        isDaemonRunning && bridgePhase == "WAITING_FOR_MIC" -> Triple(
+            "ARMED · WAIT MIC",
+            Color(0x2A56CCF2),
+            Color(0xFF81D4FA),
         )
         isDaemonRunning && !lastError.isNullOrBlank() -> Triple(
             "HAL ERROR",
@@ -148,6 +172,7 @@ fun AudioBridgeSettingsCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        // Header Row
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -169,13 +194,13 @@ fun AudioBridgeSettingsCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "fOxygen / AxManager Mic Bridge",
+                    text = "CODM & fOxygen Mic Bridge v2",
                     color = Color.White,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "Routes SpotUI audio into system microphone input (One UI / ADB Shell / Root)",
+                    text = "Plays music into squad mic only when CODM or an app opens microphone",
                     color = Color(0xFFA0A8B8),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -196,6 +221,114 @@ fun AudioBridgeSettingsCard(
             }
         }
 
+        // Live External Mic Consumer Telemetry Banner
+        Surface(
+            color = if (isDaemonRunning && micInUse) Color(0x221ED760) else Color(0xFF12151D),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(
+                1.dp,
+                if (isDaemonRunning && micInUse) AppPalette.copy(alpha = 0.55f) else Color(0xFF282E3D),
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = if (micInUse) Icons.Default.Mic else Icons.Default.SportsEsports,
+                    contentDescription = "Microphone Consumer Telemetry",
+                    tint = if (isDaemonRunning && micInUse) AppPalette else Color(0xFF8C94A6),
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    val teleTitle = when {
+                        !isDaemonRunning -> "Bridge daemon not connected yet"
+                        micInUse && bridgePhase == "ROUTING" ->
+                            "Live Routing -> ${activeMicLabel ?: activeMicPkg ?: "Active Mic App"}"
+                        micInUse ->
+                            "Mic Active: ${activeMicLabel ?: activeMicPkg ?: "External App"}"
+                        isRoutingEnabled && autoOnMic ->
+                            "Armed (${targetMode.uppercase()}) · Zero mic lock held"
+                        else -> "Standby — open CODM voice chat to trigger"
+                    }
+                    val teleSub = when {
+                        !isDaemonRunning ->
+                            "Install ${AxModulePackager.MODULE_ZIP_FILENAME} in ${installedManagerLabel ?: "fOxygen / AxManager"}"
+                        micInUse ->
+                            listOfNotNull(activeMicPkg, activeMicSource).joinToString(" · ")
+                                .ifBlank { "External microphone capture session active" }
+                        isRoutingEnabled && autoOnMic ->
+                            "Waiting for CODM or an app to request microphone"
+                        else ->
+                            "Tap 1-Tap CODM Preset below to arm talk + music routing"
+                    }
+                    Text(
+                        text = teleTitle,
+                        color = Color.White,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = teleSub,
+                        color = Color(0xFF9EA6B8),
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+
+        // 1-Tap CODM Talk + Music Preset Action
+        Surface(
+            onClick = {
+                MicBridgeController.applyCodmPreset(context)
+                Toast.makeText(
+                    context,
+                    "CODM Talk + Music armed! Music stays unlocked during squad voice chat.",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            },
+            color = Color(0x28FFD54F),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, Color(0x66FFD54F)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 50.dp)
+                .testTag("codm_preset_button"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.SportsEsports,
+                    contentDescription = "Apply CODM Talk and Music Preset",
+                    tint = Color(0xFFFFD54F),
+                    modifier = Modifier.size(22.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "1-Tap CODM Talk + Music Preset",
+                        color = Color(0xFFFFF3C4),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                    )
+                    Text(
+                        text = "Arms Auto-On-Mic · CODM Mode · 45% Music / 130% Voice · Ignore Focus",
+                        color = Color(0xFFE6D590),
+                        fontSize = 10.5.sp,
+                    )
+                }
+            }
+        }
+
+        // Module ZIP Export + Manager Launcher
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -212,7 +345,7 @@ fun AudioBridgeSettingsCard(
                                 val targetApp = installedManagerLabel ?: "fOxygen / AxManager"
                                 Toast.makeText(
                                     context,
-                                    "Saved ${exported.fileName} to Downloads (${exported.byteSize / 1024} KB). Install inside $targetApp.",
+                                    "Saved ${exported.fileName} to Downloads (${exported.byteSize / 1024} KB). Flash in $targetApp.",
                                     Toast.LENGTH_LONG,
                                 ).show()
                             }
@@ -245,13 +378,13 @@ fun AudioBridgeSettingsCard(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Download,
-                        contentDescription = "Download Module ZIP",
+                        contentDescription = "Download CODM Module ZIP",
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (isExportingZip) "Packing…" else "Download Module (.ZIP)",
+                    text = if (isExportingZip) "Packing…" else "Download v2 (.ZIP)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -263,7 +396,7 @@ fun AudioBridgeSettingsCard(
                     if (!opened) {
                         Toast.makeText(
                             context,
-                            "fOxygen (${AxModulePackager.FOXYGEN_PACKAGE}) or AxManager (${AxModulePackager.AX_MANAGER_PACKAGE}) not found. Install one and flash ${AxModulePackager.MODULE_ZIP_FILENAME}.",
+                            "fOxygen (${AxModulePackager.FOXYGEN_PACKAGE}) or AxManager (${AxModulePackager.AX_MANAGER_PACKAGE}) not found.",
                             Toast.LENGTH_LONG,
                         ).show()
                     }
@@ -325,7 +458,7 @@ fun AudioBridgeSettingsCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Saved to $savedPath — flash inside ${installedManagerLabel ?: "fOxygen / AxManager"} -> Plugins -> Install from storage.",
+                    text = "Saved $savedPath — flash inside ${installedManagerLabel ?: "fOxygen / AxManager"} -> Plugins.",
                     color = Color(0xFF8EE9C0),
                     fontSize = 11.sp,
                     lineHeight = 15.sp,
@@ -351,6 +484,7 @@ fun AudioBridgeSettingsCard(
 
         HorizontalDivider(color = Color(0xFF272B38))
 
+        // Master Arm Switch
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -365,12 +499,13 @@ fun AudioBridgeSettingsCard(
             )
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text("Send Music to Mic", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Arm Music-to-Mic Bridge", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(
                     text = if (isDaemonRunning) {
-                        "Injects SpotUI audio into voice & mic capture apps"
+                        if (autoOnMic) "Activates live only while another app uses mic"
+                        else "Direct mode: continuously injecting into system mic"
                     } else {
-                        "Flash & enable plugin in ${installedManagerLabel ?: "fOxygen / AxManager"} to activate daemon (IPC :8765)"
+                        "Flash & enable v2 ZIP in ${installedManagerLabel ?: "fOxygen / AxManager"}"
                     },
                     color = Color(0xFF9EA6B8),
                     fontSize = 11.sp,
@@ -389,6 +524,7 @@ fun AudioBridgeSettingsCard(
             )
         }
 
+        // Auto-Activate Only When App Uses Mic
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -396,9 +532,83 @@ fun AudioBridgeSettingsCard(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("Mix Voice Mic + Music", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text("Only When App Requests Mic", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 Text(
-                    text = "Keep your real microphone voice blended with SpotUI music",
+                    text = "Auto-starts when CODM or VoIP opens mic; zero mic lock when idle",
+                    color = Color(0xFF9EA6B8),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = autoOnMic,
+                onCheckedChange = { MicBridgeController.setAutoOnMic(it) },
+                modifier = Modifier.testTag("mic_bridge_auto_on_mic_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppPalette,
+                    uncheckedThumbColor = Color(0xFFB3B3B3),
+                    uncheckedTrackColor = Color(0xFF333333),
+                ),
+            )
+        }
+
+        // Target Mode Filter Chips (when Auto-On-Mic enabled)
+        AnimatedVisibility(visible = autoOnMic) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    text = "Trigger Target Apps",
+                    color = Color(0xFFB3BAC8),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val modes = listOf(
+                        "codm" to "CODM & Games",
+                        "comms" to "VoIP / Chat",
+                        "any" to "Any Mic App",
+                    )
+                    modes.forEach { (key, label) ->
+                        val selected = targetMode == key
+                        FilterChip(
+                            selected = selected,
+                            onClick = { MicBridgeController.setTargetMode(key) },
+                            label = {
+                                Text(
+                                    text = label,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                    maxLines = 1,
+                                )
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = AppPalette.copy(alpha = 0.22f),
+                                selectedLabelColor = AppPalette,
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 48.dp)
+                                .testTag("mic_bridge_target_$key"),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Mix Real Mic + Auto-Duck + Ignore Audio Focus
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Mix Hardware Voice Mic + Music", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Talk simultaneously in CODM while playing SpotUI tracks",
                     color = Color(0xFF9EA6B8),
                     fontSize = 11.sp,
                 )
@@ -416,6 +626,61 @@ fun AudioBridgeSettingsCard(
             )
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Auto-Duck Music When Speaking", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Smoothly lowers music volume while your voice is detected",
+                    color = Color(0xFF9EA6B8),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = duckOnVoice,
+                onCheckedChange = { MicBridgeController.setDuckOnVoice(it) },
+                modifier = Modifier.testTag("mic_bridge_duck_voice_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppPalette,
+                    uncheckedThumbColor = Color(0xFFB3B3B3),
+                    uncheckedTrackColor = Color(0xFF333333),
+                ),
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("Keep SpotUI Playing in Voice Chat", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "Ignore audio focus requests so CODM voice chat doesn't pause music",
+                    color = Color(0xFF9EA6B8),
+                    fontSize = 11.sp,
+                )
+            }
+            Switch(
+                checked = keepPlayingInVoiceChat,
+                onCheckedChange = { MicBridgeController.setKeepPlayingInVoiceChat(context, it) },
+                modifier = Modifier.testTag("mic_bridge_ignore_focus_switch"),
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppPalette,
+                    uncheckedThumbColor = Color(0xFFB3B3B3),
+                    uncheckedTrackColor = Color(0xFF333333),
+                ),
+            )
+        }
+
+        // Music Feed Volume Slider
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -445,6 +710,37 @@ fun AudioBridgeSettingsCard(
             )
         }
 
+        // Hardware Voice Mic Boost Slider
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Voice Mic Boost", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = "${(voiceMicGain * 100f).roundToInt()}%",
+                    color = Color(0xFF81D4FA),
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            Slider(
+                value = voiceMicGain,
+                onValueChange = { MicBridgeController.setVoiceMicGain(it) },
+                valueRange = 0f..2f,
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFF81D4FA),
+                    activeTrackColor = Color(0xFF81D4FA),
+                    inactiveTrackColor = Color(0xFF2D3242),
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mic_bridge_voice_gain_slider"),
+            )
+        }
+
+        // Diagnostics & Live Log Drawer
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -453,14 +749,14 @@ fun AudioBridgeSettingsCard(
                 .background(Color(0xFF12141C))
                 .clickable {
                     showDiagnostics = !showDiagnostics
-                    MicBridgeController.refreshStatus(context)
+                    MicBridgeController.refreshStatus(context, includeLogs = !showDiagnostics)
                 }
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = if (isDaemonRunning) {
-                    "Daemon PID $daemonPid · Port 8765"
+                    "Daemon PID $daemonPid · Phase: $bridgePhase"
                 } else if (isModuleInstalled) {
                     "Module files found · Daemon stopped"
                 } else {
@@ -471,7 +767,7 @@ fun AudioBridgeSettingsCard(
                 modifier = Modifier.weight(1f),
             )
             IconButton(
-                onClick = { MicBridgeController.refreshStatus(context) },
+                onClick = { MicBridgeController.refreshStatus(context, includeLogs = true) },
                 modifier = Modifier
                     .size(48.dp)
                     .testTag("mic_bridge_refresh_button"),
@@ -523,9 +819,9 @@ fun AudioBridgeSettingsCard(
                     }
                 }
                 val logBody = if (recentLogs.isEmpty()) {
-                    "No daemon IPC logs yet. Install ${AxModulePackager.MODULE_ZIP_FILENAME} in fOxygen or AxManager (UID 2000 Shell or Root) and start the module."
+                    "No daemon IPC logs yet. Flash ${AxModulePackager.MODULE_ZIP_FILENAME} in fOxygen / AxManager and arm the bridge."
                 } else {
-                    recentLogs.takeLast(12).joinToString("\n")
+                    recentLogs.takeLast(14).joinToString("\n")
                 }
                 Text(
                     text = logBody,

@@ -760,6 +760,7 @@ internal fun FloaterExpressiveConsole(
                                     icon = Icons.Rounded.Build,
                                     selected = state.activeTab == FloaterTab.TOOLS,
                                     compact = state.isSidebarCompact,
+                                    accentBadge = state.micBridgeEnabled,
                                     onClick = { callbacks.onHaptic(true); callbacks.onSelectTab(FloaterTab.TOOLS) },
                                 )
 

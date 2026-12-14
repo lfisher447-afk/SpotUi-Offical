@@ -97,6 +97,16 @@ data class FloaterUiModel(
     val translationEngineBadge: String = "AUTO",
     val voskModelReady: Boolean = false,
     val showDualLineCaption: Boolean = true,
+
+    // CODM Music-to-Mic Bridge (fOxygen / AxManager Privileged Daemon)
+    val micBridgeDaemonRunning: Boolean = false,
+    val micBridgeEnabled: Boolean = false,
+    val micBridgeAutoOnMic: Boolean = true,
+    val micBridgeMixMic: Boolean = true,
+    val micBridgeMusicGain: Float = 0.45f,
+    val micBridgeVoiceGain: Float = 1.30f,
+    val micBridgePhase: String = "OFFLINE",
+    val micBridgeActiveMicApp: String = "",
 )
 
 interface FloaterCallbacks {
@@ -183,6 +193,14 @@ interface FloaterCallbacks {
     fun onBubbleOpacityChange(opacity: Float)
     fun onResetBubblePosition()
     fun onClearTranslationHistory()
+
+    // CODM Music-to-Mic Bridge
+    fun onApplyCodmMicPreset()
+    fun onToggleMicBridgeEnabled(enabled: Boolean)
+    fun onToggleMicBridgeAutoOnMic(enabled: Boolean)
+    fun onToggleMicBridgeMixMic(mix: Boolean)
+    fun onMicBridgeMusicGainChange(gain: Float)
+    fun onMicBridgeVoiceGainChange(gain: Float)
 }
 
 internal fun formatFloaterDuration(ms: Long): String {

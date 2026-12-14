@@ -618,6 +618,100 @@ internal fun FloaterToolsPanel(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        ExpressivePanelCard(title = "CODM Music-to-Mic Bridge", accentColor = cs.tertiary) {
+            val phaseLabel = when (state.micBridgePhase) {
+                "ROUTING" -> if (state.micBridgeActiveMicApp.isNotBlank()) {
+                    "LIVE · ${state.micBridgeActiveMicApp}"
+                } else {
+                    "LIVE · Routing audio"
+                }
+                "WAITING_FOR_MIC" -> "ARMED · Waiting for mic"
+                "HAL_ERROR" -> "HAL Error · Check fOxygen logs"
+                "DISABLED" -> "Standby · Switch on to arm"
+                else -> "Offline · Enable module in fOxygen"
+            }
+            val phaseBg = when (state.micBridgePhase) {
+                "ROUTING" -> cs.tertiaryContainer
+                "WAITING_FOR_MIC" -> cs.primaryContainer
+                "HAL_ERROR" -> cs.errorContainer
+                else -> cs.surfaceContainerHighest
+            }
+            val phaseFg = when (state.micBridgePhase) {
+                "ROUTING" -> cs.onTertiaryContainer
+                "WAITING_FOR_MIC" -> cs.onPrimaryContainer
+                "HAL_ERROR" -> cs.onErrorContainer
+                else -> cs.onSurfaceVariant
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    color = phaseBg,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = phaseLabel,
+                        color = phaseFg,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                    )
+                }
+                FilledTonalButton(
+                    onClick = { callbacks.onHaptic(true); callbacks.onApplyCodmMicPreset() },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 48.dp).testTag("floater_codm_preset_button"),
+                ) {
+                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("1-Tap CODM", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                }
+            }
+            ExpressiveToggleCard(
+                title = "Send Music to Mic",
+                subtitle = if (state.micBridgeDaemonRunning) {
+                    "Stream SpotUI music + voice into team chat"
+                } else {
+                    "Start module in fOxygen / AxManager first"
+                },
+                checked = state.micBridgeEnabled,
+                onCheckedChange = { callbacks.onHaptic(true); callbacks.onToggleMicBridgeEnabled(it) },
+                testTag = "floater_mic_bridge_switch",
+            )
+            ExpressiveToggleCard(
+                title = "Only When App Uses Mic",
+                subtitle = "Auto-engages when CODM opens mic",
+                checked = state.micBridgeAutoOnMic,
+                onCheckedChange = { callbacks.onHaptic(false); callbacks.onToggleMicBridgeAutoOnMic(it) },
+                testTag = "floater_mic_bridge_auto_switch",
+            )
+            ExpressiveToggleCard(
+                title = "Mix Voice Mic + Music",
+                subtitle = "Keep talking clearly with squad",
+                checked = state.micBridgeMixMic,
+                onCheckedChange = { callbacks.onHaptic(false); callbacks.onToggleMicBridgeMixMic(it) },
+                testTag = "floater_mic_bridge_mix_switch",
+            )
+            ExpressiveSliderRow(
+                label = "Music Feed Level",
+                valueText = "${(state.micBridgeMusicGain * 100f).roundToInt()}%",
+                value = state.micBridgeMusicGain,
+                onValueChange = { callbacks.onInteraction(); callbacks.onMicBridgeMusicGainChange(it) },
+            )
+            ExpressiveSliderRow(
+                label = "Voice Mic Boost",
+                valueText = "${(state.micBridgeVoiceGain * 100f).roundToInt()}%",
+                value = (state.micBridgeVoiceGain / 2f).coerceIn(0f, 1f),
+                onValueChange = { callbacks.onInteraction(); callbacks.onMicBridgeVoiceGainChange(it * 2f) },
+            )
+        }
+
         ExpressivePanelCard(title = "Tempo & Pitch", accentColor = cs.primary) {
             ExpressiveSliderRow(
                 label = "Playback Speed",

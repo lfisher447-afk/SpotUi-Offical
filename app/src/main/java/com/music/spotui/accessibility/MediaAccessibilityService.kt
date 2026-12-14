@@ -35,6 +35,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.music.spotui.MainActivity
 import com.music.spotui.audio.AudioEffectController
 import com.music.spotui.audio.EqPresetCatalog
+import com.music.spotui.data.bridge.MicBridgeController
 import com.music.spotui.data.preferences.FLOATER_OVERLAY_PREFS_NAME
 import com.music.spotui.data.preferences.SpatialProfile
 import com.music.spotui.data.preferences.dspSettingsUpdates
@@ -359,6 +360,7 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
 
         GameTranslatorEngine.refreshMicPermission(applicationContext)
         GameTranslatorEngine.refreshTranslatorReadiness(applicationContext)
+        MicBridgeController.refreshStatus(applicationContext, includeLogs = false)
         inspectCurrentWindowsForGame()
         isDrawerExpanded = isFloaterEqAnd3dEnabled(this) && isFloaterStartExpanded(this)
         val translateUnlocked = GameTranslatorEngine.isGameActiveFlow.value ||
@@ -634,6 +636,23 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             }
         }
         scope.launch {
+            while (isActive && overlayView != null) {
+                MicBridgeController.refreshStatus(applicationContext, includeLogs = false)
+                delay(2000L)
+            }
+        }
+        scope.launch {
+            combine(
+                MicBridgeController.bridgePhase,
+                MicBridgeController.isRoutingEnabled,
+                MicBridgeController.autoOnMic,
+                MicBridgeController.activeMicLabel,
+                MicBridgeController.isDaemonRunning,
+            ) { _, _, _, _, _ -> }.collectLatest {
+                if (overlayView != null) refreshUiState()
+            }
+        }
+        scope.launch {
             combine(
                 GameTranslatorEngine.targetLangFlow,
                 GameTranslatorEngine.continuousListenFlow,
@@ -734,6 +753,15 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             translationEngineBadge = TranslationEnginePreferences.hydrateIfNeeded(applicationContext).engineBackend.badge,
             voskModelReady = TranslatorModelManager.hasValidVoskModel(applicationContext),
             showDualLineCaption = TranslationEnginePreferences.hydrateIfNeeded(applicationContext).showDualLineCaption,
+            micBridgeDaemonRunning = MicBridgeController.isDaemonRunning.value,
+            micBridgeEnabled = MicBridgeController.isRoutingEnabled.value,
+            micBridgeAutoOnMic = MicBridgeController.autoOnMic.value,
+            micBridgeMixMic = MicBridgeController.mixRealMic.value,
+            micBridgeMusicGain = MicBridgeController.musicGain.value,
+            micBridgeVoiceGain = MicBridgeController.voiceMicGain.value,
+            micBridgePhase = MicBridgeController.bridgePhase.value,
+            micBridgeActiveMicApp = MicBridgeController.activeMicLabel.value
+                ?: MicBridgeController.activeMicPkg.value.orEmpty(),
         )
     }
 
@@ -1269,6 +1297,42 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onClearTranslationHistory() {
         resetAutoDismissTimer()
         GameTranslatorEngine.clearHistory()
+    }
+
+    override fun onApplyCodmMicPreset() {
+        resetAutoDismissTimer()
+        MicBridgeController.applyCodmPreset(applicationContext)
+        refreshUiState()
+    }
+
+    override fun onToggleMicBridgeEnabled(enabled: Boolean) {
+        resetAutoDismissTimer()
+        MicBridgeController.setRoutingEnabled(enabled)
+        refreshUiState()
+    }
+
+    override fun onToggleMicBridgeAutoOnMic(enabled: Boolean) {
+        resetAutoDismissTimer()
+        MicBridgeController.setAutoOnMic(enabled)
+        refreshUiState()
+    }
+
+    override fun onToggleMicBridgeMixMic(mix: Boolean) {
+        resetAutoDismissTimer()
+        MicBridgeController.setMixRealMic(mix)
+        refreshUiState()
+    }
+
+    override fun onMicBridgeMusicGainChange(gain: Float) {
+        resetAutoDismissTimer()
+        MicBridgeController.setMusicGain(gain)
+        refreshUiState()
+    }
+
+    override fun onMicBridgeVoiceGainChange(gain: Float) {
+        resetAutoDismissTimer()
+        MicBridgeController.setVoiceMicGain(gain)
+        refreshUiState()
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────

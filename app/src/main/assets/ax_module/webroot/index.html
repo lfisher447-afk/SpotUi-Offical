@@ -3,61 +3,85 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>SpotUI AudioMicBridge</title>
+<title>SpotUI x CODM Audio Bridge</title>
 <style>
   :root {
-    --bg: #0b0d12;
-    --surface: #151923;
-    --surface-2: #1d2230;
+    --bg: #080a0f;
+    --surface: #121620;
+    --surface-2: #191f2d;
     --border: rgba(255,255,255,0.08);
     --text: #f3f5f8;
-    --muted: #98a2b3;
+    --muted: #939eb2;
     --accent: #1ed760;
     --accent-dim: rgba(30,215,96,0.16);
-    --warn: #ffb74d;
-    --warn-dim: rgba(255,183,77,0.16);
+    --codm: #ffd54f;
+    --codm-dim: rgba(255,213,79,0.16);
+    --cyan: #56ccf2;
+    --cyan-dim: rgba(86,204,242,0.16);
     --err: #ff6b6b;
     --err-dim: rgba(255,107,107,0.16);
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   body {
     margin: 0;
-    padding: 16px;
-    background: var(--bg);
+    padding: 14px;
+    background: radial-gradient(circle at top right, #122119 0%, var(--bg) 48%);
     color: var(--text);
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     line-height: 1.4;
   }
-  .container { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+  .container { max-width: 580px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
   .header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 16px; background: linear-gradient(135deg, #161d29, #12151d);
-    border: 1px solid var(--border); border-radius: 18px;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 15px 16px;
+    background: linear-gradient(135deg, #16221c, #121722);
+    border: 1px solid rgba(30,215,96,0.22); border-radius: 20px;
   }
-  .title-wrap h1 { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: -0.2px; }
-  .title-wrap p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+  .title-wrap h1 { margin: 0; font-size: 17px; font-weight: 800; letter-spacing: -0.2px; }
+  .title-wrap p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
   .badge {
-    padding: 6px 12px; border-radius: 999px; font-size: 11px; font-weight: 800;
-    letter-spacing: 0.6px; text-transform: uppercase; white-space: nowrap;
+    padding: 6px 11px; border-radius: 999px; font-size: 10.5px; font-weight: 800;
+    letter-spacing: 0.5px; text-transform: uppercase; white-space: nowrap;
   }
-  .badge.active { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(30,215,96,0.4); }
-  .badge.standby { background: var(--warn-dim); color: var(--warn); border: 1px solid rgba(255,183,77,0.4); }
-  .badge.error { background: var(--err-dim); color: var(--err); border: 1px solid rgba(255,107,107,0.4); }
+  .badge.routing { background: var(--accent-dim); color: var(--accent); border: 1px solid rgba(30,215,96,0.45); }
+  .badge.armed { background: var(--cyan-dim); color: var(--cyan); border: 1px solid rgba(86,204,242,0.45); }
+  .badge.standby { background: var(--codm-dim); color: var(--codm); border: 1px solid rgba(255,213,79,0.4); }
+  .badge.error { background: var(--err-dim); color: var(--err); border: 1px solid rgba(255,107,107,0.45); }
+
+  .telemetry-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; border-radius: 16px;
+    background: var(--surface); border: 1px solid var(--border);
+  }
+  .telemetry-banner.live { border-color: rgba(30,215,96,0.5); background: linear-gradient(90deg, rgba(30,215,96,0.12), var(--surface)); }
+  .tele-left { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .tele-title { font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tele-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tele-pill {
+    font-size: 10px; font-weight: 800; padding: 4px 8px; border-radius: 8px;
+    background: var(--surface-2); color: var(--muted); white-space: nowrap;
+  }
+
   .card {
     background: var(--surface); border: 1px solid var(--border);
-    border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 14px;
+    border-radius: 18px; padding: 15px; display: flex; flex-direction: column; gap: 13px;
   }
+  .preset-btn {
+    width: 100%; min-height: 50px; border-radius: 14px; border: 1px solid rgba(255,213,79,0.4);
+    background: linear-gradient(135deg, rgba(255,213,79,0.20), rgba(30,215,96,0.14));
+    color: #fff8df; font-size: 13px; font-weight: 800; cursor: pointer;
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+  }
+  .preset-sub { font-size: 10.5px; font-weight: 500; color: #d8c88c; display: block; margin-top: 2px; }
   .row {
-    display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px;
   }
-  .row-text h2 { margin: 0; font-size: 15px; font-weight: 600; }
-  .row-text p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
-  .switch {
-    position: relative; width: 52px; height: 30px; flex-shrink: 0;
-  }
+  .row-text h2 { margin: 0; font-size: 14.5px; font-weight: 600; }
+  .row-text p { margin: 2px 0 0; font-size: 11.5px; color: var(--muted); }
+  .switch { position: relative; width: 52px; height: 30px; flex-shrink: 0; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .slider-track {
-    position: absolute; inset: 0; background: #2c3242; border-radius: 999px;
+    position: absolute; inset: 0; background: #2a3142; border-radius: 999px;
     transition: background 0.2s; cursor: pointer;
   }
   .slider-track:before {
@@ -67,45 +91,75 @@
   input:checked + .slider-track { background: var(--accent); }
   input:checked + .slider-track:before { transform: translateX(22px); }
   .divider { height: 1px; background: var(--border); }
-  .range-wrap { display: flex; flex-direction: column; gap: 8px; }
-  .range-head { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
-  .range-val { color: var(--accent); font-weight: 700; }
+
+  .seg-wrap { display: flex; gap: 6px; }
+  .seg-btn {
+    flex: 1; min-height: 44px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 700; cursor: pointer;
+  }
+  .seg-btn.active {
+    background: var(--accent-dim); color: var(--accent); border-color: rgba(30,215,96,0.55);
+  }
+
+  .range-wrap { display: flex; flex-direction: column; gap: 6px; }
+  .range-head { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; }
+  .range-val { color: var(--accent); font-weight: 800; }
+  .range-val.voice { color: var(--cyan); }
   input[type=range] {
-    width: 100%; accent-color: var(--accent); height: 6px; border-radius: 4px; background: #2a3040;
+    width: 100%; accent-color: var(--accent); height: 6px; border-radius: 4px; background: #262c3d;
   }
-  .btn-row { display: flex; gap: 10px; }
-  button {
-    flex: 1; min-height: 48px; border-radius: 12px; border: 1px solid var(--border);
-    background: var(--surface-2); color: var(--text); font-size: 13px; font-weight: 700;
-    cursor: pointer; padding: 10px 14px;
+  input[type=range].voice { accent-color: var(--cyan); }
+
+  .btn-row { display: flex; gap: 8px; }
+  button.action {
+    flex: 1; min-height: 46px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); font-size: 12.5px; font-weight: 700;
+    cursor: pointer; padding: 10px 12px;
   }
-  button.primary { background: var(--accent); color: #05130a; border-color: transparent; }
+  button.action.primary { background: var(--accent); color: #041309; border-color: transparent; }
   button:active { opacity: 0.85; }
+
   .log-box {
-    background: #080a0e; border: 1px solid var(--border); border-radius: 12px;
-    padding: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-    font-size: 11px; color: #c7d1e0; max-height: 240px; overflow-y: auto;
+    background: #07090d; border: 1px solid var(--border); border-radius: 12px;
+    padding: 11px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px; color: #c7d1e0; max-height: 220px; overflow-y: auto;
     white-space: pre-wrap; word-break: break-word;
   }
   .meta-line { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
-  .path-line { font-size: 10px; color: #768096; font-family: ui-monospace, monospace; word-break: break-all; }
+  .path-line { font-size: 10px; color: #6e788d; font-family: ui-monospace, monospace; word-break: break-all; }
 </style>
 </head>
 <body>
 <div class="container">
   <div class="header">
     <div class="title-wrap">
-      <h1>SpotUI AudioMicBridge</h1>
-      <p>fOxygen &amp; AxManager AudioPolicy Mic Injector</p>
+      <h1>SpotUI x CODM Mic Bridge</h1>
+      <p>v2.0 · On-Demand AudioPolicy Injector (fOxygen / AxManager)</p>
     </div>
     <span id="statusBadge" class="badge standby">CHECKING</span>
   </div>
 
+  <div id="micBanner" class="telemetry-banner">
+    <div class="tele-left">
+      <div id="micBannerTitle" class="tele-title">Scanning microphone consumers…</div>
+      <div id="micBannerSub" class="tele-sub">Will activate automatically when CODM or an app opens mic</div>
+    </div>
+    <span id="ratePill" class="tele-pill">IDLE</span>
+  </div>
+
   <div class="card">
+    <button id="btnCodmPreset" class="preset-btn">
+      <div>
+        <div>1-Tap CODM Talk + Music Preset</div>
+        <span class="preset-sub">Arms Auto-Mic + CODM Filter + 45% Music / 130% Voice + Auto-Duck</span>
+      </div>
+      <span style="font-size:18px;">&#9654;</span>
+    </button>
+
     <div class="row">
       <div class="row-text">
-        <h2>Music-to-Mic Routing</h2>
-        <p>Injects SpotUI playback directly into microphone input</p>
+        <h2>Arm Music-to-Mic Bridge</h2>
+        <p>Enables SpotUI music injection when active or triggered</p>
       </div>
       <label class="switch">
         <input type="checkbox" id="toggleEnabled">
@@ -117,11 +171,44 @@
 
     <div class="row">
       <div class="row-text">
-        <h2>Mix Real Mic + Music</h2>
-        <p>Blend your hardware microphone voice with SpotUI music</p>
+        <h2>Only When App Uses Mic (Auto-Trigger)</h2>
+        <p>Stays idle with zero mic lock until CODM / VoIP opens mic</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toggleAutoMic" checked>
+        <span class="slider-track"></span>
+      </label>
+    </div>
+
+    <div id="targetWrap">
+      <div style="font-size:11.5px; color:var(--muted); font-weight:600; margin-bottom:6px;">Trigger Target Apps</div>
+      <div class="seg-wrap">
+        <button class="seg-btn" data-mode="codm">CODM &amp; Games</button>
+        <button class="seg-btn" data-mode="comms">VoIP / Comms</button>
+        <button class="seg-btn" data-mode="any">Any Mic App</button>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+
+    <div class="row">
+      <div class="row-text">
+        <h2>Mix Hardware Voice Mic + Music</h2>
+        <p>Speak cleanly over music via physical built-in / headset mic</p>
       </div>
       <label class="switch">
         <input type="checkbox" id="toggleMixMic" checked>
+        <span class="slider-track"></span>
+      </label>
+    </div>
+
+    <div class="row">
+      <div class="row-text">
+        <h2>Auto-Duck Music When You Speak</h2>
+        <p>Dips music automatically while you talk to squadmates</p>
+      </div>
+      <label class="switch">
+        <input type="checkbox" id="toggleDuckVoice" checked>
         <span class="slider-track"></span>
       </label>
     </div>
@@ -130,15 +217,23 @@
 
     <div class="range-wrap">
       <div class="range-head">
-        <span>Music Feed Volume</span>
-        <span class="range-val" id="gainLabel">85%</span>
+        <span>Music Feed Level</span>
+        <span class="range-val" id="gainLabel">45%</span>
       </div>
-      <input type="range" id="gainSlider" min="0" max="100" value="85">
+      <input type="range" id="gainSlider" min="0" max="100" value="45">
+    </div>
+
+    <div class="range-wrap">
+      <div class="range-head">
+        <span>Voice Mic Boost</span>
+        <span class="range-val voice" id="micGainLabel">130%</span>
+      </div>
+      <input type="range" class="voice" id="micGainSlider" min="0" max="200" value="130">
     </div>
 
     <div class="btn-row">
-      <button class="primary" id="btnRestart">Restart Daemon</button>
-      <button id="btnRefresh">Refresh Status</button>
+      <button class="action primary" id="btnRestart">Restart Daemon</button>
+      <button class="action" id="btnRefresh">Refresh Status</button>
     </div>
     <div class="meta-line">
       <span id="daemonPidText">PID: —</span>
@@ -148,11 +243,11 @@
   </div>
 
   <div class="card">
-    <div class="row" style="min-height: 32px;">
+    <div class="row" style="min-height: 30px;">
       <div class="row-text">
         <h2>Live Daemon Log (bridge.log)</h2>
       </div>
-      <button id="btnClearLog" style="flex:0 0 auto; min-height:36px; padding:6px 12px;">Clear</button>
+      <button id="btnClearLog" class="action" style="flex:0 0 auto; min-height:36px; padding:6px 12px;">Clear</button>
     </div>
     <div id="logBox" class="log-box">Loading daemon telemetry…</div>
   </div>
@@ -171,6 +266,8 @@
   ];
   let modDir = null;
   let cbSeq = 0;
+  let currentTargetMode = "codm";
+  let currentPreset = "codm";
 
   function getShellBridge() {
     if (typeof ksu !== "undefined" && typeof ksu.exec === "function") return ksu;
@@ -227,8 +324,6 @@
 
   async function resolveModDir() {
     if (modDir) return modDir;
-
-    // 1) Native KernelSU / AxManager / fOxygen WebUI moduleInfo() hook
     try {
       const bridge = getShellBridge();
       const infoRaw = (bridge && typeof bridge.moduleInfo === "function")
@@ -244,7 +339,6 @@
       }
     } catch (_) {}
 
-    // 2) Probe environment variables and exact candidate paths in shell (including depth-6 com.android.shell/axeron)
     const checks = CANDIDATE_MOD_PATHS.map((p) => `"${p}"`).join(" ");
     const cmd = [
       'if [ -n "$MODPATH" ] && [ -f "$MODPATH/module.prop" ]; then echo "$MODPATH"; exit 0; fi',
@@ -266,28 +360,51 @@
   }
 
   const badge = document.getElementById("statusBadge");
+  const micBanner = document.getElementById("micBanner");
+  const micBannerTitle = document.getElementById("micBannerTitle");
+  const micBannerSub = document.getElementById("micBannerSub");
+  const ratePill = document.getElementById("ratePill");
+
   const toggleEnabled = document.getElementById("toggleEnabled");
+  const toggleAutoMic = document.getElementById("toggleAutoMic");
   const toggleMixMic = document.getElementById("toggleMixMic");
+  const toggleDuckVoice = document.getElementById("toggleDuckVoice");
   const gainSlider = document.getElementById("gainSlider");
   const gainLabel = document.getElementById("gainLabel");
+  const micGainSlider = document.getElementById("micGainSlider");
+  const micGainLabel = document.getElementById("micGainLabel");
   const pidText = document.getElementById("daemonPidText");
   const modDirText = document.getElementById("modDirText");
   const logBox = document.getElementById("logBox");
+  const segBtns = Array.from(document.querySelectorAll(".seg-btn"));
 
   function setBadge(state, label) {
     badge.className = "badge " + state;
     badge.textContent = label;
   }
 
+  function renderTargetButtons() {
+    segBtns.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.mode === currentTargetMode);
+    });
+  }
+
   async function writeState() {
     const dir = await resolveModDir();
-    const enabled = toggleEnabled.checked ? "true" : "false";
-    const mixMic = toggleMixMic.checked ? "true" : "false";
-    const gain = (Number(gainSlider.value) / 100.0).toFixed(2);
-    const ts = Math.floor(Date.now() / 1000);
-    const json = `{"enabled":${enabled},"gain":${gain},"mix_mic":${mixMic},"updated_at":${ts}}`;
+    const payload = {
+      enabled: !!toggleEnabled.checked,
+      auto_on_mic: !!toggleAutoMic.checked,
+      target_mode: currentTargetMode,
+      gain: Number((Number(gainSlider.value) / 100.0).toFixed(2)),
+      mic_gain: Number((Number(micGainSlider.value) / 100.0).toFixed(2)),
+      mix_mic: !!toggleMixMic.checked,
+      duck_on_voice: !!toggleDuckVoice.checked,
+      preset: currentPreset,
+      updated_at: Math.floor(Date.now() / 1000)
+    };
+    const json = JSON.stringify(payload);
     await execCmd(`mkdir -p "${dir}/config" && printf '%s\\n' '${json}' > "${dir}/config/state.json" && chmod 0666 "${dir}/config/state.json"`, dir);
-    setTimeout(refreshAll, 300);
+    setTimeout(refreshAll, 350);
   }
 
   async function refreshAll() {
@@ -299,21 +416,26 @@
       'if [ "$ALIVE" -eq 0 ] && grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then ALIVE=1; fi',
       'if [ "$ALIVE" -eq 0 ] && ps -ef 2>/dev/null | grep -q "[c]om\\.spotui\\.bridge\\.MicBridgeDaemon"; then ALIVE=1; fi',
       'if [ -z "$PID" ] && [ "$ALIVE" -eq 1 ]; then PID=$(ps -ef 2>/dev/null | awk \'/MicBridgeDaemon/ {print $2; exit}\'); fi',
+      `LIVE=$(cat "${dir}/config/live_status.json" 2>/dev/null)`,
       `STATE=$(cat "${dir}/config/state.json" 2>/dev/null)`,
       'echo "__PID__:$PID:__ALIVE__:$ALIVE"',
+      'echo "__LIVE__:$LIVE"',
       'echo "__STATE__:$STATE"',
       'echo "__LOG_START__"',
       `tail -n 60 "${dir}/bridge.log" 2>/dev/null || echo "(no logs yet in ${dir})"`
     ].join("\n");
+
     const res = await execCmd(script, dir);
     if (res.errno === -1 && res.stderr.includes("unavailable")) {
       setBadge("error", "NO BRIDGE");
-      logBox.textContent = "fOxygen / AxManager / KernelSU JavaScript bridge (ksu.exec / axeron.exec) not detected.";
+      logBox.textContent = "fOxygen / AxManager / KernelSU JavaScript bridge unavailable.";
       return;
     }
+
     const lines = res.stdout.split("\n");
     let pid = "";
     let alive = false;
+    let liveLine = "";
     let stateLine = "";
     const logs = [];
     let inLogs = false;
@@ -323,6 +445,8 @@
         const parts = l.split(":");
         pid = parts[1] || "";
         alive = parts[3] === "1";
+      } else if (l.startsWith("__LIVE__:")) {
+        liveLine = l.slice("__LIVE__:".length);
       } else if (l.startsWith("__STATE__:")) {
         stateLine = l.slice("__STATE__:".length);
       } else if (l === "__LOG_START__") {
@@ -333,16 +457,63 @@
     pidText.textContent = alive
       ? (pid ? `PID: ${pid} (Running)` : "IPC :8765 Listening")
       : "PID: Stopped";
+
+    let liveObj = null;
     try {
-      if (stateLine.trim()) {
-        const st = JSON.parse(stateLine);
-        toggleEnabled.checked = !!st.enabled;
-        toggleMixMic.checked = st.mix_mic !== false;
-        const pct = Math.round((Number(st.gain ?? 0.85)) * 100);
-        gainSlider.value = String(Math.max(0, Math.min(100, pct)));
+      if (liveLine.trim()) liveObj = JSON.parse(liveLine);
+    } catch (_) {}
+    try {
+      const cfg = liveObj || (stateLine.trim() ? JSON.parse(stateLine) : null);
+      if (cfg) {
+        toggleEnabled.checked = !!cfg.enabled;
+        toggleAutoMic.checked = cfg.auto_on_mic !== false;
+        toggleMixMic.checked = cfg.mix_mic !== false;
+        toggleDuckVoice.checked = cfg.duck_on_voice !== false;
+        currentTargetMode = cfg.target_mode || "codm";
+        currentPreset = cfg.preset || "codm";
+        renderTargetButtons();
+
+        const mPct = Math.round((Number(cfg.gain ?? 0.45)) * 100);
+        gainSlider.value = String(Math.max(0, Math.min(100, mPct)));
         gainLabel.textContent = gainSlider.value + "%";
+
+        const vPct = Math.round((Number(cfg.mic_gain ?? 1.30)) * 100);
+        micGainSlider.value = String(Math.max(0, Math.min(200, vPct)));
+        micGainLabel.textContent = micGainSlider.value + "%";
       }
     } catch (_) {}
+
+    const phase = liveObj && liveObj.bridge_phase ? liveObj.bridge_phase : "";
+    const micInUse = !!(liveObj && liveObj.mic_in_use);
+    const activeApp = (liveObj && (liveObj.active_mic_label || liveObj.active_mic_pkg)) || "";
+    const activePkg = (liveObj && liveObj.active_mic_pkg) || "";
+    const activeSrc = (liveObj && liveObj.active_mic_source) || "";
+    const sr = Number((liveObj && liveObj.sample_rate) || 0);
+
+    micBanner.classList.toggle("live", alive && phase === "ROUTING");
+    if (!alive) {
+      micBannerTitle.textContent = "Daemon offline";
+      micBannerSub.textContent = "Tap Restart Daemon to launch MicBridgeDaemon v2.0";
+      ratePill.textContent = "OFFLINE";
+    } else if (phase === "ROUTING") {
+      micBannerTitle.textContent = activeApp ? `Routing Live -> ${activeApp}` : "Routing Live to System Mic";
+      micBannerSub.textContent = [activePkg, activeSrc].filter(Boolean).join(" · ") || "Injecting SpotUI + Voice";
+      ratePill.textContent = sr > 0 ? `${Math.round(sr / 1000)} kHz` : "LIVE";
+    } else if (micInUse) {
+      micBannerTitle.textContent = `Mic Active: ${activeApp || "External App"}`;
+      micBannerSub.textContent = toggleEnabled.checked
+        ? `Filter (${currentTargetMode.toUpperCase()}) holding standby`
+        : "Arm bridge above to inject SpotUI music";
+      ratePill.textContent = "MIC ON";
+    } else if (toggleEnabled.checked && toggleAutoMic.checked) {
+      micBannerTitle.textContent = `Armed · Waiting for ${currentTargetMode.toUpperCase()} mic`;
+      micBannerSub.textContent = "Zero mic lock held. Opens automatically when game mic starts.";
+      ratePill.textContent = "ARMED";
+    } else {
+      micBannerTitle.textContent = "Standby (No active mic consumer)";
+      micBannerSub.textContent = "Ready for Call of Duty: Mobile or VoIP apps";
+      ratePill.textContent = "IDLE";
+    }
 
     const logText = logs.join("\n").trim();
     logBox.textContent = logText || "(no logs yet)";
@@ -350,19 +521,52 @@
 
     if (!alive) {
       setBadge("error", "OFFLINE");
-    } else if (logText.includes("FATAL") || (logText.includes("AudioPolicy registration failed") && !logText.includes("Audio bridge ACTIVE"))) {
-      setBadge("error", "ERROR");
+    } else if (phase === "ERROR" || (liveObj && liveObj.last_error)) {
+      setBadge("error", "HAL ERROR");
+    } else if (phase === "ROUTING") {
+      setBadge("routing", "ROUTING");
+    } else if (phase === "WAITING_FOR_MIC" || (toggleEnabled.checked && toggleAutoMic.checked)) {
+      setBadge("armed", "ARMED");
     } else if (toggleEnabled.checked) {
-      setBadge("active", "ACTIVE");
+      setBadge("routing", "ACTIVE");
     } else {
       setBadge("standby", "STANDBY");
     }
   }
 
+  document.getElementById("btnCodmPreset").addEventListener("click", () => {
+    toggleEnabled.checked = true;
+    toggleAutoMic.checked = true;
+    toggleMixMic.checked = true;
+    toggleDuckVoice.checked = true;
+    currentTargetMode = "codm";
+    currentPreset = "codm";
+    gainSlider.value = "45";
+    gainLabel.textContent = "45%";
+    micGainSlider.value = "130";
+    micGainLabel.textContent = "130%";
+    renderTargetButtons();
+    writeState();
+  });
+
+  segBtns.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentTargetMode = btn.dataset.mode;
+      currentPreset = "custom";
+      renderTargetButtons();
+      writeState();
+    });
+  });
+
   toggleEnabled.addEventListener("change", writeState);
+  toggleAutoMic.addEventListener("change", writeState);
   toggleMixMic.addEventListener("change", writeState);
+  toggleDuckVoice.addEventListener("change", writeState);
   gainSlider.addEventListener("input", () => { gainLabel.textContent = gainSlider.value + "%"; });
-  gainSlider.addEventListener("change", writeState);
+  gainSlider.addEventListener("change", () => { currentPreset = "custom"; writeState(); });
+  micGainSlider.addEventListener("input", () => { micGainLabel.textContent = micGainSlider.value + "%"; });
+  micGainSlider.addEventListener("change", () => { currentPreset = "custom"; writeState(); });
+
   document.getElementById("btnRefresh").addEventListener("click", refreshAll);
   document.getElementById("btnRestart").addEventListener("click", async () => {
     const dir = await resolveModDir();
@@ -377,8 +581,9 @@
     refreshAll();
   });
 
+  renderTargetButtons();
   refreshAll();
-  setInterval(refreshAll, 2500);
+  setInterval(refreshAll, 2000);
 })();
 </script>
 </body>
