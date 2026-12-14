@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
@@ -39,7 +40,9 @@ import java.net.Socket;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Date;
 import java.util.Deque;
 import java.util.List;
@@ -47,25 +50,28 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Privileged Android AudioPolicy loopback + microphone stream injection daemon.
+ * Privileged Android AudioPolicy loopback + microphone stream injection daemon (v3.0.0).
  * Executed via app_process under UID 2000 (fOxygen / AxManager / ADB / Shizuku shell) or UID 0 (root):
  *   CLASSPATH="$MODDIR/bridge.dex" app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR"
  *
- * v2.0 Features:
- * - On-demand auto-activation ("auto_on_mic"): stays in zero-lock standby until an external app
- *   (e.g. Call of Duty: Mobile or VoIP apps) requests or opens the microphone, then dynamically
- *   registers AudioPolicy loopback + mic injection and releases cleanly when mic closes.
- * - CODM / Game / VoIP targeting ("any", "codm", "comms").
- * - Independent Music Gain + Voice Mic Gain + Adaptive Voice Ducking + Soft-Knee Limiter so players
- *   can talk clearly and play music simultaneously in CODM squad voice chat.
+ * v3.0.0 Key Fixes & 50+ Engine Capabilities:
+ * - Silence Keep-Alive Clock + Pre-roll: continuously feeds timed PCM silence frames into injectTrack
+ *   when SpotUI music is paused so Android's r_submix HAL never starves or disconnects CODM's mic.
+ * - CODM / Samsung VoIP Sample-Rate Prioritization: prefers 16 kHz / 48 kHz mono when targetMode
+ *   is codm/comms/manual and matches VOICE_COMMUNICATION streams cleanly.
+ * - Manual Target App Lock & Manual Override: bind directly to a user-selected package or force route.
+ * - Pro Voice/Music DSP Chain: High-Pass & Low-Pass VoIP filters, Mic Noise Gate, Voice AGC,
+ *   Vocal Presence Boost, Adaptive Attack/Release Voice Ducking, Soft-Knee Limiter, TPDF Dither,
+ *   Clickless Fade Ramp, Stereo Downmix Bias, Dual-Render Speaker Monitor, and Self-Healing HAL Recovery.
  */
 public final class MicBridgeDaemon {
 
+    private static final String DAEMON_VERSION = "3.0.0";
+    private static final int FEATURE_COUNT = 53;
     private static final String TARGET_PACKAGE = "com.music.spotui";
     private static final String SHELL_PACKAGE = "com.android.shell";
-    private static final int IPC_PORT = 8765;
-    private static final int MAX_LOG_RING = 150;
-    private static final long MIC_IDLE_RELEASE_MS = 1800L;
+    private static final int DEFAULT_IPC_PORT = 8765;
+    private static final int MAX_LOG_RING = 320;
 
     // Known Call of Duty Mobile packages across regions
     private static final String[] CODM_PACKAGES = new String[]{
@@ -87,6 +93,12 @@ public final class MicBridgeDaemon {
             "com.epicgames.", "com.roblox.", "com.supercell.", "arenabreakout", "deltaforce"
     };
 
+    private static final String[] COMMS_PACKAGES = new String[]{
+            "com.discord", "com.whatsapp", "org.telegram.", "us.zoom.",
+            "com.google.android.apps.tachyon", "com.skype.", "com.facebook.orca",
+            "com.Slack", "com.tencent.mm", "jp.naver.line.android"
+    };
+
     // Hidden AOSP AudioMixingRule / AudioMix / AudioAttributes constants
     private static final int RULE_MATCH_ATTRIBUTE_USAGE = 0x1;
     private static final int RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET = 0x2;
@@ -105,16 +117,78 @@ public final class MicBridgeDaemon {
     private final Deque<String> logRing = new ArrayDeque<>(MAX_LOG_RING);
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     private final Object micWatchLock = new Object();
+    private final long startedAtMs = System.currentTimeMillis();
 
-    // Persisted configuration (state.json)
-    private volatile boolean enabled = false;
-    private volatile boolean autoOnMic = true;
-    private volatile String targetMode = "any"; // "any" | "codm" | "comms"
-    private volatile float gain = 0.55f;
-    private volatile float micGain = 1.25f;
-    private volatile boolean mixRealMic = true;
-    private volatile boolean duckOnVoice = true;
-    private volatile String preset = "codm";
+    // =========================================================================
+    // 53 Configurable Engine Features & Variables (persisted in state.json)
+    // =========================================================================
+    // [1-10] Routing, Trigger & Target Selection
+    private volatile boolean enabled = false;                    // 1
+    private volatile boolean autoOnMic = true;                   // 2
+    private volatile String targetMode = "codm";                 // 3 ("codm"|"comms"|"any"|"manual"|"hybrid")
+    private volatile boolean manualOverride = false;             // 4
+    private volatile String manualTargetPkg = "";                // 5
+    private volatile String manualTargetLabel = "";              // 6
+    private volatile int manualTargetUid = -1;                   // 7
+    private volatile int micReleaseHoldMs = 2200;                // 8
+    private volatile String preset = "codm";                     // 9
+    private volatile int ipcPort = DEFAULT_IPC_PORT;             // 10
+
+    // [11-22] AudioPolicy & HAL Pipeline Controls
+    private volatile boolean keepaliveSilence = true;            // 11 (Fixes r_submix starvation when music paused!)
+    private volatile int prerollMs = 120;                        // 12
+    private volatile boolean preferVoipRate = true;              // 13 (16 kHz / 48 kHz VoIP-first for CODM)
+    private volatile int preferredSampleRate = 0;                // 14 (0=auto, 16000, 44100, 48000)
+    private volatile boolean forceMonoInject = true;             // 15
+    private volatile boolean nonblockingInject = false;          // 16
+    private volatile int chunkMs = 20;                           // 17 (10, 20, 40)
+    private volatile boolean autoRecoverPolicy = true;           // 18
+    private volatile int maxRecoverAttempts = 5;                 // 19
+    private volatile int recoverBackoffMs = 1200;                // 20
+    private volatile boolean captureGameAudio = false;           // 21
+    private volatile boolean captureAllApps = false;             // 22
+
+    // [23-29] Capture & Mix Rule Customization
+    private volatile boolean dualRenderSpeaker = true;           // 23
+    private volatile boolean excludeSelfUid = true;              // 24
+    private volatile boolean includeVoiceCommRule = true;        // 25
+    private volatile boolean includeGenericMicRule = true;       // 26
+    private volatile boolean btScoCompatMode = true;             // 27
+    private volatile String inputDevicePolicy = "auto_headset";  // 28 ("auto_headset"|"builtin"|"bt_sco"|"usb"|"specific_id")
+    private volatile int preferredInputDeviceId = -1;            // 29
+
+    // [30-50] Pro DSP & Mixer Chain
+    private volatile String micSourcePreference = "auto";        // 30 ("auto"|"voice_recognition"|"camcorder"|"unprocessed"|"mic"|"voice_communication")
+    private volatile float gain = 0.45f;                         // 31
+    private volatile float micGain = 1.30f;                      // 32
+    private volatile float masterOutGain = 1.0f;                 // 33
+    private volatile boolean muteMusic = false;                  // 34
+    private volatile boolean muteVoice = false;                  // 35
+    private volatile boolean mixRealMic = true;                  // 36
+    private volatile boolean duckOnVoice = true;                 // 37
+    private volatile float duckDepth = 0.38f;                    // 38 (music multiplier when speaking: 0.10..0.90)
+    private volatile float duckThreshold = 340f;                 // 39 (RMS trigger)
+    private volatile int duckAttackMs = 45;                      // 40
+    private volatile int duckReleaseMs = 380;                    // 41
+    private volatile boolean micNoiseGateEnabled = true;         // 42
+    private volatile float micNoiseGateThreshold = 200f;         // 43
+    private volatile int musicHpHz = 75;                         // 44 (0, 60, 75, 90, 120)
+    private volatile int musicLpHz = 9000;                       // 45 (0, 6000, 8000, 9000, 12000)
+    private volatile float voicePresenceBoost = 0.20f;           // 46 (0.0..0.8)
+    private volatile boolean agcVoiceEnabled = false;            // 47
+    private volatile float agcVoiceTarget = 6800f;               // 48
+    private volatile boolean limiterEnabled = true;              // 49
+    private volatile float limiterKnee = 28500f;                 // 50
+
+    // [51-53] Finishing, Coordination & Telemetry Controls
+    private volatile int fadeRampMs = 80;                        // 51
+    private volatile boolean ditherEnabled = true;               // 52
+    private volatile boolean verboseHalLogs = false;             // 53
+    // Additional coordinator helpers
+    private volatile float monitorSidetoneGain = 0.0f;
+    private volatile String stereoBiasMode = "mid";              // "mid"|"left"|"right"
+    private volatile boolean translatorCoordEnabled = true;
+
     private volatile long lastStateModified = -1L;
 
     // Live runtime telemetry
@@ -123,6 +197,7 @@ public final class MicBridgeDaemon {
     private volatile int activeSampleRate = 0;
     private volatile int activeCaptureChannels = 1;
     private volatile int activeInjectChannels = 1;
+    private volatile String activeInputDeviceName = "";
     private volatile String lastError = "";
 
     private volatile boolean externalMicActive = false;
@@ -135,6 +210,19 @@ public final class MicBridgeDaemon {
     private volatile long lastDumpsysCheckMs = 0L;
     private volatile String cachedDumpsysPkg = "";
     private volatile int cachedDumpsysUid = -1;
+
+    // Real-time DSP Telemetry Counters
+    private volatile float liveMusicRms = 0f;
+    private volatile float liveMicRms = 0f;
+    private volatile float liveOutPeak = 0f;
+    private volatile int liveDuckPct = 0;
+    private volatile long framesPumped = 0L;
+    private volatile long silenceFramesPumped = 0L;
+    private volatile long underrunCount = 0L;
+    private volatile long clipCount = 0L;
+    private volatile long policyRebuilds = 0L;
+    private volatile int consecutiveRecoverFailures = 0;
+    private volatile long lastRecoverAttemptMs = 0L;
 
     // Cached fast-path AudioPolicy config after first success on this device
     private volatile WorkingPolicyConfig lastWorkingConfig = null;
@@ -188,13 +276,8 @@ public final class MicBridgeDaemon {
         String sourceName = "";
         int sourceCode = -1;
         int sampleRate = 0;
-        boolean matchesTarget = false;
     }
 
-    /**
-     * Wraps system/package Context with an explicit UID-matched AttributionSource & opPackageName
-     * so Android 12-16 (API 31-36) AudioRecord/AudioTrack/AudioPolicy checks accept UID 2000 (com.android.shell).
-     */
     private static final class ShellContextWrapper extends ContextWrapper {
         private final String effectivePkg;
         private final AttributionSource attributionSource;
@@ -274,11 +357,12 @@ public final class MicBridgeDaemon {
     }
 
     private void run() {
-        log("MicBridgeDaemon v2.0 starting (PID=" + Process.myPid() + ", UID=" + Process.myUid()
-                + ", SDK=" + Build.VERSION.SDK_INT + ", MODDIR=" + modDir.getAbsolutePath() + ")");
+        logCat("INFO", "MicBridgeDaemon v" + DAEMON_VERSION + " (" + FEATURE_COUNT + " engine features) starting (PID="
+                + Process.myPid() + ", UID=" + Process.myUid() + ", SDK=" + Build.VERSION.SDK_INT
+                + ", MODDIR=" + modDir.getAbsolutePath() + ")");
 
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
-            log("Shutdown signal received; stopping audio bridge.");
+            logCat("INFO", "Shutdown signal received; releasing AudioPolicy cleanly.");
             running.set(false);
             stopAudioPipeline();
         }, "MicBridgeShutdown"));
@@ -300,13 +384,21 @@ public final class MicBridgeDaemon {
         writeLiveStatusSnapshot();
 
         long lastStatusWriteMs = 0L;
+        long lastHeartbeatMs = 0L;
         while (running.get()) {
             try {
-                Thread.sleep(500L);
+                Thread.sleep(450L);
                 long now = System.currentTimeMillis();
-                if (now - lastStatusWriteMs >= 1500L) {
+                if (now - lastStatusWriteMs >= 1000L) {
                     writeLiveStatusSnapshot();
                     lastStatusWriteMs = now;
+                }
+                if (now - lastHeartbeatMs >= 60_000L) {
+                    lastHeartbeatMs = now;
+                    if (verboseHalLogs) {
+                        logCat("WATCHER", "Heartbeat: uptime=" + ((now - startedAtMs) / 1000L) + "s, phase="
+                                + computeBridgePhase() + ", pumped=" + framesPumped + ", silence=" + silenceFramesPumped);
+                    }
                 }
             } catch (InterruptedException ignored) {
                 if (!running.get()) break;
@@ -315,7 +407,7 @@ public final class MicBridgeDaemon {
         unregisterAudioRecordingObserver();
         stopAudioPipeline();
         writeLiveStatusSnapshot();
-        log("MicBridgeDaemon exited cleanly.");
+        logCat("INFO", "MicBridgeDaemon exited cleanly.");
     }
 
     private void bypassHiddenApiRestrictions() {
@@ -325,10 +417,10 @@ public final class MicBridgeDaemon {
             Object runtime = getRuntime.invoke(null);
             Method setExemptions = vmRuntimeClass.getDeclaredMethod("setHiddenApiExemptions", String[].class);
             setExemptions.invoke(runtime, new Object[]{new String[]{"L"}});
-            log("Hidden API exemptions applied (\"L\").");
+            logCat("HAL", "Hidden API exemptions applied (\"L\").");
         } catch (Throwable t) {
             lastError = "Hidden API bypass warning: " + rootCauseMessage(t);
-            log(lastError);
+            logCat("WARN", lastError);
         }
     }
 
@@ -363,7 +455,7 @@ public final class MicBridgeDaemon {
             }
         } catch (Throwable t) {
             lastError = "ActivityThread context init error: " + rootCauseMessage(t);
-            log(lastError);
+            logCat("ERR", lastError);
         }
 
         if (systemContext != null) {
@@ -374,13 +466,12 @@ public final class MicBridgeDaemon {
                 audioManager = (AudioManager) systemContext.getSystemService(Context.AUDIO_SERVICE);
             }
             resolvedTargetUid = resolvePackageUid(TARGET_PACKAGE);
-            log("Context initialized: pkg=" + policyContext.getPackageName()
+            logCat("HAL", "Context ready: pkg=" + policyContext.getPackageName()
                     + ", opPkg=" + policyContext.getOpPackageName()
-                    + ", AudioManager=" + (audioManager != null)
-                    + ", " + TARGET_PACKAGE + " UID=" + resolvedTargetUid);
+                    + ", SpotUI UID=" + resolvedTargetUid);
         } else {
             lastError = "FATAL: Failed to acquire Android Context under UID " + Process.myUid();
-            log(lastError);
+            logCat("ERR", lastError);
         }
     }
 
@@ -394,7 +485,7 @@ public final class MicBridgeDaemon {
                 initAppField.set(at, new ShellApplication(shellCtx));
             }
         } catch (Throwable t) {
-            log("ActivityThread.mInitialApplication bind warning: " + rootCauseMessage(t));
+            logCat("WARN", "mInitialApplication bind warning: " + rootCauseMessage(t));
         }
 
         try {
@@ -427,7 +518,7 @@ public final class MicBridgeDaemon {
                 boundAppField.set(at, bindData);
             }
         } catch (Throwable t) {
-            log("ActivityThread.mBoundApplication bind warning: " + rootCauseMessage(t));
+            logCat("WARN", "mBoundApplication bind warning: " + rootCauseMessage(t));
         }
     }
 
@@ -440,20 +531,16 @@ public final class MicBridgeDaemon {
                         SHELL_PACKAGE,
                         Context.CONTEXT_INCLUDE_CODE | Context.CONTEXT_IGNORE_SECURITY
                 );
-                if (shellPkgCtx != null) {
-                    base = shellPkgCtx;
-                }
+                if (shellPkgCtx != null) base = shellPkgCtx;
             } catch (Throwable t1) {
                 try {
                     Context shellPkgCtx = baseSystemContext.createPackageContext(
                             SHELL_PACKAGE,
                             Context.CONTEXT_IGNORE_SECURITY
                     );
-                    if (shellPkgCtx != null) {
-                        base = shellPkgCtx;
-                    }
+                    if (shellPkgCtx != null) base = shellPkgCtx;
                 } catch (Throwable t2) {
-                    log("createPackageContext(com.android.shell) fallback: " + rootCauseMessage(t2));
+                    logCat("WARN", "createPackageContext(com.android.shell) fallback: " + rootCauseMessage(t2));
                 }
             }
         }
@@ -474,9 +561,9 @@ public final class MicBridgeDaemon {
             Handler h = Looper.getMainLooper() != null ? new Handler(Looper.getMainLooper()) : null;
             audioManager.registerAudioRecordingCallback(cb, h);
             audioRecordingCallback = cb;
-            log("Registered AudioRecordingCallback for zero-latency CODM/mic trigger detection.");
+            logCat("WATCHER", "Registered AudioRecordingCallback for instant game/VoIP mic activation.");
         } catch (Throwable t) {
-            log("AudioRecordingCallback registration skipped (polling fallback active): " + rootCauseMessage(t));
+            logCat("WARN", "AudioRecordingCallback fallback to polling: " + rootCauseMessage(t));
         }
     }
 
@@ -492,6 +579,7 @@ public final class MicBridgeDaemon {
     }
 
     private int resolvePackageUid(String packageName) {
+        if (packageName == null || packageName.isEmpty()) return -1;
         if (systemContext != null) {
             try {
                 PackageManager pm = systemContext.getPackageManager();
@@ -555,10 +643,180 @@ public final class MicBridgeDaemon {
     }
 
     private static String normalizeTargetMode(String raw) {
-        if (raw == null) return "any";
+        if (raw == null) return "codm";
         String m = raw.trim().toLowerCase(Locale.US);
-        if ("codm".equals(m) || "comms".equals(m) || "any".equals(m)) return m;
-        return "any";
+        if ("codm".equals(m) || "comms".equals(m) || "any".equals(m) || "manual".equals(m) || "hybrid".equals(m)) {
+            return m;
+        }
+        return "codm";
+    }
+
+    private static float clampFloat(double val, float min, float max) {
+        return (float) Math.max(min, Math.min(max, val));
+    }
+
+    private static int clampInt(int val, int min, int max) {
+        return Math.max(min, Math.min(max, val));
+    }
+
+    private void applyJsonConfigFields(JSONObject json) {
+        if (json.has("enabled")) enabled = json.optBoolean("enabled", enabled);
+        if (json.has("auto_on_mic")) autoOnMic = json.optBoolean("auto_on_mic", autoOnMic);
+        if (json.has("target_mode")) targetMode = normalizeTargetMode(json.optString("target_mode", targetMode));
+        if (json.has("manual_override")) manualOverride = json.optBoolean("manual_override", manualOverride);
+        if (json.has("manual_target_pkg")) {
+            manualTargetPkg = json.optString("manual_target_pkg", "").trim();
+            manualTargetUid = !manualTargetPkg.isEmpty() ? resolvePackageUid(manualTargetPkg) : -1;
+            manualTargetLabel = !manualTargetPkg.isEmpty() ? resolveFriendlyAppLabel(manualTargetPkg) : "";
+        }
+        if (json.has("manual_target_label")) {
+            String lbl = json.optString("manual_target_label", "").trim();
+            if (!lbl.isEmpty()) manualTargetLabel = lbl;
+        }
+        if (json.has("mic_release_hold_ms")) micReleaseHoldMs = clampInt(json.optInt("mic_release_hold_ms", micReleaseHoldMs), 500, 8000);
+        if (json.has("preset")) preset = json.optString("preset", preset);
+        if (json.has("ipc_port")) ipcPort = clampInt(json.optInt("ipc_port", ipcPort), 1024, 65535);
+
+        if (json.has("keepalive_silence")) keepaliveSilence = json.optBoolean("keepalive_silence", keepaliveSilence);
+        if (json.has("preroll_ms")) prerollMs = clampInt(json.optInt("preroll_ms", prerollMs), 0, 400);
+        if (json.has("prefer_voip_rate")) preferVoipRate = json.optBoolean("prefer_voip_rate", preferVoipRate);
+        if (json.has("preferred_sample_rate")) {
+            int sr = json.optInt("preferred_sample_rate", preferredSampleRate);
+            if (sr == 0 || sr == 16000 || sr == 44100 || sr == 48000) preferredSampleRate = sr;
+        }
+        if (json.has("force_mono_inject")) forceMonoInject = json.optBoolean("force_mono_inject", forceMonoInject);
+        if (json.has("nonblocking_inject")) nonblockingInject = json.optBoolean("nonblocking_inject", nonblockingInject);
+        if (json.has("chunk_ms")) chunkMs = clampInt(json.optInt("chunk_ms", chunkMs), 10, 40);
+        if (json.has("auto_recover_policy")) autoRecoverPolicy = json.optBoolean("auto_recover_policy", autoRecoverPolicy);
+        if (json.has("max_recover_attempts")) maxRecoverAttempts = clampInt(json.optInt("max_recover_attempts", maxRecoverAttempts), 1, 20);
+        if (json.has("recover_backoff_ms")) recoverBackoffMs = clampInt(json.optInt("recover_backoff_ms", recoverBackoffMs), 300, 10000);
+        if (json.has("capture_game_audio")) captureGameAudio = json.optBoolean("capture_game_audio", captureGameAudio);
+        if (json.has("capture_all_apps")) captureAllApps = json.optBoolean("capture_all_apps", captureAllApps);
+
+        if (json.has("dual_render_speaker")) dualRenderSpeaker = json.optBoolean("dual_render_speaker", dualRenderSpeaker);
+        if (json.has("exclude_self_uid")) excludeSelfUid = json.optBoolean("exclude_self_uid", excludeSelfUid);
+        if (json.has("include_voice_comm_rule")) includeVoiceCommRule = json.optBoolean("include_voice_comm_rule", includeVoiceCommRule);
+        if (json.has("include_generic_mic_rule")) includeGenericMicRule = json.optBoolean("include_generic_mic_rule", includeGenericMicRule);
+        if (json.has("bt_sco_compat_mode")) btScoCompatMode = json.optBoolean("bt_sco_compat_mode", btScoCompatMode);
+        if (json.has("input_device_policy")) inputDevicePolicy = json.optString("input_device_policy", inputDevicePolicy);
+        if (json.has("preferred_input_device_id")) preferredInputDeviceId = json.optInt("preferred_input_device_id", preferredInputDeviceId);
+        if (json.has("mic_source_preference")) micSourcePreference = json.optString("mic_source_preference", micSourcePreference);
+
+        if (json.has("gain")) gain = clampFloat(json.optDouble("gain", gain), 0f, 1f);
+        if (json.has("mic_gain")) micGain = clampFloat(json.optDouble("mic_gain", micGain), 0f, 2.5f);
+        if (json.has("master_out_gain")) masterOutGain = clampFloat(json.optDouble("master_out_gain", masterOutGain), 0.1f, 1.5f);
+        if (json.has("mute_music")) muteMusic = json.optBoolean("mute_music", muteMusic);
+        if (json.has("mute_voice")) muteVoice = json.optBoolean("mute_voice", muteVoice);
+        if (json.has("mix_mic")) mixRealMic = json.optBoolean("mix_mic", mixRealMic);
+        if (json.has("duck_on_voice")) duckOnVoice = json.optBoolean("duck_on_voice", duckOnVoice);
+        if (json.has("duck_depth")) duckDepth = clampFloat(json.optDouble("duck_depth", duckDepth), 0.10f, 0.90f);
+        if (json.has("duck_threshold")) duckThreshold = clampFloat(json.optDouble("duck_threshold", duckThreshold), 80f, 3000f);
+        if (json.has("duck_attack_ms")) duckAttackMs = clampInt(json.optInt("duck_attack_ms", duckAttackMs), 10, 400);
+        if (json.has("duck_release_ms")) duckReleaseMs = clampInt(json.optInt("duck_release_ms", duckReleaseMs), 80, 2000);
+
+        if (json.has("mic_noise_gate_enabled")) micNoiseGateEnabled = json.optBoolean("mic_noise_gate_enabled", micNoiseGateEnabled);
+        if (json.has("mic_noise_gate_threshold")) micNoiseGateThreshold = clampFloat(json.optDouble("mic_noise_gate_threshold", micNoiseGateThreshold), 50f, 2000f);
+        if (json.has("music_hp_hz")) musicHpHz = clampInt(json.optInt("music_hp_hz", musicHpHz), 0, 250);
+        if (json.has("music_lp_hz")) musicLpHz = clampInt(json.optInt("music_lp_hz", musicLpHz), 0, 16000);
+        if (json.has("voice_presence_boost")) voicePresenceBoost = clampFloat(json.optDouble("voice_presence_boost", voicePresenceBoost), 0f, 0.8f);
+        if (json.has("agc_voice_enabled")) agcVoiceEnabled = json.optBoolean("agc_voice_enabled", agcVoiceEnabled);
+        if (json.has("agc_voice_target")) agcVoiceTarget = clampFloat(json.optDouble("agc_voice_target", agcVoiceTarget), 2000f, 16000f);
+        if (json.has("limiter_enabled")) limiterEnabled = json.optBoolean("limiter_enabled", limiterEnabled);
+        if (json.has("limiter_knee")) limiterKnee = clampFloat(json.optDouble("limiter_knee", limiterKnee), 18000f, 31500f);
+        if (json.has("fade_ramp_ms")) fadeRampMs = clampInt(json.optInt("fade_ramp_ms", fadeRampMs), 0, 500);
+        if (json.has("dither_enabled")) ditherEnabled = json.optBoolean("dither_enabled", ditherEnabled);
+        if (json.has("verbose_hal_logs")) verboseHalLogs = json.optBoolean("verbose_hal_logs", verboseHalLogs);
+        if (json.has("monitor_sidetone_gain")) monitorSidetoneGain = clampFloat(json.optDouble("monitor_sidetone_gain", monitorSidetoneGain), 0f, 0.5f);
+        if (json.has("stereo_bias_mode")) stereoBiasMode = json.optString("stereo_bias_mode", stereoBiasMode);
+        if (json.has("translator_coord_enabled")) translatorCoordEnabled = json.optBoolean("translator_coord_enabled", translatorCoordEnabled);
+    }
+
+    private void applyNamedPreset(String presetName) {
+        String p = presetName == null ? "codm" : presetName.trim().toLowerCase(Locale.US);
+        preset = p;
+        switch (p) {
+            case "codm":
+                enabled = true;
+                autoOnMic = true;
+                targetMode = "codm";
+                manualOverride = false;
+                gain = 0.45f;
+                micGain = 1.30f;
+                masterOutGain = 1.0f;
+                mixRealMic = true;
+                duckOnVoice = true;
+                duckDepth = 0.38f;
+                keepaliveSilence = true;
+                preferVoipRate = true;
+                forceMonoInject = true;
+                musicHpHz = 75;
+                musicLpHz = 9000;
+                micNoiseGateEnabled = true;
+                micNoiseGateThreshold = 200f;
+                voicePresenceBoost = 0.22f;
+                limiterEnabled = true;
+                break;
+            case "codm_loud":
+                enabled = true;
+                autoOnMic = true;
+                targetMode = "codm";
+                gain = 0.72f;
+                micGain = 1.45f;
+                masterOutGain = 1.05f;
+                mixRealMic = true;
+                duckOnVoice = true;
+                duckDepth = 0.30f;
+                keepaliveSilence = true;
+                preferVoipRate = true;
+                forceMonoInject = true;
+                musicHpHz = 90;
+                musicLpHz = 10000;
+                micNoiseGateEnabled = true;
+                agcVoiceEnabled = true;
+                voicePresenceBoost = 0.30f;
+                break;
+            case "voice_priority":
+                enabled = true;
+                autoOnMic = true;
+                gain = 0.28f;
+                micGain = 1.55f;
+                mixRealMic = true;
+                duckOnVoice = true;
+                duckDepth = 0.22f;
+                musicHpHz = 110;
+                musicLpHz = 7500;
+                micNoiseGateEnabled = true;
+                agcVoiceEnabled = true;
+                voicePresenceBoost = 0.35f;
+                break;
+            case "music_blast":
+                enabled = true;
+                gain = 0.90f;
+                micGain = 1.15f;
+                mixRealMic = true;
+                duckOnVoice = false;
+                musicHpHz = 0;
+                musicLpHz = 12000;
+                limiterEnabled = true;
+                break;
+            case "comms":
+                enabled = true;
+                autoOnMic = true;
+                targetMode = "comms";
+                gain = 0.36f;
+                micGain = 1.35f;
+                mixRealMic = true;
+                duckOnVoice = true;
+                duckDepth = 0.32f;
+                preferVoipRate = true;
+                musicHpHz = 85;
+                micNoiseGateEnabled = true;
+                break;
+            default:
+                preset = "custom";
+                break;
+        }
+        logCat("DSP", "Applied bridge preset: " + preset);
     }
 
     private synchronized void loadOrCreateStateFile() {
@@ -569,37 +827,22 @@ public final class MicBridgeDaemon {
             }
             byte[] data;
             try (FileInputStream fis = new FileInputStream(stateFile)) {
-                data = new byte[(int) Math.min(stateFile.length(), 32768)];
+                data = new byte[(int) Math.min(stateFile.length(), 65536)];
                 int read = fis.read(data);
                 if (read <= 0) return;
                 String raw = new String(data, 0, read, StandardCharsets.UTF_8);
                 JSONObject json = new JSONObject(raw);
-                enabled = json.optBoolean("enabled", false);
-                autoOnMic = json.optBoolean("auto_on_mic", true);
-                targetMode = normalizeTargetMode(json.optString("target_mode", "any"));
-                gain = (float) Math.max(0.0, Math.min(1.0, json.optDouble("gain", 0.55)));
-                micGain = (float) Math.max(0.0, Math.min(2.0, json.optDouble("mic_gain", 1.25)));
-                mixRealMic = json.optBoolean("mix_mic", true);
-                duckOnVoice = json.optBoolean("duck_on_voice", true);
-                preset = json.optString("preset", "codm");
+                applyJsonConfigFields(json);
                 lastStateModified = stateFile.lastModified();
             }
         } catch (Throwable t) {
-            log("State read warning: " + t.getMessage());
+            logCat("WARN", "State read warning: " + t.getMessage());
         }
     }
 
     private synchronized void saveStateFile() {
         try {
-            JSONObject obj = new JSONObject();
-            obj.put("enabled", enabled);
-            obj.put("auto_on_mic", autoOnMic);
-            obj.put("target_mode", targetMode);
-            obj.put("gain", Math.round(gain * 100.0) / 100.0);
-            obj.put("mic_gain", Math.round(micGain * 100.0) / 100.0);
-            obj.put("mix_mic", mixRealMic);
-            obj.put("duck_on_voice", duckOnVoice);
-            obj.put("preset", preset == null ? "custom" : preset);
+            JSONObject obj = buildConfigJson();
             obj.put("updated_at", System.currentTimeMillis() / 1000L);
             try (OutputStreamWriter osw = new OutputStreamWriter(new FileOutputStream(stateFile, false), StandardCharsets.UTF_8)) {
                 osw.write(obj.toString());
@@ -611,8 +854,69 @@ public final class MicBridgeDaemon {
             stateFile.setWritable(true, false);
             lastStateModified = stateFile.lastModified();
         } catch (Throwable t) {
-            log("State write warning: " + t.getMessage());
+            logCat("WARN", "State write warning: " + t.getMessage());
         }
+    }
+
+    private JSONObject buildConfigJson() throws Exception {
+        JSONObject obj = new JSONObject();
+        obj.put("enabled", enabled);
+        obj.put("auto_on_mic", autoOnMic);
+        obj.put("target_mode", targetMode);
+        obj.put("manual_override", manualOverride);
+        obj.put("manual_target_pkg", manualTargetPkg == null ? "" : manualTargetPkg);
+        obj.put("manual_target_label", manualTargetLabel == null ? "" : manualTargetLabel);
+        obj.put("manual_target_uid", manualTargetUid);
+        obj.put("mic_release_hold_ms", micReleaseHoldMs);
+        obj.put("preset", preset == null ? "custom" : preset);
+        obj.put("ipc_port", ipcPort);
+        obj.put("keepalive_silence", keepaliveSilence);
+        obj.put("preroll_ms", prerollMs);
+        obj.put("prefer_voip_rate", preferVoipRate);
+        obj.put("preferred_sample_rate", preferredSampleRate);
+        obj.put("force_mono_inject", forceMonoInject);
+        obj.put("nonblocking_inject", nonblockingInject);
+        obj.put("chunk_ms", chunkMs);
+        obj.put("auto_recover_policy", autoRecoverPolicy);
+        obj.put("max_recover_attempts", maxRecoverAttempts);
+        obj.put("recover_backoff_ms", recoverBackoffMs);
+        obj.put("capture_game_audio", captureGameAudio);
+        obj.put("capture_all_apps", captureAllApps);
+        obj.put("dual_render_speaker", dualRenderSpeaker);
+        obj.put("exclude_self_uid", excludeSelfUid);
+        obj.put("include_voice_comm_rule", includeVoiceCommRule);
+        obj.put("include_generic_mic_rule", includeGenericMicRule);
+        obj.put("bt_sco_compat_mode", btScoCompatMode);
+        obj.put("input_device_policy", inputDevicePolicy);
+        obj.put("preferred_input_device_id", preferredInputDeviceId);
+        obj.put("mic_source_preference", micSourcePreference);
+        obj.put("gain", Math.round(gain * 100.0) / 100.0);
+        obj.put("mic_gain", Math.round(micGain * 100.0) / 100.0);
+        obj.put("master_out_gain", Math.round(masterOutGain * 100.0) / 100.0);
+        obj.put("mute_music", muteMusic);
+        obj.put("mute_voice", muteVoice);
+        obj.put("mix_mic", mixRealMic);
+        obj.put("duck_on_voice", duckOnVoice);
+        obj.put("duck_depth", Math.round(duckDepth * 100.0) / 100.0);
+        obj.put("duck_threshold", Math.round(duckThreshold));
+        obj.put("duck_attack_ms", duckAttackMs);
+        obj.put("duck_release_ms", duckReleaseMs);
+        obj.put("mic_noise_gate_enabled", micNoiseGateEnabled);
+        obj.put("mic_noise_gate_threshold", Math.round(micNoiseGateThreshold));
+        obj.put("music_hp_hz", musicHpHz);
+        obj.put("music_lp_hz", musicLpHz);
+        obj.put("voice_presence_boost", Math.round(voicePresenceBoost * 100.0) / 100.0);
+        obj.put("agc_voice_enabled", agcVoiceEnabled);
+        obj.put("agc_voice_target", Math.round(agcVoiceTarget));
+        obj.put("limiter_enabled", limiterEnabled);
+        obj.put("limiter_knee", Math.round(limiterKnee));
+        obj.put("fade_ramp_ms", fadeRampMs);
+        obj.put("dither_enabled", ditherEnabled);
+        obj.put("verbose_hal_logs", verboseHalLogs);
+        obj.put("monitor_sidetone_gain", Math.round(monitorSidetoneGain * 100.0) / 100.0);
+        obj.put("stereo_bias_mode", stereoBiasMode);
+        obj.put("translator_coord_enabled", translatorCoordEnabled);
+        return obj;
     }
 
     private synchronized void writeLiveStatusSnapshot() {
@@ -641,15 +945,41 @@ public final class MicBridgeDaemon {
                         boolean prevEnabled = enabled;
                         boolean prevAuto = autoOnMic;
                         boolean prevMix = mixRealMic;
+                        boolean prevManualOverride = manualOverride;
+                        boolean prevDual = dualRenderSpeaker;
+                        boolean prevGameCap = captureGameAudio;
+                        boolean prevAllApps = captureAllApps;
+                        boolean prevMono = forceMonoInject;
+                        int prevPrefRate = preferredSampleRate;
                         String prevTarget = targetMode;
+                        String prevManualPkg = manualTargetPkg;
+
                         loadOrCreateStateFile();
-                        if (prevEnabled != enabled || prevAuto != autoOnMic
-                                || prevMix != mixRealMic || !prevTarget.equals(targetMode)) {
-                            log("Config updated via state.json: enabled=" + enabled
-                                    + ", auto_on_mic=" + autoOnMic
-                                    + ", target=" + targetMode
-                                    + ", gain=" + gain
-                                    + ", mic_gain=" + micGain);
+                        boolean structuralChange = prevEnabled != enabled
+                                || prevAuto != autoOnMic
+                                || prevMix != mixRealMic
+                                || prevManualOverride != manualOverride
+                                || prevDual != dualRenderSpeaker
+                                || prevGameCap != captureGameAudio
+                                || prevAllApps != captureAllApps
+                                || prevMono != forceMonoInject
+                                || prevPrefRate != preferredSampleRate
+                                || !prevTarget.equals(targetMode)
+                                || !safeEq(prevManualPkg, manualTargetPkg);
+
+                        if (structuralChange) {
+                            logCat("WATCHER", "Config updated via state.json: enabled=" + enabled
+                                    + ", auto=" + autoOnMic + ", target=" + targetMode
+                                    + (manualOverride ? ", manualOverride=" + manualTargetPkg : ""));
+                            boolean rebuildNeeded = policyActive && (prevDual != dualRenderSpeaker
+                                    || prevGameCap != captureGameAudio
+                                    || prevAllApps != captureAllApps
+                                    || prevMono != forceMonoInject
+                                    || prevPrefRate != preferredSampleRate);
+                            if (rebuildNeeded) {
+                                lastWorkingConfig = null;
+                                stopAudioPipeline();
+                            }
                             evaluateMicAndSyncPipeline(true);
                             writeLiveStatusSnapshot();
                             continue;
@@ -661,28 +991,28 @@ public final class MicBridgeDaemon {
                     evaluateMicAndSyncPipeline(false);
                 } else if (policyActive || audioPumpThread != null) {
                     stopAudioPipeline();
-                    externalMicActive = false;
-                    activeMicPkg = "";
-                    activeMicLabel = "";
-                    activeMicUid = -1;
-                    activeMicSource = "";
+                    clearActiveMicState();
                     writeLiveStatusSnapshot();
                 }
             } catch (InterruptedException ignored) {
                 if (!running.get()) break;
             } catch (Throwable t) {
-                log("Watcher error: " + t.getMessage());
+                logCat("WARN", "Watcher error: " + t.getMessage());
             }
         }
     }
 
+    private void clearActiveMicState() {
+        externalMicActive = false;
+        activeMicPkg = "";
+        activeMicLabel = "";
+        activeMicUid = -1;
+        activeMicSource = "";
+    }
+
     private synchronized void evaluateMicAndSyncPipeline(boolean forceLogTransition) {
         if (!enabled) {
-            externalMicActive = false;
-            activeMicPkg = "";
-            activeMicLabel = "";
-            activeMicUid = -1;
-            activeMicSource = "";
+            clearActiveMicState();
             if (policyActive || audioPumpThread != null) {
                 stopAudioPipeline();
             }
@@ -691,7 +1021,6 @@ public final class MicBridgeDaemon {
 
         MicConsumerInfo consumer = detectExternalMicConsumers();
         long now = System.currentTimeMillis();
-
         boolean previouslyDetected = externalMicActive;
         String prevPkg = activeMicPkg;
 
@@ -703,34 +1032,49 @@ public final class MicBridgeDaemon {
             activeMicLabel = consumer.label;
             activeMicSource = consumer.sourceName;
 
-            if (!previouslyDetected || !activeMicPkg.equals(prevPkg)) {
+            if (!previouslyDetected || !safeEq(activeMicPkg, prevPkg)) {
                 String who = !activeMicLabel.isEmpty() ? activeMicLabel + " (" + activeMicPkg + ")"
                         : (!activeMicPkg.isEmpty() ? activeMicPkg
                         : (activeMicUid > 0 ? "UID " + activeMicUid : "External App"));
-                log("Mic request detected: " + who + " [src=" + activeMicSource + ", mode=" + audioModeLabel(currentAudioMode) + "]");
+                logCat("WATCHER", "Mic consumer detected: " + who
+                        + " [src=" + activeMicSource + ", mode=" + audioModeLabel(currentAudioMode) + "]");
                 writeLiveStatusSnapshot();
             }
         } else {
-            boolean withinGrace = autoOnMic && previouslyDetected && (now - lastExternalMicSeenMs) < MIC_IDLE_RELEASE_MS;
+            boolean withinGrace = autoOnMic && previouslyDetected && (now - lastExternalMicSeenMs) < micReleaseHoldMs;
             if (!withinGrace) {
                 if (previouslyDetected) {
-                    log("External app released microphone — returning bridge to standby.");
+                    logCat("WATCHER", "External app released microphone — returning bridge to standby.");
                 }
-                externalMicActive = false;
-                activeMicPkg = "";
-                activeMicLabel = "";
-                activeMicUid = -1;
-                activeMicSource = "";
+                clearActiveMicState();
                 if (previouslyDetected) {
                     writeLiveStatusSnapshot();
                 }
             }
         }
 
-        boolean shouldRouteNow = enabled && (!autoOnMic || (externalMicActive && consumerMatchesMode()));
+        boolean shouldRouteNow = enabled && (manualOverride || !autoOnMic || (externalMicActive && consumerMatchesMode()));
+
         if (shouldRouteNow) {
-            if (!policyActive || audioPumpThread == null || !audioPumpThread.isAlive()) {
+            boolean pumpDead = !policyActive || audioPumpThread == null || !audioPumpThread.isAlive();
+            if (pumpDead) {
+                if (consecutiveRecoverFailures > 0 && (!autoRecoverPolicy || consecutiveRecoverFailures >= maxRecoverAttempts)) {
+                    return;
+                }
+                if (now - lastRecoverAttemptMs < (consecutiveRecoverFailures > 0 ? recoverBackoffMs : 0L)) {
+                    return;
+                }
+                lastRecoverAttemptMs = now;
                 startAudioPipeline();
+                if (policyActive) {
+                    consecutiveRecoverFailures = 0;
+                    policyRebuilds++;
+                } else {
+                    consecutiveRecoverFailures++;
+                    if (verboseHalLogs) {
+                        logCat("HAL", "Recovery attempt " + consecutiveRecoverFailures + "/" + maxRecoverAttempts + " failed.");
+                    }
+                }
                 writeLiveStatusSnapshot();
             } else {
                 if (mixRealMic && realMicRecord == null && activeSampleRate > 0) {
@@ -740,26 +1084,48 @@ public final class MicBridgeDaemon {
                 }
             }
         } else {
+            consecutiveRecoverFailures = 0;
             if (policyActive || audioPumpThread != null) {
-                log("Auto-On-Mic standby: AudioPolicy released cleanly until next mic request.");
+                logCat("WATCHER", "Auto-On-Mic standby: AudioPolicy released cleanly until next mic request.");
                 stopAudioPipeline();
                 writeLiveStatusSnapshot();
             } else if (forceLogTransition && autoOnMic) {
-                log("Bridge ARMED (Auto-On-Mic=" + targetMode + ") — waiting for CODM / app to turn on mic.");
+                String targetDesc = !manualTargetPkg.isEmpty() ? targetMode + ":" + manualTargetPkg : targetMode;
+                logCat("WATCHER", "Bridge ARMED (target=" + targetDesc + ") — waiting for app to request microphone.");
             }
         }
     }
 
     private boolean consumerMatchesMode() {
-        if ("any".equals(targetMode)) return true;
+        if ("any".equals(targetMode) || "hybrid".equals(targetMode)) return true;
+
         String pkgLower = (activeMicPkg == null ? "" : activeMicPkg).toLowerCase(Locale.US);
+        String manualLower = (manualTargetPkg == null ? "" : manualTargetPkg).toLowerCase(Locale.US);
+
+        if (!manualLower.isEmpty() && (pkgLower.equals(manualLower) || pkgLower.startsWith(manualLower)
+                || (manualTargetUid > 0 && activeMicUid == manualTargetUid))) {
+            return true;
+        }
+
+        if ("manual".equals(targetMode)) {
+            if (!manualLower.isEmpty()) {
+                return pkgLower.contains(manualLower) || (manualTargetUid > 0 && activeMicUid == manualTargetUid);
+            }
+            return manualOverride;
+        }
+
         boolean isVoiceComm = "VOICE_COMMUNICATION".equals(activeMicSource)
                 || currentAudioMode == AudioManager.MODE_IN_COMMUNICATION
                 || currentAudioMode == AudioManager.MODE_IN_CALL;
+
         if ("comms".equals(targetMode)) {
+            for (String comm : COMMS_PACKAGES) {
+                if (pkgLower.startsWith(comm.toLowerCase(Locale.US))) return true;
+            }
             return isVoiceComm;
         }
-        // "codm" mode: match CODM packages, shooter/squad game packages, or active in-game voice comms
+
+        // "codm" mode
         for (String codm : CODM_PACKAGES) {
             if (pkgLower.startsWith(codm)) return true;
         }
@@ -801,7 +1167,6 @@ public final class MicBridgeDaemon {
                             continue;
                         }
                         if (resolvedTargetUid > 0 && uid == resolvedTargetUid) {
-                            // Never self-trigger on SpotUI itself
                             continue;
                         }
 
@@ -809,12 +1174,8 @@ public final class MicBridgeDaemon {
                         if ((pkg == null || pkg.isEmpty()) && uid > 0) {
                             pkg = resolveUidPackage(uid);
                         }
-                        if (SHELL_PACKAGE.equals(pkg) && uid <= 0) {
-                            continue;
-                        }
-                        if (TARGET_PACKAGE.equals(pkg)) {
-                            continue;
-                        }
+                        if (SHELL_PACKAGE.equals(pkg) && uid <= 0) continue;
+                        if (TARGET_PACKAGE.equals(pkg)) continue;
 
                         int sr = 0;
                         try {
@@ -828,8 +1189,10 @@ public final class MicBridgeDaemon {
                         info.sourceCode = src;
                         info.sourceName = audioSourceLabel(src);
                         info.sampleRate = sr;
-                        // Prioritize VOICE_COMMUNICATION / CODM if multiple exist
-                        if (isCodmPackage(info.pkg) || src == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
+
+                        boolean matchesManual = !manualTargetPkg.isEmpty()
+                                && (info.pkg.equalsIgnoreCase(manualTargetPkg) || (manualTargetUid > 0 && uid == manualTargetUid));
+                        if (matchesManual || isCodmPackage(info.pkg) || src == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
                             break;
                         }
                     }
@@ -838,14 +1201,12 @@ public final class MicBridgeDaemon {
             }
         }
 
-        // Communication mode fallback (e.g. CODM / Discord voice session active even before or during stream setup)
         if (!info.detected && (currentAudioMode == AudioManager.MODE_IN_COMMUNICATION
                 || currentAudioMode == AudioManager.MODE_IN_CALL)) {
             info.detected = true;
             info.sourceName = currentAudioMode == AudioManager.MODE_IN_CALL ? "VOICE_CALL" : "VOICE_COMMUNICATION";
         }
 
-        // If mic is detected but Android redacted client package/UID on this ROM, enrich cleanly via dumpsys audio (throttled)
         if (info.detected && (info.pkg.isEmpty() || info.uid <= 0)) {
             long now = System.currentTimeMillis();
             if (now - lastDumpsysCheckMs > 1800L) {
@@ -865,6 +1226,11 @@ public final class MicBridgeDaemon {
 
         if (info.detected && !info.pkg.isEmpty()) {
             info.label = resolveFriendlyAppLabel(info.pkg);
+        } else if (manualOverride && !manualTargetPkg.isEmpty()) {
+            info.pkg = manualTargetPkg;
+            info.label = !manualTargetLabel.isEmpty() ? manualTargetLabel : resolveFriendlyAppLabel(manualTargetPkg);
+            info.uid = manualTargetUid;
+            if (info.sourceName.isEmpty()) info.sourceName = "MANUAL_LOCK";
         }
         return info;
     }
@@ -984,11 +1350,41 @@ public final class MicBridgeDaemon {
         String summary = "No AudioPolicy attempt completed";
     }
 
+    private int[] resolveCandidateSampleRates() {
+        if (preferredSampleRate == 16000) return new int[]{16000, 48000, 44100};
+        if (preferredSampleRate == 44100) return new int[]{44100, 48000, 16000};
+        if (preferredSampleRate == 48000) return new int[]{48000, 16000, 44100};
+
+        boolean voipPriority = preferVoipRate
+                && ("codm".equals(targetMode) || "comms".equals(targetMode) || "manual".equals(targetMode)
+                || currentAudioMode == AudioManager.MODE_IN_COMMUNICATION);
+        return voipPriority ? new int[]{16000, 48000, 44100} : new int[]{48000, 44100, 16000};
+    }
+
+    private int[][] resolveMaskPairs() {
+        if (forceMonoInject) {
+            return new int[][]{
+                    {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO},
+                    {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_MONO},
+                    {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_OUT_MONO},
+                    {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO},
+                    {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_STEREO},
+            };
+        }
+        return new int[][]{
+                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_STEREO},
+                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO},
+                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_MONO},
+                {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_OUT_MONO},
+                {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO},
+        };
+    }
+
     private synchronized void startAudioPipeline() {
         stopAudioPipeline();
         if (policyContext == null || audioManager == null) {
             lastError = "AudioManager unavailable in daemon context";
-            log("ERROR: " + lastError);
+            logCat("ERR", lastError);
             return;
         }
         if (resolvedTargetUid <= 0) {
@@ -998,7 +1394,6 @@ public final class MicBridgeDaemon {
         final PipelineDiag diag = new PipelineDiag();
         boolean registered = false;
 
-        // 0) Fast path: try the exact config that succeeded previously on this Galaxy S24 / device!
         WorkingPolicyConfig cached = lastWorkingConfig;
         if (cached != null) {
             if (!cached.directFallback) {
@@ -1015,24 +1410,18 @@ public final class MicBridgeDaemon {
             }
         }
 
-        // Mask matrix: {captureOutMask, injectMask}
-        final int[][] maskPairs = new int[][]{
-                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_STEREO},
-                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO},
-                {AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_IN_MONO},
-                {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_OUT_MONO},
-                {AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO},
-        };
-        final int[] sampleRates = new int[]{48000, 44100, 16000};
+        final int[][] maskPairs = resolveMaskPairs();
+        final int[] sampleRates = resolveCandidateSampleRates();
+        final boolean matchTargetDefault = !captureAllApps && resolvedTargetUid > 0;
 
         if (!registered) {
             outer:
             for (int rate : sampleRates) {
                 boolean[][] opts = new boolean[][]{
-                        {true, true, true, false},    // matchUid, dualRender, excludeSelf, combined
-                        {false, true, true, false},   // all USAGE_MEDIA, dualRender, excludeSelf, combined
-                        {false, true, false, true},   // split capture & inject AudioPolicies (dualRender)
-                        {false, false, false, true},  // split capture & inject AudioPolicies (loopback only)
+                        {matchTargetDefault, dualRenderSpeaker, excludeSelfUid, false},
+                        {false, dualRenderSpeaker, excludeSelfUid, false},
+                        {false, dualRenderSpeaker, false, true},
+                        {false, false, false, true},
                 };
                 for (int[] masks : maskPairs) {
                     int capMask = masks[0];
@@ -1049,13 +1438,13 @@ public final class MicBridgeDaemon {
                 }
                 if (tryDirectSubmixFallback(rate, true, diag)) {
                     activeSampleRate = rate;
-                    lastWorkingConfig = new WorkingPolicyConfig(true, true, rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO, false, true, false, true);
+                    lastWorkingConfig = new WorkingPolicyConfig(true, true, rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO, false, dualRenderSpeaker, excludeSelfUid, true);
                     registered = true;
                     break;
                 }
                 if (tryDirectSubmixFallback(rate, false, diag)) {
                     activeSampleRate = rate;
-                    lastWorkingConfig = new WorkingPolicyConfig(true, false, rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO, false, true, false, true);
+                    lastWorkingConfig = new WorkingPolicyConfig(true, false, rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.CHANNEL_OUT_MONO, false, dualRenderSpeaker, excludeSelfUid, true);
                     registered = true;
                     break;
                 }
@@ -1069,7 +1458,7 @@ public final class MicBridgeDaemon {
             if (!diag.captureOutcome.isEmpty()) {
                 lastError += " | capture: " + diag.captureOutcome;
             }
-            log("ERROR: " + lastError);
+            logCat("ERR", lastError);
             policyActive = false;
             return;
         }
@@ -1088,10 +1477,31 @@ public final class MicBridgeDaemon {
         audioPumpThread = new Thread(() -> runPcmPumpLoop(pumpRate, capCh, injCh), "MicBridgeAudioPump");
         audioPumpThread.setPriority(Thread.MAX_PRIORITY);
         audioPumpThread.start();
-        String targetDesc = !activeMicPkg.isEmpty() ? " -> " + activeMicPkg : "";
-        log("Audio bridge ACTIVE at " + activeSampleRate + " Hz (" + capCh + "ch->" + injCh + "ch"
-                + ", spotuiUid=" + resolvedTargetUid + ", mix_mic=" + mixRealMic
-                + ", gain=" + gain + ", mic_gain=" + micGain + targetDesc + ")");
+        String targetDesc = !activeMicPkg.isEmpty() ? " -> " + activeMicPkg
+                : (!manualTargetPkg.isEmpty() ? " -> " + manualTargetPkg + " (manual)" : "");
+        logCat("HAL", "Audio bridge ACTIVE at " + activeSampleRate + " Hz (" + capCh + "ch->" + injCh + "ch"
+                + ", spotuiUid=" + resolvedTargetUid + ", keepalive=" + keepaliveSilence
+                + ", preroll=" + prerollMs + "ms, hp=" + musicHpHz + "Hz, gate=" + micNoiseGateEnabled
+                + targetDesc + ")");
+    }
+
+    private void primeInjectTrackSilence(AudioTrack track, int sampleRate, int injectChannels) {
+        if (track == null || prerollMs <= 0) return;
+        try {
+            int prerollFrames = Math.max(128, (sampleRate * prerollMs) / 1000);
+            short[] silence = new short[prerollFrames * injectChannels];
+            if (ditherEnabled) {
+                for (int i = 0; i < silence.length; i++) {
+                    silence[i] = (i & 1) == 0 ? (short) 1 : (short) -1;
+                }
+            }
+            track.write(silence, 0, silence.length);
+            if (verboseHalLogs) {
+                logCat("HAL", "Primed injectTrack with " + prerollMs + "ms silence (" + silence.length + " samples)");
+            }
+        } catch (Throwable t) {
+            if (verboseHalLogs) logCat("WARN", "Pre-roll write skipped: " + rootCauseMessage(t));
+        }
     }
 
     private boolean tryRegisterPipeline(
@@ -1099,8 +1509,8 @@ public final class MicBridgeDaemon {
             int captureOutMask,
             int injectMask,
             boolean matchTargetUid,
-            boolean dualRenderSpeaker,
-            boolean excludeSelfUid,
+            boolean dualRenderSpeakerFlag,
+            boolean excludeSelfUidFlag,
             boolean splitPolicies,
             PipelineDiag diag
     ) {
@@ -1120,13 +1530,13 @@ public final class MicBridgeDaemon {
             stage = "buildCaptureMix";
             Object captureMix = buildCaptureMix(
                     mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                    sampleRate, captureOutMask, matchTargetUid, dualRenderSpeaker
+                    sampleRate, captureOutMask, matchTargetUid, dualRenderSpeakerFlag
             );
 
             stage = "buildInjectMix";
             Object injectMix = buildInjectMix(
                     mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                    sampleRate, injectMask, true, true, excludeSelfUid
+                    sampleRate, injectMask, includeGenericMicRule, includeVoiceCommRule, excludeSelfUidFlag
             );
 
             Constructor<?> policyCtor = audioPolicyBuilderClass.getDeclaredConstructor(Context.class);
@@ -1145,7 +1555,7 @@ public final class MicBridgeDaemon {
                 int res = (Integer) regMethod.invoke(audioManager, capPolicy);
                 if (res != 0) {
                     diag.summary = stage + " returned " + res;
-                    logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeaker, false, diag.summary);
+                    logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeakerFlag, false, diag.summary);
                     return false;
                 }
                 injPolicy = null;
@@ -1205,6 +1615,8 @@ public final class MicBridgeDaemon {
             }
 
             stage = "startStreams";
+            int injCh = channelCountFromMask(injectMask);
+            primeInjectTrackSilence(candidateInject, sampleRate, injCh);
             candidateSink.startRecording();
             candidateInject.play();
 
@@ -1214,19 +1626,19 @@ public final class MicBridgeDaemon {
             this.myLoopbackSessionId = candidateSink.getAudioSessionId();
             this.injectTrack = candidateInject;
             this.activeCaptureChannels = channelCountFromMask(captureOutMask);
-            this.activeInjectChannels = channelCountFromMask(injectMask);
-            log("Registered AudioPolicy (" + (splitPolicies ? "split" : "combined")
+            this.activeInjectChannels = injCh;
+            logCat("HAL", "Registered AudioPolicy (" + (splitPolicies ? "split" : "combined")
                     + ", rate=" + sampleRate
                     + ", capCh=" + activeCaptureChannels
                     + ", injCh=" + activeInjectChannels
                     + ", uidMatch=" + matchTargetUid
-                    + ", exclSelf=" + excludeSelfUid
-                    + ", dualSpeaker=" + dualRenderSpeaker + ")");
+                    + ", exclSelf=" + excludeSelfUidFlag
+                    + ", dualSpeaker=" + dualRenderSpeakerFlag + ")");
             return true;
         } catch (Throwable t) {
             String detail = "[" + stage + "] " + rootCauseMessage(t);
             diag.summary = detail;
-            logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeaker, splitPolicies, detail);
+            logAttempt(sampleRate, captureOutMask, injectMask, matchTargetUid, dualRenderSpeakerFlag, splitPolicies, detail);
             cleanupPolicies(capPolicy, injPolicy, candidateSink, candidateInject);
             return false;
         }
@@ -1239,7 +1651,7 @@ public final class MicBridgeDaemon {
             int sampleRate,
             int captureOutMask,
             boolean matchTargetUid,
-            boolean dualRenderSpeaker
+            boolean dualRenderSpeakerFlag
     ) throws Exception {
         Object captureRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
         invokeIfPresent(mixingRuleBuilderClass, captureRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
@@ -1248,6 +1660,15 @@ public final class MicBridgeDaemon {
                 .setUsage(AudioAttributes.USAGE_MEDIA)
                 .build();
         invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, mediaAttr);
+
+        if (captureGameAudio) {
+            AudioAttributes gameAttr = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .build();
+            try {
+                invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, gameAttr);
+            } catch (Throwable ignored) {}
+        }
 
         if (matchTargetUid && resolvedTargetUid > 0) {
             invokeAddMixRule(mixingRuleBuilderClass, captureRuleBuilder, RULE_MATCH_UID, resolvedTargetUid);
@@ -1260,7 +1681,7 @@ public final class MicBridgeDaemon {
                 .setChannelMask(captureOutMask)
                 .build();
 
-        int captureFlags = dualRenderSpeaker ? (ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER) : ROUTE_FLAG_LOOP_BACK;
+        int captureFlags = dualRenderSpeakerFlag ? (ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER) : ROUTE_FLAG_LOOP_BACK;
         Object captureMixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(captureRule);
         audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(captureMixBuilder, captureFormat);
         audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(captureMixBuilder, captureFlags);
@@ -1275,11 +1696,14 @@ public final class MicBridgeDaemon {
             int injectMask,
             boolean includeMic,
             boolean includeVoiceComm,
-            boolean excludeSelfUid
+            boolean excludeSelfUidFlag
     ) throws Exception {
         Object injectRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
         invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_INJECTOR);
 
+        if (!includeMic && !includeVoiceComm) {
+            includeVoiceComm = true;
+        }
         if (includeMic) {
             int[] micSources = new int[]{
                     MediaRecorder.AudioSource.DEFAULT,
@@ -1287,7 +1711,7 @@ public final class MicBridgeDaemon {
                     MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     MediaRecorder.AudioSource.CAMCORDER,
                     MediaRecorder.AudioSource.UNPROCESSED,
-                    10 // MediaRecorder.AudioSource.VOICE_PERFORMANCE (API 29+)
+                    10 // VOICE_PERFORMANCE
             };
             for (int src : micSources) {
                 AudioAttributes attr = buildCaptureAttr(src);
@@ -1306,9 +1730,18 @@ public final class MicBridgeDaemon {
                 } catch (Throwable ignored) {}
             }
         }
-        if (excludeSelfUid) {
-            invokeIfPresent(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
+        if (excludeSelfUidFlag) {
+            boolean excluded = invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
                     new Class[]{int.class, Object.class}, RULE_MATCH_UID, Process.myUid());
+            if (!excluded) {
+                invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
+                        new Class[]{int.class, Object.class}, RULE_MATCH_UID, Integer.valueOf(Process.myUid()));
+            }
+            AudioAttributes recAttr = buildCaptureAttr(MediaRecorder.AudioSource.VOICE_RECOGNITION);
+            if (recAttr != null && "voice_recognition".equals(micSourcePreference)) {
+                invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeRule",
+                        new Class[]{AudioAttributes.class, int.class}, recAttr, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET);
+            }
         }
 
         Object injectRule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(injectRuleBuilder);
@@ -1344,9 +1777,7 @@ public final class MicBridgeDaemon {
                 return rec;
             }
             helperErr = "createAudioRecordSink uninitialized";
-            if (rec != null) {
-                try { rec.release(); } catch (Throwable ignored) {}
-            }
+            if (rec != null) try { rec.release(); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             helperErr = rootCauseMessage(t);
         }
@@ -1392,9 +1823,7 @@ public final class MicBridgeDaemon {
                 return trk;
             }
             helperErr = "createAudioTrackSource uninitialized";
-            if (trk != null) {
-                try { trk.release(); } catch (Throwable ignored) {}
-            }
+            if (trk != null) try { trk.release(); } catch (Throwable ignored) {}
         } catch (Throwable t) {
             helperErr = rootCauseMessage(t);
         }
@@ -1454,8 +1883,7 @@ public final class MicBridgeDaemon {
             }
         }
         if (mixReg != null && !mixReg.isEmpty()) {
-            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag",
-                    new Class[]{String.class}, "addr=" + mixReg);
+            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag", new Class[]{String.class}, "addr=" + mixReg);
         }
         if (presetSet) {
             try {
@@ -1494,8 +1922,7 @@ public final class MicBridgeDaemon {
             ab.setUsage(virtualUsage);
         }
         if (mixReg != null && !mixReg.isEmpty()) {
-            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag",
-                    new Class[]{String.class}, "addr=" + mixReg);
+            invokeIfPresent(AudioAttributes.Builder.class, ab, "addTag", new Class[]{String.class}, "addr=" + mixReg);
         }
 
         AudioTrack.Builder tb = new AudioTrack.Builder()
@@ -1554,17 +1981,15 @@ public final class MicBridgeDaemon {
             Method buildPolicy = audioPolicyBuilderClass.getDeclaredMethod("build");
             Method regMethod = AudioManager.class.getDeclaredMethod("registerAudioPolicy", audioPolicyClass);
 
-            final int[] injectMaskCandidates = new int[]{
-                    AudioFormat.CHANNEL_IN_STEREO,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.CHANNEL_IN_MONO,
-            };
+            final int[] injectMaskCandidates = forceMonoInject
+                    ? new int[]{AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO, AudioFormat.CHANNEL_IN_STEREO}
+                    : new int[]{AudioFormat.CHANNEL_IN_STEREO, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.CHANNEL_IN_MONO};
 
             if (registerInjectFirst) {
                 for (int injMask : injectMaskCandidates) {
                     Object injectMix = buildInjectMix(
                             mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                            sampleRate, injMask, true, true, true
+                            sampleRate, injMask, includeGenericMicRule, includeVoiceCommRule, excludeSelfUid
                     );
                     stage = "submixInjectFirst";
                     Object injBuilder = policyCtor.newInstance(policyContext);
@@ -1585,14 +2010,12 @@ public final class MicBridgeDaemon {
                     cleanupPolicies(null, injPolicy, null, null);
                     injPolicy = null;
                 }
-                if (candidateInject == null) {
-                    return false;
-                }
+                if (candidateInject == null) return false;
 
                 stage = "submixCaptureSecond";
                 Object captureMix = buildCaptureMix(
                         mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, true
+                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, dualRenderSpeaker
                 );
                 Object capBuilder = policyCtor.newInstance(policyContext);
                 invokeIfPresent(audioPolicyBuilderClass, capBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
@@ -1613,7 +2036,7 @@ public final class MicBridgeDaemon {
                 stage = "submixCaptureFirst";
                 Object captureMix = buildCaptureMix(
                         mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, true
+                        sampleRate, AudioFormat.CHANNEL_OUT_STEREO, false, dualRenderSpeaker
                 );
                 Object capBuilder = policyCtor.newInstance(policyContext);
                 invokeIfPresent(audioPolicyBuilderClass, capBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
@@ -1634,7 +2057,7 @@ public final class MicBridgeDaemon {
                     stage = "submixInjectSecond";
                     Object injectMix = buildInjectMix(
                             mixingRuleClass, mixingRuleBuilderClass, audioMixBuilderClass,
-                            sampleRate, injMask, true, true, true
+                            sampleRate, injMask, includeGenericMicRule, includeVoiceCommRule, excludeSelfUid
                     );
                     Object injBuilder = policyCtor.newInstance(policyContext);
                     invokeIfPresent(audioPolicyBuilderClass, injBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
@@ -1661,6 +2084,7 @@ public final class MicBridgeDaemon {
             }
 
             stage = "startDirectFallbackStreams";
+            primeInjectTrackSilence(candidateInject, sampleRate, this.activeInjectChannels);
             submixSink.startRecording();
             candidateInject.play();
 
@@ -1670,37 +2094,28 @@ public final class MicBridgeDaemon {
             this.myLoopbackSessionId = submixSink.getAudioSessionId();
             this.injectTrack = candidateInject;
             this.activeCaptureChannels = 2;
-            log("Registered direct submix pipeline (injectFirst=" + registerInjectFirst
+            logCat("HAL", "Registered direct submix pipeline (injectFirst=" + registerInjectFirst
                     + ", rate=" + sampleRate + " Hz, injCh=" + this.activeInjectChannels + ")");
             return true;
         } catch (Throwable t) {
             String detail = "[" + stage + "] " + rootCauseMessage(t);
             diag.summary = detail;
-            log("Fallback directSubmix (" + sampleRate + "Hz, injectFirst=" + registerInjectFirst + ") failed: " + detail);
+            if (verboseHalLogs) {
+                logCat("HAL", "Fallback directSubmix (" + sampleRate + "Hz, injectFirst=" + registerInjectFirst + ") failed: " + detail);
+            }
             cleanupPolicies(capPolicy, injPolicy, submixSink, candidateInject);
             return false;
         }
     }
 
-    private void logAttempt(
-            int rate,
-            int capMask,
-            int injMask,
-            boolean uid,
-            boolean dual,
-            boolean split,
-            String detail
-    ) {
+    private void logAttempt(int rate, int capMask, int injMask, boolean uid, boolean dual, boolean split, String detail) {
+        if (!verboseHalLogs) return;
         String capLabel = (capMask == AudioFormat.CHANNEL_OUT_STEREO) ? "OUT_STEREO" : "OUT_MONO";
         String injLabel = (injMask == AudioFormat.CHANNEL_IN_STEREO)
                 ? "STEREO"
                 : (injMask == AudioFormat.CHANNEL_OUT_MONO ? "OUT_MONO" : "IN_MONO");
-        log("AudioPolicy attempt failed (rate=" + rate
-                + ", cap=" + capLabel
-                + ", inj=" + injLabel
-                + ", uid=" + uid
-                + ", dual=" + dual
-                + ", split=" + split + "): " + detail);
+        logCat("HAL", "Attempt failed (rate=" + rate + ", cap=" + capLabel + ", inj=" + injLabel
+                + ", uid=" + uid + ", dual=" + dual + ", split=" + split + "): " + detail);
     }
 
     private static String rootCauseMessage(Throwable t) {
@@ -1733,7 +2148,6 @@ public final class MicBridgeDaemon {
                 setIntPreset.invoke(b, audioSource);
                 return b.build();
             } catch (Throwable t2) {
-                log("setCapturePreset(" + audioSource + ") reflection error: " + rootCauseMessage(t));
                 return null;
             }
         }
@@ -1750,16 +2164,21 @@ public final class MicBridgeDaemon {
             Method m = builderClass.getDeclaredMethod("addRule", AudioAttributes.class, int.class);
             m.invoke(builder, arg, rule);
         } else if (arg instanceof Integer) {
-            Method m = builderClass.getDeclaredMethod("addRuleFromParcel", android.os.Parcel.class);
-            throw new IllegalStateException("addMixRule unavailable on this OS build; fallback unsupported for " + m);
+            throw new IllegalStateException("addMixRule unavailable on this OS build");
         }
     }
 
     private void invokeIfPresent(Class<?> cls, Object target, String method, Class<?>[] paramTypes, Object... args) {
+        invokeIfPresentBool(cls, target, method, paramTypes, args);
+    }
+
+    private boolean invokeIfPresentBool(Class<?> cls, Object target, String method, Class<?>[] paramTypes, Object... args) {
         try {
             Method m = cls.getDeclaredMethod(method, paramTypes);
             m.invoke(target, args);
+            return true;
         } catch (Throwable ignored) {
+            return false;
         }
     }
 
@@ -1798,37 +2217,61 @@ public final class MicBridgeDaemon {
         if (audioManager == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null;
         try {
             AudioDeviceInfo[] inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS);
-            AudioDeviceInfo builtIn = null;
-            AudioDeviceInfo headset = null;
-            for (AudioDeviceInfo dev : inputs) {
-                int type = dev.getType();
-                if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET
-                        || type == AudioDeviceInfo.TYPE_USB_HEADSET
-                        || type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO) {
-                    if (headset == null) headset = dev;
-                } else if (type == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
-                    if (builtIn == null) builtIn = dev;
+            if ("specific_id".equals(inputDevicePolicy) && preferredInputDeviceId > 0) {
+                for (AudioDeviceInfo dev : inputs) {
+                    if (dev.getId() == preferredInputDeviceId) return dev;
                 }
             }
-            return headset != null ? headset : builtIn;
+            AudioDeviceInfo builtIn = null;
+            AudioDeviceInfo headset = null;
+            AudioDeviceInfo usb = null;
+            AudioDeviceInfo bt = null;
+            for (AudioDeviceInfo dev : inputs) {
+                int type = dev.getType();
+                if (type == AudioDeviceInfo.TYPE_WIRED_HEADSET && headset == null) headset = dev;
+                else if (type == AudioDeviceInfo.TYPE_USB_HEADSET && usb == null) usb = dev;
+                else if (type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO && bt == null) bt = dev;
+                else if (type == AudioDeviceInfo.TYPE_BUILTIN_MIC && builtIn == null) builtIn = dev;
+            }
+            if ("builtin".equals(inputDevicePolicy) && builtIn != null) return builtIn;
+            if ("bt_sco".equals(inputDevicePolicy) && bt != null) return bt;
+            if ("usb".equals(inputDevicePolicy) && usb != null) return usb;
+            if (headset != null) return headset;
+            if (usb != null) return usb;
+            if (btScoCompatMode && bt != null) return bt;
+            return builtIn;
         } catch (Throwable ignored) {
             return null;
         }
+    }
+
+    private int[] resolveRealMicSources() {
+        if ("voice_communication".equals(micSourcePreference)) {
+            return new int[]{MediaRecorder.AudioSource.VOICE_COMMUNICATION, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.CAMCORDER};
+        } else if ("camcorder".equals(micSourcePreference)) {
+            return new int[]{MediaRecorder.AudioSource.CAMCORDER, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
+        } else if ("unprocessed".equals(micSourcePreference)) {
+            return new int[]{MediaRecorder.AudioSource.UNPROCESSED, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.MIC};
+        } else if ("mic".equals(micSourcePreference)) {
+            return new int[]{MediaRecorder.AudioSource.MIC, MediaRecorder.AudioSource.VOICE_RECOGNITION, MediaRecorder.AudioSource.DEFAULT};
+        }
+        return new int[]{
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.CAMCORDER,
+                MediaRecorder.AudioSource.UNPROCESSED,
+                MediaRecorder.AudioSource.MIC
+        };
     }
 
     @SuppressLint("MissingPermission")
     private void openRealMicIfPermitted(int sampleRate) {
         closeRealMic();
         AudioDeviceInfo preferredMic = findPhysicalInputDevice();
-        int[] sources = new int[]{
-                MediaRecorder.AudioSource.VOICE_RECOGNITION,
-                MediaRecorder.AudioSource.CAMCORDER,
-                MediaRecorder.AudioSource.UNPROCESSED
-        };
+        int[] sources = resolveRealMicSources();
         for (int src : sources) {
             try {
                 int minBuf = AudioRecord.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
-                if (minBuf <= 0) minBuf = sampleRate / 10 * 2;
+                if (minBuf <= 0) minBuf = (sampleRate / 10) * 2;
                 AudioRecord.Builder recBuilder = new AudioRecord.Builder()
                         .setAudioSource(src)
                         .setAudioFormat(new AudioFormat.Builder()
@@ -1848,14 +2291,18 @@ public final class MicBridgeDaemon {
                     rec.startRecording();
                     realMicRecord = rec;
                     myRealMicSessionId = rec.getAudioSessionId();
-                    String devDesc = preferredMic != null ? " (device=" + preferredMic.getProductName() + ")" : "";
-                    log("Opened hardware voice mic source=" + audioSourceLabel(src) + " at " + sampleRate + " Hz" + devDesc);
+                    activeInputDeviceName = preferredMic != null && preferredMic.getProductName() != null
+                            ? preferredMic.getProductName().toString()
+                            : "Default Mic";
+                    logCat("DSP", "Hardware voice mic opened (" + audioSourceLabel(src) + ", " + sampleRate + " Hz, " + activeInputDeviceName + ")");
                     return;
                 } else {
                     rec.release();
                 }
             } catch (Throwable t) {
-                log("Real mic source=" + src + " unavailable: " + rootCauseMessage(t));
+                if (verboseHalLogs) {
+                    logCat("WARN", "Real mic src=" + src + " unavailable: " + rootCauseMessage(t));
+                }
             }
         }
     }
@@ -1864,6 +2311,7 @@ public final class MicBridgeDaemon {
         AudioRecord rec = realMicRecord;
         realMicRecord = null;
         myRealMicSessionId = -1;
+        activeInputDeviceName = "";
         if (rec != null) {
             try { rec.stop(); } catch (Throwable ignored) {}
             try { rec.release(); } catch (Throwable ignored) {}
@@ -1871,12 +2319,26 @@ public final class MicBridgeDaemon {
     }
 
     private void runPcmPumpLoop(int sampleRate, int captureChannels, int injectChannels) {
-        final int framesPerChunk = Math.max(256, sampleRate / 50); // ~20 ms chunks
+        final int stepMs = clampInt(chunkMs, 10, 40);
+        final int framesPerChunk = Math.max(160, (sampleRate * stepMs) / 1000);
         final short[] musicBuf = new short[framesPerChunk * captureChannels];
-        final short[] micBuf = new short[framesPerChunk]; // real mic is always mono
+        final short[] micBuf = new short[framesPerChunk];
         final short[] outBuf = new short[framesPerChunk * injectChannels];
+
         boolean loggedFirstFrame = false;
         float voiceDuckEnv = 1.0f;
+        float rampEnv = 0.0f;
+        float agcGain = 1.0f;
+
+        // 1-pole IIR HPF & LPF state for L/R music shaping
+        float hpPrevX0 = 0f, hpPrevY0 = 0f;
+        float hpPrevX1 = 0f, hpPrevY1 = 0f;
+        float lpState0 = 0f, lpState1 = 0f;
+        float voicePrev = 0f;
+        int ditherSign = 1;
+
+        final long chunkDurationNs = (framesPerChunk * 1_000_000_000L) / Math.max(8000, sampleRate);
+        long nextClockNs = System.nanoTime();
 
         while (running.get() && audioStartRequested.get() && enabled) {
             AudioRecord sink = loopbackSink;
@@ -1885,46 +2347,64 @@ public final class MicBridgeDaemon {
 
             int readMusicShorts = sink.read(musicBuf, 0, musicBuf.length, AudioRecord.READ_NON_BLOCKING);
             if (readMusicShorts < 0) {
+                underrunCount++;
                 lastError = "Loopback AudioRecord read error: " + readMusicShorts;
-                log("WARN: " + lastError);
+                logCat("WARN", lastError);
                 break;
             }
 
-            float vGain = mixRealMic ? micGain : 0f;
-            int framesToWrite;
-            if (readMusicShorts > 0) {
-                framesToWrite = readMusicShorts / captureChannels;
-                if (framesToWrite <= 0) continue;
-                if (!loggedFirstFrame) {
-                    loggedFirstFrame = true;
-                    log("PCM pump streaming (" + captureChannels + "ch -> " + injectChannels + "ch, " + framesToWrite + " frames)");
+            float vGain = (mixRealMic && !muteVoice) ? micGain : 0f;
+            boolean hasMusic = readMusicShorts > 0;
+            int framesToWrite = hasMusic ? (readMusicShorts / captureChannels) : framesPerChunk;
+            if (framesToWrite <= 0) framesToWrite = framesPerChunk;
+
+            if (hasMusic && !loggedFirstFrame) {
+                loggedFirstFrame = true;
+                logCat("DSP", "PCM pump active (" + captureChannels + "ch -> " + injectChannels + "ch, "
+                        + framesToWrite + " frames/" + stepMs + "ms, keepalive=" + keepaliveSilence + ")");
+            }
+
+            AudioRecord mic = (mixRealMic && !muteVoice) ? realMicRecord : null;
+            int readMic = 0;
+            if (mic != null) {
+                try {
+                    readMic = mic.read(micBuf, 0, Math.min(framesToWrite, micBuf.length), AudioRecord.READ_NON_BLOCKING);
+                } catch (Throwable ignored) {
+                    readMic = 0;
                 }
-            } else {
-                Arrays.fill(musicBuf, (short) 0);
-                AudioRecord mic = mixRealMic ? realMicRecord : null;
-                int readMic = 0;
-                if (mic != null) {
-                    try {
-                        readMic = mic.read(micBuf, 0, framesPerChunk, AudioRecord.READ_NON_BLOCKING);
-                    } catch (Throwable ignored) {
-                        readMic = 0;
+            }
+
+            if (!hasMusic && readMic <= 0) {
+                liveMusicRms = 0f;
+                liveMicRms = 0f;
+                liveOutPeak = 0f;
+                liveDuckPct = 0;
+
+                if (keepaliveSilence) {
+                    // Maintain rock-steady r_submix HAL clock during song pause so CODM mic never disconnects
+                    for (int i = 0; i < framesPerChunk * injectChannels; i++) {
+                        outBuf[i] = ditherEnabled ? (short) ((i & 1) == 0 ? 1 : -1) : 0;
                     }
-                }
-                if (readMic > 0) {
-                    for (int i = 0; i < readMic; i++) {
-                        short m = softLimitPcm16(micBuf[i] * vGain);
-                        if (injectChannels == 2) {
-                            outBuf[2 * i] = m;
-                            outBuf[2 * i + 1] = m;
-                        } else {
-                            outBuf[i] = m;
-                        }
-                    }
-                    int written = inject.write(outBuf, 0, readMic * injectChannels);
+                    int written = writeInjectFrames(inject, outBuf, framesPerChunk * injectChannels);
                     if (written < 0) {
-                        lastError = "Injector AudioTrack write error: " + written;
-                        log("WARN: " + lastError);
+                        underrunCount++;
+                        lastError = "Injector keepalive write error: " + written;
+                        logCat("WARN", lastError);
                         break;
+                    }
+                    silenceFramesPumped += framesPerChunk;
+                    framesPumped += framesPerChunk;
+                    // Pace precisely against real-time audio clock
+                    nextClockNs += chunkDurationNs;
+                    long sleepNs = nextClockNs - System.nanoTime();
+                    if (sleepNs > 500_000L && sleepNs < 80_000_000L) {
+                        try {
+                            Thread.sleep(sleepNs / 1_000_000L, (int) (sleepNs % 1_000_000L));
+                        } catch (InterruptedException ignored) {
+                            if (!running.get()) break;
+                        }
+                    } else if (sleepNs < -100_000_000L) {
+                        nextClockNs = System.nanoTime();
                     }
                 } else {
                     try {
@@ -1932,85 +2412,201 @@ public final class MicBridgeDaemon {
                     } catch (InterruptedException ignored) {
                         if (!running.get()) break;
                     }
+                    nextClockNs = System.nanoTime();
                 }
                 continue;
+            } else {
+                nextClockNs = System.nanoTime();
             }
 
-            AudioRecord mic = mixRealMic ? realMicRecord : null;
-            int readMic = 0;
-            if (mic != null) {
-                try {
-                    readMic = mic.read(micBuf, 0, framesToWrite, AudioRecord.READ_NON_BLOCKING);
-                } catch (Throwable ignored) {
-                    readMic = 0;
-                }
+            // Smooth arm ramp (clickless start)
+            if (fadeRampMs > 0 && rampEnv < 1.0f) {
+                float rampStep = (float) stepMs / Math.max(stepMs, fadeRampMs);
+                rampEnv = Math.min(1.0f, rampEnv + rampStep);
+            } else {
+                rampEnv = 1.0f;
             }
 
-            // Adaptive Voice Ducking: smoothly attenuate music while player talks
-            if (duckOnVoice && readMic > 0 && vGain > 0.05f) {
-                long sumSq = 0L;
+            // Compute mic RMS for Noise Gate, AGC, and Adaptive Voice Ducking
+            double micRmsVal = 0.0;
+            if (readMic > 0) {
+                long sumMicSq = 0L;
                 for (int i = 0; i < readMic; i++) {
                     long s = micBuf[i];
-                    sumSq += s * s;
+                    sumMicSq += s * s;
                 }
-                double rms = Math.sqrt((double) sumSq / readMic);
-                float targetDuck = (rms > 380.0) ? 0.42f : 1.0f;
-                float alpha = (targetDuck < voiceDuckEnv) ? 0.35f : 0.05f;
+                micRmsVal = Math.sqrt((double) sumMicSq / readMic);
+            }
+            liveMicRms = (float) Math.min(1.0, micRmsVal / 16000.0);
+
+            if (agcVoiceEnabled && readMic > 0 && micRmsVal > 140.0) {
+                float desired = clampFloat(agcVoiceTarget / Math.max(micRmsVal, 100.0), 0.7f, 2.4f);
+                agcGain = agcGain * 0.88f + desired * 0.12f;
+            } else {
+                agcGain = agcGain * 0.92f + 1.0f * 0.08f;
+            }
+
+            boolean gateOpen = !micNoiseGateEnabled || micRmsVal >= micNoiseGateThreshold;
+
+            if (duckOnVoice && readMic > 0 && vGain > 0.05f) {
+                float targetDuck = (micRmsVal > duckThreshold) ? duckDepth : 1.0f;
+                float attackAlpha = Math.min(1f, (float) stepMs / Math.max(10f, duckAttackMs));
+                float releaseAlpha = Math.min(1f, (float) stepMs / Math.max(20f, duckReleaseMs));
+                float alpha = (targetDuck < voiceDuckEnv) ? attackAlpha : releaseAlpha;
                 voiceDuckEnv += (targetDuck - voiceDuckEnv) * alpha;
             } else {
-                voiceDuckEnv = 1.0f;
+                voiceDuckEnv += (1.0f - voiceDuckEnv) * 0.25f;
+            }
+            liveDuckPct = Math.round((1.0f - voiceDuckEnv) * 100f);
+
+            float g = (muteMusic ? 0f : gain) * voiceDuckEnv * rampEnv;
+
+            // Filter coefficients for music VoIP shaping
+            float hpAlpha = 0f;
+            if (musicHpHz > 0) {
+                float rc = 1.0f / (float) (2.0 * Math.PI * musicHpHz);
+                float dt = 1.0f / sampleRate;
+                hpAlpha = rc / (rc + dt);
+            }
+            float lpAlpha = 1f;
+            if (musicLpHz > 0 && musicLpHz < sampleRate / 2) {
+                float rc = 1.0f / (float) (2.0 * Math.PI * musicLpHz);
+                float dt = 1.0f / sampleRate;
+                lpAlpha = dt / (rc + dt);
             }
 
-            float g = gain * voiceDuckEnv;
+            long musicSumSq = 0L;
+            int outPeakSample = 0;
 
-            if (captureChannels == 2 && injectChannels == 1) {
-                for (int i = 0; i < framesToWrite; i++) {
-                    float monoMusic = ((musicBuf[2 * i] + musicBuf[2 * i + 1]) * 0.5f) * g;
-                    float voice = (i < readMic) ? micBuf[i] * vGain : 0f;
-                    outBuf[i] = softLimitPcm16(monoMusic + voice);
+            for (int i = 0; i < framesToWrite; i++) {
+                float mL = 0f;
+                float mR = 0f;
+                if (hasMusic) {
+                    if (captureChannels == 2) {
+                        mL = musicBuf[2 * i];
+                        mR = musicBuf[2 * i + 1];
+                    } else {
+                        mL = musicBuf[i];
+                        mR = mL;
+                    }
+                    musicSumSq += (long) ((mL + mR) * 0.5f) * (long) ((mL + mR) * 0.5f);
+
+                    if (hpAlpha > 0f) {
+                        float y0 = hpAlpha * (hpPrevY0 + mL - hpPrevX0);
+                        hpPrevX0 = mL;
+                        hpPrevY0 = y0;
+                        mL = y0;
+
+                        float y1 = hpAlpha * (hpPrevY1 + mR - hpPrevX1);
+                        hpPrevX1 = mR;
+                        hpPrevY1 = y1;
+                        mR = y1;
+                    }
+                    if (lpAlpha < 0.99f) {
+                        lpState0 += lpAlpha * (mL - lpState0);
+                        lpState1 += lpAlpha * (mR - lpState1);
+                        mL = lpState0;
+                        mR = lpState1;
+                    }
                 }
-            } else if (captureChannels == 2 && injectChannels == 2) {
-                for (int i = 0; i < framesToWrite; i++) {
-                    float voice = (i < readMic) ? micBuf[i] * vGain : 0f;
-                    outBuf[2 * i] = softLimitPcm16(musicBuf[2 * i] * g + voice);
-                    outBuf[2 * i + 1] = softLimitPcm16(musicBuf[2 * i + 1] * g + voice);
+
+                float voice = 0f;
+                if (gateOpen && i < readMic) {
+                    float rawV = micBuf[i] * vGain * agcGain;
+                    if (voicePresenceBoost > 0.01f) {
+                        float high = rawV - voicePrev;
+                        voicePrev = rawV;
+                        rawV += high * voicePresenceBoost;
+                    }
+                    voice = rawV * rampEnv;
                 }
-            } else if (captureChannels == 1 && injectChannels == 2) {
-                for (int i = 0; i < framesToWrite; i++) {
-                    float voice = (i < readMic) ? micBuf[i] * vGain : 0f;
-                    short s = softLimitPcm16(musicBuf[i] * g + voice);
-                    outBuf[2 * i] = s;
-                    outBuf[2 * i + 1] = s;
+
+                if (injectChannels == 2) {
+                    float oL = (mL * g + voice) * masterOutGain;
+                    float oR = (mR * g + voice) * masterOutGain;
+                    if (ditherEnabled) {
+                        oL += ditherSign;
+                        oR -= ditherSign;
+                        ditherSign = -ditherSign;
+                    }
+                    short sL = applyOutputLimiter(oL);
+                    short sR = applyOutputLimiter(oR);
+                    outBuf[2 * i] = sL;
+                    outBuf[2 * i + 1] = sR;
+                    outPeakSample = Math.max(outPeakSample, Math.max(Math.abs((int) sL), Math.abs((int) sR)));
+                } else {
+                    float monoM;
+                    if ("left".equals(stereoBiasMode)) monoM = mL;
+                    else if ("right".equals(stereoBiasMode)) monoM = mR;
+                    else monoM = (mL + mR) * 0.5f;
+
+                    float out = (monoM * g + voice) * masterOutGain;
+                    if (ditherEnabled) {
+                        out += ditherSign;
+                        ditherSign = -ditherSign;
+                    }
+                    short s = applyOutputLimiter(out);
+                    outBuf[i] = s;
+                    outPeakSample = Math.max(outPeakSample, Math.abs((int) s));
                 }
+            }
+
+            if (hasMusic) {
+                liveMusicRms = (float) Math.min(1.0, Math.sqrt((double) musicSumSq / framesToWrite) / 16000.0);
             } else {
-                for (int i = 0; i < framesToWrite; i++) {
-                    float voice = (i < readMic) ? micBuf[i] * vGain : 0f;
-                    outBuf[i] = softLimitPcm16(musicBuf[i] * g + voice);
-                }
+                liveMusicRms = 0f;
             }
+            liveOutPeak = Math.min(1.0f, outPeakSample / 32767.0f);
 
-            int written = inject.write(outBuf, 0, framesToWrite * injectChannels);
+            int written = writeInjectFrames(inject, outBuf, framesToWrite * injectChannels);
             if (written < 0) {
+                underrunCount++;
                 lastError = "Injector AudioTrack write error: " + written;
-                log("WARN: " + lastError);
+                logCat("WARN", lastError);
                 break;
             }
+            framesPumped += framesToWrite;
         }
     }
 
-    /**
-     * Soft-knee limiter above 29000 PCM16 amplitude prevents harsh digital clipping
-     * when heavy music bass and voice are summed for CODM teammates.
-     */
-    private static short softLimitPcm16(float sample) {
-        final float knee = 29000f;
-        final float maxOut = 32760f;
-        float abs = Math.abs(sample);
-        if (abs <= knee) {
+    private int writeInjectFrames(AudioTrack inject, short[] buf, int samples) {
+        if (!nonblockingInject) {
+            return inject.write(buf, 0, samples);
+        }
+        int offset = 0;
+        int retries = 0;
+        while (offset < samples && running.get() && audioStartRequested.get()) {
+            int n = inject.write(buf, offset, samples - offset, AudioTrack.WRITE_NON_BLOCKING);
+            if (n < 0) return n;
+            if (n == 0) {
+                retries++;
+                if (retries > 8) return offset;
+                try {
+                    Thread.sleep(2L);
+                } catch (InterruptedException e) {
+                    return offset;
+                }
+            } else {
+                offset += n;
+            }
+        }
+        return offset;
+    }
+
+    private short applyOutputLimiter(float sample) {
+        if (!limiterEnabled) {
+            if (sample > 32767f) { clipCount++; return 32767; }
+            if (sample < -32768f) { clipCount++; return -32768; }
             return (short) sample;
         }
-        float over = (abs - knee) / (maxOut - knee + 1e-3f);
-        float limited = knee + (maxOut - knee) * (over / (1f + over));
+        float abs = Math.abs(sample);
+        if (abs <= limiterKnee) {
+            return (short) sample;
+        }
+        clipCount++;
+        final float maxOut = 32760f;
+        float over = (abs - limiterKnee) / (maxOut - limiterKnee + 1e-3f);
+        float limited = limiterKnee + (maxOut - limiterKnee) * (over / (1f + over));
         float signed = sample >= 0f ? limited : -limited;
         if (signed > 32767f) return 32767;
         if (signed < -32768f) return -32768;
@@ -2020,11 +2616,16 @@ public final class MicBridgeDaemon {
     private synchronized void stopAudioPipeline() {
         audioStartRequested.set(false);
         policyActive = false;
+        liveMusicRms = 0f;
+        liveMicRms = 0f;
+        liveOutPeak = 0f;
+        liveDuckPct = 0;
+
         Thread pump = audioPumpThread;
         audioPumpThread = null;
         if (pump != null && pump != Thread.currentThread()) {
             pump.interrupt();
-            try { pump.join(400L); } catch (InterruptedException ignored) {}
+            try { pump.join(450L); } catch (InterruptedException ignored) {}
         }
         closeRealMic();
         cleanupPolicies(activeCapturePolicy, activeInjectPolicy, loopbackSink, injectTrack);
@@ -2039,24 +2640,35 @@ public final class MicBridgeDaemon {
     }
 
     private void runIpcServer() {
-        try (ServerSocket server = new ServerSocket()) {
-            server.setReuseAddress(true);
-            server.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), IPC_PORT));
-            log("IPC Server listening on 127.0.0.1:" + IPC_PORT);
-            while (running.get()) {
-                try {
-                    Socket client = server.accept();
-                    client.setSoTimeout(3000);
-                    handleIpcClient(client);
-                } catch (Throwable t) {
-                    if (running.get()) {
-                        log("IPC accept warning: " + t.getMessage());
+        int retries = 0;
+        while (running.get()) {
+            try (ServerSocket server = new ServerSocket()) {
+                server.setReuseAddress(true);
+                server.bind(new java.net.InetSocketAddress(InetAddress.getByName("127.0.0.1"), ipcPort));
+                retries = 0;
+                logCat("IPC", "IPC Server listening on 127.0.0.1:" + ipcPort);
+                while (running.get()) {
+                    try {
+                        Socket client = server.accept();
+                        client.setSoTimeout(3000);
+                        handleIpcClient(client);
+                    } catch (Throwable t) {
+                        if (running.get()) {
+                            logCat("WARN", "IPC accept warning: " + t.getMessage());
+                        }
                     }
                 }
+            } catch (Throwable t) {
+                retries++;
+                lastError = "IPC Server bind failed on port " + ipcPort + ": " + t.getMessage();
+                logCat("ERR", lastError);
+                if (!running.get() || retries > 10) break;
+                try {
+                    Thread.sleep(1000L);
+                } catch (InterruptedException ignored) {
+                    if (!running.get()) break;
+                }
             }
-        } catch (Throwable t) {
-            lastError = "IPC Server failed on port " + IPC_PORT + ": " + t.getMessage();
-            log("ERROR: " + lastError);
         }
     }
 
@@ -2068,53 +2680,95 @@ public final class MicBridgeDaemon {
             String line = in.readLine();
             if (line == null) return;
             String trimmed = line.trim();
+            String upper = trimmed.toUpperCase(Locale.US);
 
-            if ("PING".equalsIgnoreCase(trimmed)) {
+            if ("PING".equals(upper)) {
                 out.println("PONG");
-            } else if ("STATUS".equalsIgnoreCase(trimmed)) {
+            } else if ("STATUS".equals(upper) || "FEATURES".equals(upper)) {
                 out.println(buildStatusJson().toString());
-            } else if (trimmed.toUpperCase(Locale.US).startsWith("SET ")) {
+            } else if (upper.startsWith("SET ")) {
                 String payload = trimmed.substring(4).trim();
                 JSONObject req = new JSONObject(payload);
-                if (req.has("enabled")) enabled = req.getBoolean("enabled");
-                if (req.has("auto_on_mic")) autoOnMic = req.getBoolean("auto_on_mic");
-                if (req.has("target_mode")) targetMode = normalizeTargetMode(req.optString("target_mode", "any"));
-                if (req.has("gain")) gain = (float) Math.max(0.0, Math.min(1.0, req.getDouble("gain")));
-                if (req.has("mic_gain")) micGain = (float) Math.max(0.0, Math.min(2.0, req.getDouble("mic_gain")));
-                if (req.has("mix_mic")) mixRealMic = req.getBoolean("mix_mic");
-                if (req.has("duck_on_voice")) duckOnVoice = req.getBoolean("duck_on_voice");
-                if (req.has("preset")) preset = req.optString("preset", "custom");
+                boolean prevDual = dualRenderSpeaker;
+                boolean prevGameCap = captureGameAudio;
+                boolean prevAll = captureAllApps;
+                boolean prevMono = forceMonoInject;
+                int prevRate = preferredSampleRate;
+
+                applyJsonConfigFields(req);
+                if (policyActive && (prevDual != dualRenderSpeaker || prevGameCap != captureGameAudio
+                        || prevAll != captureAllApps || prevMono != forceMonoInject || prevRate != preferredSampleRate)) {
+                    lastWorkingConfig = null;
+                    stopAudioPipeline();
+                }
                 saveStateFile();
                 evaluateMicAndSyncPipeline(true);
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
-            } else if (trimmed.toUpperCase(Locale.US).startsWith("ENABLE ")) {
+            } else if (upper.startsWith("PRESET ")) {
+                applyNamedPreset(trimmed.substring(7).trim());
+                lastWorkingConfig = null;
+                saveStateFile();
+                evaluateMicAndSyncPipeline(true);
+                writeLiveStatusSnapshot();
+                out.println(buildStatusJson().toString());
+            } else if (upper.startsWith("MANUAL_CONNECT")) {
+                String arg = trimmed.length() > 14 ? trimmed.substring(14).trim() : "";
+                if (!arg.isEmpty()) {
+                    manualTargetPkg = arg;
+                    manualTargetUid = resolvePackageUid(arg);
+                    manualTargetLabel = resolveFriendlyAppLabel(arg);
+                }
+                enabled = true;
+                manualOverride = true;
+                targetMode = "manual";
+                saveStateFile();
+                logCat("IPC", "Manual connect triggered (pkg=" + manualTargetPkg + ", uid=" + manualTargetUid + ")");
+                evaluateMicAndSyncPipeline(true);
+                writeLiveStatusSnapshot();
+                out.println(buildStatusJson().toString());
+            } else if (upper.startsWith("ENABLE ")) {
                 String v = trimmed.substring(7).trim();
                 enabled = "1".equals(v) || "true".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v);
                 saveStateFile();
                 evaluateMicAndSyncPipeline(true);
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
-            } else if (trimmed.toUpperCase(Locale.US).startsWith("GAIN ")) {
-                gain = Math.max(0f, Math.min(1f, Float.parseFloat(trimmed.substring(5).trim())));
+            } else if (upper.startsWith("GAIN ")) {
+                gain = clampFloat(Float.parseFloat(trimmed.substring(5).trim()), 0f, 1f);
                 saveStateFile();
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
-            } else if (trimmed.toUpperCase(Locale.US).startsWith("MIX_MIC ")) {
+            } else if (upper.startsWith("MIX_MIC ")) {
                 String v = trimmed.substring(8).trim();
                 mixRealMic = "1".equals(v) || "true".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v);
                 saveStateFile();
                 evaluateMicAndSyncPipeline(true);
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
-            } else if ("RESTART_AUDIO".equalsIgnoreCase(trimmed)) {
+            } else if ("RESTART_AUDIO".equals(upper)) {
                 lastWorkingConfig = null;
+                consecutiveRecoverFailures = 0;
+                stopAudioPipeline();
                 if (enabled) evaluateMicAndSyncPipeline(true);
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
-            } else if ("LOGS".equalsIgnoreCase(trimmed)) {
-                out.println(getLogsJson().toString());
-            } else if ("STOP".equalsIgnoreCase(trimmed)) {
+            } else if (upper.startsWith("LOGS")) {
+                String filter = trimmed.length() > 4 ? trimmed.substring(4).trim() : "";
+                out.println(getLogsJson(filter).toString());
+            } else if ("CLEAR_LOGS".equals(upper)) {
+                synchronized (logRing) {
+                    logRing.clear();
+                }
+                logCat("IPC", "Daemon log ring cleared.");
+                out.println(getLogsJson("").toString());
+            } else if ("LIST_DEVICES".equals(upper)) {
+                out.println(getAudioDevicesJson().toString());
+            } else if ("LIST_PACKAGES".equals(upper)) {
+                out.println(getInstalledTargetPackagesJson().toString());
+            } else if ("DIAGNOSTICS".equals(upper)) {
+                out.println(buildFullDiagnosticsJson().toString());
+            } else if ("STOP".equals(upper)) {
                 enabled = false;
                 saveStateFile();
                 running.set(false);
@@ -2126,14 +2780,14 @@ public final class MicBridgeDaemon {
                 out.println("{\"ok\":false,\"error\":\"unknown_command\"}");
             }
         } catch (Throwable t) {
-            log("IPC client error: " + t.getMessage());
+            logCat("WARN", "IPC client error: " + t.getMessage());
         }
     }
 
     private String computeBridgePhase() {
         if (!enabled) return "DISABLED";
         if (lastError != null && !lastError.isEmpty() && !policyActive) return "ERROR";
-        if (policyActive) return "ROUTING";
+        if (policyActive) return manualOverride ? "MANUAL_ROUTING" : "ROUTING";
         if (autoOnMic) return "WAITING_FOR_MIC";
         return "ERROR";
     }
@@ -2141,17 +2795,11 @@ public final class MicBridgeDaemon {
     private JSONObject buildStatusJson() {
         JSONObject obj = new JSONObject();
         try {
+            obj = buildConfigJson();
             obj.put("ok", true);
-            obj.put("version", "2.0.0");
+            obj.put("version", DAEMON_VERSION);
+            obj.put("feature_count", FEATURE_COUNT);
             obj.put("running", running.get());
-            obj.put("enabled", enabled);
-            obj.put("auto_on_mic", autoOnMic);
-            obj.put("target_mode", targetMode);
-            obj.put("gain", Math.round(gain * 100.0) / 100.0);
-            obj.put("mic_gain", Math.round(micGain * 100.0) / 100.0);
-            obj.put("mix_mic", mixRealMic);
-            obj.put("duck_on_voice", duckOnVoice);
-            obj.put("preset", preset == null ? "custom" : preset);
             obj.put("policy_active", policyActive);
             obj.put("bridge_phase", computeBridgePhase());
             obj.put("mic_in_use", externalMicActive);
@@ -2159,11 +2807,22 @@ public final class MicBridgeDaemon {
             obj.put("active_mic_label", activeMicLabel == null ? "" : activeMicLabel);
             obj.put("active_mic_uid", activeMicUid);
             obj.put("active_mic_source", activeMicSource == null ? "" : activeMicSource);
+            obj.put("active_input_device", activeInputDeviceName == null ? "" : activeInputDeviceName);
             obj.put("audio_mode", currentAudioMode);
             obj.put("spotui_uid", resolvedTargetUid);
             obj.put("sample_rate", activeSampleRate);
             obj.put("capture_channels", activeCaptureChannels);
             obj.put("inject_channels", activeInjectChannels);
+            obj.put("music_rms", Math.round(liveMusicRms * 1000.0) / 1000.0);
+            obj.put("mic_rms", Math.round(liveMicRms * 1000.0) / 1000.0);
+            obj.put("out_peak", Math.round(liveOutPeak * 1000.0) / 1000.0);
+            obj.put("duck_pct", liveDuckPct);
+            obj.put("frames_pumped", framesPumped);
+            obj.put("silence_frames", silenceFramesPumped);
+            obj.put("underrun_count", underrunCount);
+            obj.put("clip_count", clipCount);
+            obj.put("policy_rebuilds", policyRebuilds);
+            obj.put("uptime_sec", Math.max(0L, (System.currentTimeMillis() - startedAtMs) / 1000L));
             obj.put("last_error", lastError == null ? "" : lastError);
             obj.put("pid", Process.myPid());
             obj.put("uid", Process.myUid());
@@ -2172,26 +2831,101 @@ public final class MicBridgeDaemon {
         return obj;
     }
 
-    private JSONObject getLogsJson() {
+    private JSONObject getLogsJson(String filter) {
         JSONObject obj = new JSONObject();
         try {
-            org.json.JSONArray arr = new org.json.JSONArray();
+            JSONArray arr = new JSONArray();
+            String f = filter == null ? "" : filter.trim().toLowerCase(Locale.US);
             synchronized (logRing) {
                 for (String line : logRing) {
-                    arr.put(line);
+                    if (f.isEmpty() || line.toLowerCase(Locale.US).contains(f)) {
+                        arr.put(line);
+                    }
                 }
             }
             obj.put("ok", true);
+            obj.put("count", arr.length());
             obj.put("logs", arr);
         } catch (Throwable ignored) {
         }
         return obj;
     }
 
-    private void log(String message) {
-        String entry = "[" + timeFmt.format(new Date()) + "] " + message;
+    private JSONObject getAudioDevicesJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            JSONArray arr = new JSONArray();
+            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                for (AudioDeviceInfo dev : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
+                    JSONObject d = new JSONObject();
+                    d.put("id", dev.getId());
+                    d.put("name", dev.getProductName() != null ? dev.getProductName().toString() : "AudioInput");
+                    d.put("type", dev.getType());
+                    arr.put(d);
+                }
+            }
+            obj.put("ok", true);
+            obj.put("devices", arr);
+        } catch (Throwable ignored) {
+        }
+        return obj;
+    }
+
+    private JSONObject getInstalledTargetPackagesJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            JSONArray arr = new JSONArray();
+            if (systemContext != null) {
+                PackageManager pm = systemContext.getPackageManager();
+                List<ApplicationInfo> apps = pm.getInstalledApplications(0);
+                Collections.sort(apps, (a, b) -> {
+                    String la = String.valueOf(pm.getApplicationLabel(a));
+                    String lb = String.valueOf(pm.getApplicationLabel(b));
+                    return la.compareToIgnoreCase(lb);
+                });
+                for (ApplicationInfo app : apps) {
+                    if ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (app.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
+                        boolean interesting = isCodmPackage(app.packageName);
+                        if (!interesting) continue;
+                    }
+                    if (TARGET_PACKAGE.equals(app.packageName)) continue;
+                    JSONObject item = new JSONObject();
+                    item.put("pkg", app.packageName);
+                    item.put("label", String.valueOf(pm.getApplicationLabel(app)));
+                    item.put("uid", app.uid);
+                    item.put("is_game", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && app.category == ApplicationInfo.CATEGORY_GAME);
+                    arr.put(item);
+                    if (arr.length() >= 180) break;
+                }
+            }
+            obj.put("ok", true);
+            obj.put("packages", arr);
+        } catch (Throwable ignored) {
+        }
+        return obj;
+    }
+
+    private JSONObject buildFullDiagnosticsJson() {
+        JSONObject obj = new JSONObject();
+        try {
+            obj.put("status", buildStatusJson());
+            obj.put("devices", getAudioDevicesJson().optJSONArray("devices"));
+            obj.put("logs", getLogsJson("").optJSONArray("logs"));
+            obj.put("ok", true);
+        } catch (Throwable ignored) {
+        }
+        return obj;
+    }
+
+    private static boolean safeEq(String a, String b) {
+        if (a == null) return b == null;
+        return a.equals(b);
+    }
+
+    private void logCat(String category, String message) {
+        String entry = "[" + timeFmt.format(new Date()) + "][" + category + "] " + message;
         synchronized (logRing) {
-            if (logRing.size() >= MAX_LOG_RING) {
+            while (logRing.size() >= MAX_LOG_RING) {
                 logRing.removeFirst();
             }
             logRing.addLast(entry);

@@ -234,9 +234,10 @@ private enum class SettingsSideTab(
 ) {
     STYLE("Style", "Expressive Style & UI", "Themes, SongPlay shapes, tactile chimes, typography & AI", "M3E", Icons.Rounded.Palette, listOf("theme", "noel", "prism", "color", "sound", "chime", "icon", "font", "ui", "gemini")),
     AUDIO("Audio", "3D Studio & Quality", "7-Band EQ, Advanced 8D Audio, SpotFlac & Crossfade", "8D", Icons.Rounded.GraphicEq, listOf("eq", "8d", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify")),
+    BRIDGE("Bridge", "CODM & fOxygen Bridge", "Music-to-Mic v3, 53 Engine Vars, Manual Connect & Logs", "CODM", Icons.Rounded.Mic, listOf("codm", "foxygen", "axmanager", "axeron", "bridge", "mic", "keepalive", "dsp", "manual", "zip", "audiopolicy", "logs")),
     TRANSLATE("Translate", "Game Audio & Floater", "Internal game audio capture, Vosk ASR, 7 engines & Floater overlay", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture", "floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
     TURBO("Turbo", "NovaAc, MrBean & Net", "Uncapped NovaAc workers, 8x HTTP/2 slices, DoH, YTM & Cache", "MAX", Icons.Rounded.Bolt, listOf("mrbean", "download", "cache", "novaac", "worker", "lightning", "uncapped", "storage", "slice", "chunk", "pool", "dns", "doh", "proxy", "potoken", "youtube", "cookie", "sync", "oauth", "explicit")),
-    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Logs", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic", "foxygen", "axmanager", "axeron", "mic", "bridge")),
+    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Console", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic")),
     ALL("All", "All SpotUI Settings", "Full scrollable configuration dashboard", "ALL", Icons.Rounded.Apps, emptyList());
 }
 
@@ -248,13 +249,13 @@ private data class SettingsQuickTopic(
 
 private val settingsQuickTopics = listOf(
     SettingsQuickTopic("Advanced 8D Audio", "8d spatial holographic binaural eq offload harmonic", SettingsSideTab.AUDIO),
+    SettingsQuickTopic("CODM Mic Bridge v3", "codm foxygen axmanager mic bridge keepalive manual connect logs zip", SettingsSideTab.BRIDGE),
     SettingsQuickTopic("SpotFlac Verify", "spotflac lossless verify mirror deezer qobuz", SettingsSideTab.AUDIO),
     SettingsQuickTopic("Game Translator", "game voice translator vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATE),
     SettingsQuickTopic("Floater Overlay", "floater accessibility volume resize haptic", SettingsSideTab.TRANSLATE),
     SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export", SettingsSideTab.TURBO),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM),
     SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM),
-    SettingsQuickTopic("fOxygen & AxManager Mic Bridge", "foxygen axeron axmanager com.foxygen.manager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -372,6 +373,8 @@ fun SettingsScreen(navController: NavController) {
     var permissionsSectionExpanded by rememberSaveable { mutableStateOf(false) }
 
     val authState by AuthSessionStore.authStateFlow.collectAsStateWithLifecycle()
+    val settingsBridgeRunning by com.music.spotui.data.bridge.MicBridgeController.isDaemonRunning.collectAsStateWithLifecycle()
+    val settingsBridgePhase by com.music.spotui.data.bridge.MicBridgeController.bridgePhase.collectAsStateWithLifecycle()
     var dnsPreset by remember { mutableStateOf(getDnsPreset(context)) }
     var webClientPoToken by remember { mutableStateOf(isWebClientPoTokenEnabled(context)) }
     var proxyUrlsInput by remember { mutableStateOf(getProxyUrls(context)) }
@@ -492,6 +495,7 @@ fun SettingsScreen(navController: NavController) {
                 themeSectionExpanded = true
             }
             SettingsSideTab.AUDIO -> audioSectionExpanded = true
+            SettingsSideTab.BRIDGE -> Unit
             SettingsSideTab.TRANSLATE -> {
                 oneUiSectionExpanded = true
                 accessibilitySectionExpanded = true
@@ -757,80 +761,72 @@ fun SettingsScreen(navController: NavController) {
 
             Column(modifier = Modifier.fillMaxSize()) {
                 if (!isMediumScreen) {
-                    Column(
+                    FlowRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(Color(0xFF0C0F16))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        SettingsSideTab.entries.chunked(3).forEach { rowTabs ->
+                        SettingsSideTab.entries.forEach { tab ->
+                            val selected = activeSideTab == tab
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                rowTabs.forEach { tab ->
-                                    val selected = activeSideTab == tab
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 48.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                if (selected) {
-                                                    Brush.horizontalGradient(
-                                                        listOf(AppPalette.copy(alpha = 0.28f), AppPalette.copy(alpha = 0.12f)),
-                                                    )
-                                                } else {
-                                                    Brush.horizontalGradient(listOf(Color(0xFF141824), Color(0xFF11141E)))
-                                                },
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (selected) {
+                                            Brush.horizontalGradient(
+                                                listOf(AppPalette.copy(alpha = 0.28f), AppPalette.copy(alpha = 0.12f)),
                                             )
-                                            .border(
-                                                width = if (selected) 1.5.dp else 1.dp,
-                                                color = if (selected) AppPalette.copy(alpha = 0.85f) else Color(0xFF202636),
-                                                shape = RoundedCornerShape(14.dp),
-                                            )
-                                            .clickable {
-                                                UiSoundEngine.playTapChime(context)
-                                                activeSideTab = tab
-                                            }
-                                            .testTag("settings_side_tab_${tab.name.lowercase()}")
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = tab.title,
-                                            tint = if (selected) AppPalette else Color(0xFFB5BECE),
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(
-                                            text = tab.shortLabel,
-                                            color = if (selected) Color.White else Color(0xFF9EA8BA),
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Spacer(Modifier.width(4.dp))
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(if (selected) AppPalette else Color(0xFF1C2232))
-                                                .padding(horizontal = 4.dp, vertical = 1.dp),
-                                        ) {
-                                            Text(
-                                                text = tab.badge,
-                                                color = if (selected) Color.Black else Color(0xFF8C97AD),
-                                                fontSize = 8.5.sp,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                maxLines = 1,
-                                            )
-                                        }
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color(0xFF141824), Color(0xFF11141E)))
+                                        },
+                                    )
+                                    .border(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) AppPalette.copy(alpha = 0.85f) else Color(0xFF202636),
+                                        shape = RoundedCornerShape(14.dp),
+                                    )
+                                    .clickable {
+                                        UiSoundEngine.playTapChime(context)
+                                        activeSideTab = tab
                                     }
+                                    .testTag("settings_side_tab_${tab.name.lowercase()}")
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.title,
+                                    tint = if (selected) AppPalette else Color(0xFFB5BECE),
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = tab.shortLabel,
+                                    color = if (selected) Color.White else Color(0xFF9EA8BA),
+                                    fontSize = 11.5.sp,
+                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (selected) AppPalette else Color(0xFF1C2232))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp),
+                                ) {
+                                    Text(
+                                        text = tab.badge,
+                                        color = if (selected) Color.Black else Color(0xFF8C97AD),
+                                        fontSize = 8.5.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 1,
+                                    )
                                 }
                             }
                         }
@@ -1022,7 +1018,7 @@ fun SettingsScreen(navController: NavController) {
                             }
                         }
                     },
-                    placeholder = { Text("Jump to 8D Audio, SpotFlac, Mic Translator, yt-dlp…", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    placeholder = { Text("Jump to CODM Bridge, 8D Audio, SpotFlac, Translator…", fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     shape = RoundedCornerShape(16.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = AppPalette,
@@ -1105,6 +1101,17 @@ fun SettingsScreen(navController: NavController) {
                             label = "Route #1: ${ProviderRoutingPreferences.losslessOrder(context).firstOrNull()?.uppercase() ?: "TIDAL"}",
                             active = true,
                             onClick = { activeSideTab = SettingsSideTab.AUDIO },
+                        )
+                        val bridgePillLabel = when {
+                            settingsBridgeRunning && (settingsBridgePhase == "ROUTING" || settingsBridgePhase == "MANUAL_ROUTING") -> "CODM Bridge: Live"
+                            settingsBridgeRunning && settingsBridgePhase == "WAITING_FOR_MIC" -> "CODM Bridge: Armed"
+                            settingsBridgeRunning -> "CODM Bridge: On"
+                            else -> "CODM Bridge v3"
+                        }
+                        TelemetryStatusPill(
+                            label = bridgePillLabel,
+                            active = settingsBridgeRunning,
+                            onClick = { activeSideTab = SettingsSideTab.BRIDGE },
                         )
                         TelemetryStatusPill(
                             label = if (accessibilityMiniPlayerEnabled) "Floater: Ready" else "Floater: Off",
@@ -4190,10 +4197,10 @@ fun SettingsScreen(navController: NavController) {
             }
             }
             }
-            if (showTab(SettingsSideTab.SYSTEM)) {
-                item(key = "system_ax_audio_bridge") {
+            if (showTab(SettingsSideTab.BRIDGE)) {
+                item(key = "bridge_mic_studio") {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        SectionTitle("fOxygen / AxManager AudioMicBridge")
+                        SectionTitle("CODM & fOxygen Mic Bridge v3")
                         com.music.spotui.ui.screens.settings.AudioBridgeSettingsCard()
                     }
                 }

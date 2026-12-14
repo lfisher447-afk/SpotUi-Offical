@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.spotui.accessibility.GameTranslatorEngine
+import com.music.spotui.data.bridge.MicBridgeController
 import com.music.spotui.translator.GameVoiceTranslatorEngine
 import com.music.spotui.translator.MultiEngineTranslationRouter
 import com.music.spotui.translator.TranslationEngineBackend
@@ -117,6 +118,11 @@ fun TranslationsSettingsSection(
     val bubbleTextSp by GameTranslatorEngine.bubbleTextSizeSpFlow.collectAsStateWithLifecycle()
     val bubbleOpacity by GameTranslatorEngine.bubbleOpacityFlow.collectAsStateWithLifecycle()
     val legacyBubble by GameTranslatorEngine.bubbleStateFlow.collectAsStateWithLifecycle()
+    val bridgeRunning by MicBridgeController.isDaemonRunning.collectAsStateWithLifecycle()
+    val bridgeActivePkg by MicBridgeController.activeMicPkg.collectAsStateWithLifecycle()
+    val bridgeManualPkg by MicBridgeController.manualTargetPkg.collectAsStateWithLifecycle()
+    val bridgeActiveLabel by MicBridgeController.activeMicLabel.collectAsStateWithLifecycle()
+    val activeGamePkg by GameTranslatorEngine.activeGamePackageFlow.collectAsStateWithLifecycle()
 
     var hasAudioPerm by remember {
         mutableStateOf(
@@ -207,6 +213,47 @@ fun TranslationsSettingsSection(
                             fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
+                }
+
+                val linkedGamePkg = bridgeActivePkg ?: bridgeManualPkg.ifBlank { activeGamePkg }
+                Surface(
+                    color = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFF152724) else Color(0xFF131722),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFF1DB954).copy(alpha = 0.45f) else Color(0xFF283044),
+                    ),
+                    modifier = Modifier.fillMaxWidth().testTag("translations_bridge_sync_banner"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Mic,
+                            contentDescription = "MicBridge Coordinator",
+                            tint = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFF66EE99) else Color(0xFF8C97AD),
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = when {
+                                !config.bridgeCoordinatorEnabled ->
+                                    "Bridge Coordinator paused — Translator relies on Accessibility game window only"
+                                bridgeRunning && !linkedGamePkg.isNullOrBlank() ->
+                                    "MicBridge Linked: ${bridgeActiveLabel ?: linkedGamePkg}"
+                                bridgeRunning ->
+                                    "MicBridge v3 Online · Ready for CODM mic & game voice sync"
+                                else ->
+                                    "MicBridge Standby · Open Bridge tab to arm fOxygen / Manual Connect"
+                            },
+                            color = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFFA7F3D0) else Color(0xFFB7C0D1),
+                            fontSize = 11.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
@@ -775,8 +822,22 @@ fun TranslationsSettingsSection(
                 ) { TranslationEnginePreferences.setShowDualLineCaption(context, it) }
 
                 TranslatorSwitchRow(
-                    title = "Tactical Gaming Callout Lexicon",
-                    subtitle = "Instant <1ms FPS/MOBA slang lookup (revive, flank, push, ammo) across ES/AR/RU/FR/PT/DE/JA",
+                    title = "High-Accuracy Multi-Engine Cascade",
+                    subtitle = "Uses GTX qca spellcheck, ML Kit confidence thresholding, Smart Echo Guard & multi-mirror failover",
+                    checked = config.highAccuracyMode,
+                    tag = "translations_high_accuracy_switch",
+                ) { TranslationEnginePreferences.setHighAccuracyMode(context, it) }
+
+                TranslatorSwitchRow(
+                    title = "Sync Translator with CODM MicBridge v3",
+                    subtitle = "Auto-unlocks Translator tab & prioritizes active/manual MicBridge game sessions",
+                    checked = config.bridgeCoordinatorEnabled,
+                    tag = "translations_bridge_coordinator_switch",
+                ) { TranslationEnginePreferences.setBridgeCoordinatorEnabled(context, it) }
+
+                TranslatorSwitchRow(
+                    title = "Tactical Gaming Callout Lexicon (15 Languages)",
+                    subtitle = "Instant <1ms CODM/BR slang & Romanized Arabizi translation across ES/AR/RU/FR/PT/DE/JA/KO/ZH/TR/ID/TL/PL/IT",
                     checked = config.gamingLexiconEnabled,
                     tag = "translations_gaming_lexicon_switch",
                 ) { TranslationEnginePreferences.setGamingLexiconEnabled(context, it) }

@@ -53,6 +53,14 @@ private data class PatchNoteItem(
 
 private val v25IssuesFixed = listOf(
     PatchNoteItem(
+        title = "Pause-Drops-Mic r_submix HAL Fix & VoIP Clock Sync (v2.5.8)",
+        detail = "Added a timed Silence Keep-Alive clock + 120ms pre-roll inside MicBridgeDaemon so Android's r_submix HAL stays alive when pausing SpotUI, plus 16/48 kHz VoIP sample-rate matching, non-destructive fOxygen service.sh restarts, and background Watchdog recovery for CODM.",
+    ),
+    PatchNoteItem(
+        title = "Translator Language Detection, Arabizi & Stutter Fixes (v2.5.8)",
+        detail = "Fixed 'und' misdetection defaulting to English, added Smart Echo Guard (55% overlap filter), offline ASR stutter/ghost scrubbing, Google GTX qca spellcheck, multi-mirror Lingva resilience, and a 15-language gaming/CODM slang & Arabizi lexicon.",
+    ),
+    PatchNoteItem(
         title = "GitHub Actions CI Missing Kotlin Models Fix (v2.5.7)",
         detail = "Anchored /models/ and vosk-model*/ in .gitignore so :simpmusic, :shazamkit, :spotify, :innertube, :kugou, :lrclib, and :lastfm Kotlin models packages always commit and compile cleanly in release CI.",
     ),
@@ -96,6 +104,14 @@ private val v25IssuesFixed = listOf(
 
 private val v25Improvements = listOf(
     PatchNoteItem(
+        title = "CODM & fOxygen Mic Bridge v3.0 — 53 Engine Variables & Manual App Picker (v2.5.8)",
+        detail = "Overhauled bridge.dex and SpotUI-CODM-MicBridge-v3.0.zip with 53 live DSP & AudioPolicy variables (Noise Gate, Voice AGC, HP/LP filters, Presence Boost, Ducking, Soft Limiter, Dither), 4-tab fOxygen WebUI, Manual Connect + installed App Picker, custom host/port, 4 real-time VU meters, categorized logs + 1-Tap Copy, and Floater v3 parity.",
+    ),
+    PatchNoteItem(
+        title = "High-Accuracy Multi-Engine Game Translator & 7-Tab Settings Studio (v2.5.8)",
+        detail = "Expanded live teammate translation to 20 languages with a High-Accuracy Multi-Engine Cascade, live MicBridgeController sync, and reorganized Settings into 7 responsive tabs including a dedicated CODM Bridge tab.",
+    ),
+    PatchNoteItem(
         title = "Multi-Tab Auth Browser Engine, Bookmarks & Web Libs Studio (v2.5.7)",
         detail = "Upgraded Spotify Login into a full Chromium browser engine with multi-tab SSO popups, persistent Bookmarks (folders, pins, JSON import/export), Find-in-Page, Zoom, Incognito, History, Cookie/Session Inspector, DomReady, MobileFuse SecureNativeBridge + AdvancedMRAID + PerformanceMonitor + AccessibilityManager, SecurityManager DoS/Whitelist/Blocklist, SSLManager X.509 Inspector, BrowserController, and interactive Terminal & Stream Sniffer Studio.",
     ),
@@ -127,7 +143,7 @@ private val v25Improvements = listOf(
 
 /**
  * First-login / post-update "What's New & Patch Notes" UI modal displaying explicit root-cause
- * fixes and feature improvements for SpotUI v2.5.7.
+ * fixes and feature improvements for SpotUI v2.5.8.
  */
 @Composable
 fun PatchNotesDialog(

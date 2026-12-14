@@ -21,7 +21,7 @@ import java.io.IOException
  * or TLS handshakes per track, while providing offline awareness and bounded retries.
  */
 object MrbeanMediaDataSource {
-    private const val USER_AGENT = "Spotui-MrBean/2.5.7 (Android Media3)"
+    private val USER_AGENT = "Spotui-MrBean/${com.music.spotui.BuildConfig.VERSION_NAME} (Android Media3)"
 
     fun isNetworkConnected(context: Context): Boolean {
         val cm = context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

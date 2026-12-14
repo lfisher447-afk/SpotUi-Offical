@@ -27,8 +27,8 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * DevConsoleManager (v2.5.5)
- * Dedicated real-time categorized logger, 2,000-entry ring buffer, audio/DSP/3D telemetry,
+ * DevConsoleManager (v2.5.8)
+ * Dedicated real-time categorized logger, 1,000-entry ring buffer, audio/DSP/3D/MicBridge telemetry,
  * MrBean network throughput tracking, Accessibility Floater monitoring, and fault ledger.
  */
 object DevConsoleManager {
@@ -143,11 +143,11 @@ object DevConsoleManager {
         val t = tag.lowercase(Locale.US)
         return when {
             level == LogLevel.BT_DIAGNOSTIC || "bluetooth" in t || t.startsWith("bt") -> LogCategory.BLUETOOTH
-            "spatial" in t || "dsp" in t || "audioeffect" in t || "equalizer" in t || "sound" in t -> LogCategory.AUDIO_DSP
+            "spatial" in t || "dsp" in t || "audioeffect" in t || "equalizer" in t || "sound" in t || "bridge" in t || "micbridge" in t -> LogCategory.AUDIO_DSP
             "mrbean" in t || "download" in t || "updater" in t || "network" in t || "http" in t || "dns" in t -> LogCategory.NETWORK_DL
             "login" in t || "auth" in t || "token" in t || "session" in t || "oauth" in t -> LogCategory.AUTH
             "floater" in t || "accessibility" in t || t.startsWith("ui:") || "theme" in t -> LogCategory.FLOATER_UI
-            "module" in t || "lastfm" in t || "shazam" in t || "lyrics" in t || "ytdlp" in t || "innertube" in t -> LogCategory.MODULES
+            "module" in t || "lastfm" in t || "shazam" in t || "lyrics" in t || "ytdlp" in t || "innertube" in t || "translat" in t -> LogCategory.MODULES
             "songplayer" in t || "playback" in t || "player" in t || "queue" in t || "media" in t || "sanitizer" in t -> LogCategory.PLAYBACK
             else -> LogCategory.SYSTEM
         }

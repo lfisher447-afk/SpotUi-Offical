@@ -1,7 +1,7 @@
 # SpotUI Outbound & Local Portal User-Agent Registry
 android.webview.mobile=Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Mobile Safari/537.36
 android.webview.desktop=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36
-spotui.media3=Spotui-MrBean/2.5.7 (Android; Media3)
+spotui.media3=Spotui-MrBean/2.5.8 (Android; Media3)
 spotui.innertube.android=com.google.android.apps.youtube.music/8.02.53 (Linux; U; Android 15)
 spotui.innertube.web=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36
 spotify.webplayer=Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36

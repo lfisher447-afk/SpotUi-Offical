@@ -654,6 +654,17 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         }
         scope.launch {
             combine(
+                MicBridgeController.keepAliveSilence,
+                MicBridgeController.duckOnVoice,
+                MicBridgeController.manualOverride,
+                MicBridgeController.manualTargetPkg,
+                MicBridgeController.featureCount,
+            ) { _, _, _, _, _ -> }.collectLatest {
+                if (overlayView != null) refreshUiState()
+            }
+        }
+        scope.launch {
+            combine(
                 GameTranslatorEngine.targetLangFlow,
                 GameTranslatorEngine.continuousListenFlow,
                 GameTranslatorEngine.downloadedModelsFlow,
@@ -762,6 +773,12 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             micBridgePhase = MicBridgeController.bridgePhase.value,
             micBridgeActiveMicApp = MicBridgeController.activeMicLabel.value
                 ?: MicBridgeController.activeMicPkg.value.orEmpty(),
+            micBridgeManualOverride = MicBridgeController.manualOverride.value,
+            micBridgeManualTarget = MicBridgeController.manualTargetLabel.value
+                .ifBlank { MicBridgeController.manualTargetPkg.value },
+            micBridgeKeepAlive = MicBridgeController.keepAliveSilence.value,
+            micBridgeDuckOnVoice = MicBridgeController.duckOnVoice.value,
+            micBridgeFeatureCount = MicBridgeController.featureCount.value,
         )
     }
 
@@ -1320,6 +1337,24 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onToggleMicBridgeMixMic(mix: Boolean) {
         resetAutoDismissTimer()
         MicBridgeController.setMixRealMic(mix)
+        refreshUiState()
+    }
+
+    override fun onToggleMicBridgeKeepAlive(enabled: Boolean) {
+        resetAutoDismissTimer()
+        MicBridgeController.setKeepAliveSilence(enabled)
+        refreshUiState()
+    }
+
+    override fun onToggleMicBridgeDuck(enabled: Boolean) {
+        resetAutoDismissTimer()
+        MicBridgeController.setDuckOnVoice(enabled)
+        refreshUiState()
+    }
+
+    override fun onRebuildMicBridgeHal() {
+        resetAutoDismissTimer()
+        MicBridgeController.restartAudioPolicy()
         refreshUiState()
     }
 

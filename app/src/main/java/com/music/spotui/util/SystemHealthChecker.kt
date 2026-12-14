@@ -905,6 +905,9 @@ object SystemHealthChecker {
         val haptics = isFloaterHapticsEnabled(context)
         val autoHideMs = getFloaterAutoHideMs(context)
         val hideLabel = if (autoHideMs <= 0L) "Stay Open" else "${autoHideMs / 1000L}s"
+        val bridgeAlive = com.music.spotui.data.bridge.MicBridgeController.isDaemonRunning.value
+        val bridgePhase = com.music.spotui.data.bridge.MicBridgeController.bridgePhase.value
+        val bridgeNote = if (bridgeAlive) "CODM Bridge v3=$bridgePhase" else "CODM Bridge v3=Offline"
         return if (enabled) {
             HealthCheckResult(
                 id = "accessibility_floater",
@@ -912,7 +915,7 @@ object SystemHealthChecker {
                 category = "Interface",
                 severity = CheckSeverity.OK,
                 summary = "Active · In-App Vol ${appVol}% · EQ/3D=${if (fxHook) "ON" else "OFF"}",
-                detail = "Haptics=${if (haptics) "ON" else "OFF"} · Auto-Hide=$hideLabel · Corner drag resize ready",
+                detail = "Haptics=${if (haptics) "ON" else "OFF"} · Auto-Hide=$hideLabel · $bridgeNote · Corner drag resize ready",
                 fixLabel = "Reset Size/Pos",
                 autoFix = { ctx ->
                     resetFloaterGeometry(ctx)
@@ -926,7 +929,7 @@ object SystemHealthChecker {
                 category = "Interface",
                 severity = CheckSeverity.WARNING,
                 summary = "Accessibility shortcut not enabled (In-App Vol ${appVol}%)",
-                detail = "Enable Spotui Floating Mini-Player in Android Accessibility Settings for overlay In-App Volume, EQ & 3D controls.",
+                detail = "Enable Spotui Floating Mini-Player in Android Accessibility Settings for overlay In-App Volume, EQ, 3D & $bridgeNote controls.",
                 fixLabel = "Enable Floater",
                 autoFix = { ctx ->
                     AccessibilityHelper.openAccessibilitySettings(ctx)

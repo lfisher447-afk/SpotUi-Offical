@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * SpotUIConfigStore (v2.5.7)
+ * SpotUIConfigStore (v2.5.8)
  * Centralized reactive configuration store for playback, offline mode, search quick-like,
  * video liking, logger behavior, and export preferences.
  */

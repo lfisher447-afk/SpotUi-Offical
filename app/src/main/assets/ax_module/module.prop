@@ -1,7 +1,7 @@
 id=spotui_mic_bridge
 name=SpotUI x CODM Music-to-Mic Bridge
-version=v2.0.0
-versionCode=200
+version=v3.0.0
+versionCode=300
 author=SpotUI
-description=On-demand AudioPolicy loopback & hardware voice mixer for CODM, gaming & VoIP. Activates automatically when an app requests the microphone (fOxygen, AxManager, KSU, Magisk).
+description=CODM & VoIP AudioPolicy loopback + 53-feature Pro DSP voice mixer. Includes r_submix Silence Keep-Alive, Self-Healing Watchdog, Manual App Lock, and Live VU Telemetry WebUI (fOxygen, AxManager, KSU, Magisk).
 axeronPlugin=1

@@ -147,6 +147,7 @@ import org.eclipse.Mrbean.client.MrbeanNovaAcController
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
@@ -175,6 +176,14 @@ enum class SettingsSideTab(
         icon = Icons.Rounded.GraphicEq,
         searchKeywords = listOf("eq", "8d", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify", "pitch", "speed"),
     ),
+    BRIDGE(
+        shortLabel = "Bridge",
+        title = "CODM & fOxygen Bridge",
+        subtitle = "Music-to-Mic v3, 53 Engine Vars, Manual Connect & Logs",
+        badge = "CODM",
+        icon = Icons.Rounded.Mic,
+        searchKeywords = listOf("codm", "foxygen", "axmanager", "axeron", "bridge", "mic", "keepalive", "dsp", "manual", "zip", "audiopolicy", "logs"),
+    ),
     TRANSLATE(
         shortLabel = "Translate",
         title = "Game Audio & Floater",
@@ -194,7 +203,7 @@ enum class SettingsSideTab(
     SYSTEM(
         shortLabel = "System",
         title = "Updates, Backup & OS",
-        subtitle = "Build-number updater, Backup v2, Settings Export, Modules & Logs",
+        subtitle = "Build-number updater, Backup v2, Settings Export, Modules & Console",
         badge = "OS",
         icon = Icons.Rounded.Tune,
         searchKeywords = listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic", "account"),
@@ -219,13 +228,13 @@ data class SettingsQuickTopic(
 
 val settingsQuickTopics = listOf(
     SettingsQuickTopic("Advanced 8D Audio", "8d spatial holographic binaural eq offload harmonic", SettingsSideTab.AUDIO, "audio_dsp"),
+    SettingsQuickTopic("CODM Mic Bridge v3", "codm foxygen axmanager mic bridge keepalive manual connect logs zip", SettingsSideTab.BRIDGE, "bridge_mic_studio"),
     SettingsQuickTopic("SpotFlac Verify", "spotflac lossless verify mirror deezer qobuz", SettingsSideTab.AUDIO, "audio_quality"),
     SettingsQuickTopic("Game Translator", "game voice translator vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATE, "translations"),
     SettingsQuickTopic("Floater Overlay", "floater accessibility volume resize haptic", SettingsSideTab.TRANSLATE, "oneui_floater"),
     SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export benchmark", SettingsSideTab.TURBO, "novaac_controller"),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM, "backup_export"),
     SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM, "updates_roadmap"),
-    SettingsQuickTopic("fOxygen & AxManager Mic Bridge", "foxygen axeron axmanager com.foxygen.manager zip audio mic bridge shizuku audiopolicy", SettingsSideTab.SYSTEM, "system_ax_audio_bridge"),
 )
 
 class SettingsSectionSpec(

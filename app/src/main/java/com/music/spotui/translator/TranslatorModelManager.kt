@@ -194,7 +194,7 @@ object TranslatorModelManager {
             onProgress(1)
             val request = Request.Builder()
                 .url(cleanUrl)
-                .header("User-Agent", "SpotUI/2.5.7")
+                .header("User-Agent", "SpotUI/${com.music.spotui.BuildConfig.VERSION_NAME}")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->

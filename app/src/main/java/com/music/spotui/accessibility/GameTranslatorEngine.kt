@@ -88,6 +88,13 @@ internal object GameTranslatorEngine {
         GameLangOption("zh", "ZH", "Chinese", "zh-CN"),
         GameLangOption("hi", "HI", "Hindi", "hi-IN"),
         GameLangOption("tr", "TR", "Turkish", "tr-TR"),
+        GameLangOption("id", "ID", "Indonesian", "id-ID"),
+        GameLangOption("tl", "TL", "Tagalog", "fil-PH"),
+        GameLangOption("vi", "VI", "Vietnamese", "vi-VN"),
+        GameLangOption("it", "IT", "Italian", "it-IT"),
+        GameLangOption("pl", "PL", "Polish", "pl-PL"),
+        GameLangOption("uk", "UK", "Ukrainian", "uk-UA"),
+        GameLangOption("fa", "FA", "Persian", "fa-IR"),
     )
 
     /** Target languages never include "auto". */
@@ -98,6 +105,7 @@ internal object GameTranslatorEngine {
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private var speechRecognizer: SpeechRecognizer? = null
+    private var bridgeSyncJob: Job? = null
     private var lastSubmittedPartial: String = ""
     private var translateJob: Job? = null
     private var forceDefaultLocaleOnce: Boolean = false
@@ -187,6 +195,48 @@ internal object GameTranslatorEngine {
         )
         refreshMicPermission(context)
         refreshTranslatorReadiness(context)
+        ensureBridgeSyncStarted(context.applicationContext)
+    }
+
+    private data class BridgeSyncSnapshot(
+        val activePkg: String?,
+        val activeLbl: String?,
+        val manualOn: Boolean,
+        val manualPkg: String,
+        val policyOn: Boolean,
+    )
+
+    private fun ensureBridgeSyncStarted(appCtx: Context) {
+        if (bridgeSyncJob?.isActive == true) return
+        bridgeSyncJob = engineScope.launch {
+            kotlinx.coroutines.flow.combine(
+                com.music.spotui.data.bridge.MicBridgeController.activeMicPkg,
+                com.music.spotui.data.bridge.MicBridgeController.activeMicLabel,
+                com.music.spotui.data.bridge.MicBridgeController.manualOverride,
+                com.music.spotui.data.bridge.MicBridgeController.manualTargetPkg,
+                com.music.spotui.data.bridge.MicBridgeController.isPolicyActive,
+            ) { activePkg, activeLbl, manualOn, manualPkg, policyOn ->
+                BridgeSyncSnapshot(activePkg, activeLbl, manualOn, manualPkg, policyOn)
+            }.collect { snap ->
+                val coordEnabled = TranslationEnginePreferences.hydrateIfNeeded(appCtx).bridgeCoordinatorEnabled
+                if (!coordEnabled) return@collect
+
+                val pkg = snap.activePkg?.takeIf { it.isNotBlank() }
+                    ?: if (snap.manualOn && snap.policyOn && snap.manualPkg.isNotBlank()) snap.manualPkg else null
+                if (pkg != null && !_isGameActive.value) {
+                    val (isGame, lbl) = inspectGamePackage(appCtx, pkg, "")
+                    if (isGame || pkg.contains("callofduty", ignoreCase = true) || pkg.contains("codm", ignoreCase = true)) {
+                        _activeGamePackage.value = pkg
+                        _activeGameLabel.value = snap.activeLbl?.takeIf { it.isNotBlank() } ?: lbl
+                        _isGameActive.value = true
+                        DevConsoleManager.logInfo(
+                            TAG,
+                            "MicBridge synced active game (${_activeGameLabel.value} / $pkg) to Game Translator",
+                        )
+                    }
+                }
+            }
+        }
     }
 
     fun refreshMicPermission(context: Context): Boolean {
@@ -697,8 +747,9 @@ internal object GameTranslatorEngine {
 
             override fun onPartialResults(partialResults: Bundle?) {
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val partial = matches?.firstOrNull()?.trim().orEmpty()
-                if (partial.length >= 4 && partial != lastSubmittedPartial) {
+                val rawPartial = matches?.firstOrNull()?.trim().orEmpty()
+                val partial = com.music.spotui.translator.GamingCalloutLexicon.cleanAsrTranscript(rawPartial)
+                if ((partial.length >= 6 || ' ' in partial) && partial != lastSubmittedPartial) {
                     lastSubmittedPartial = partial
                     translateTextNow(partial, recordHistory = false)
                 }
@@ -805,6 +856,7 @@ internal object GameTranslatorEngine {
 
     fun destroy() {
         stopListening()
+        bridgeSyncJob?.cancel()
         translateJob?.cancel()
         engineScope.cancel()
     }

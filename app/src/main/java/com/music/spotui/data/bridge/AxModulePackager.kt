@@ -19,8 +19,9 @@ object AxModulePackager {
     const val AX_MANAGER_PACKAGE = "com.fhrz.axeron"
     const val FOXYGEN_PACKAGE = "com.foxygen.manager"
     const val MODULE_ASSET_DIR = "ax_module"
-    const val MODULE_ZIP_FILENAME = "SpotUI-CODM-MicBridge-v2.0.zip"
-    private const val LEGACY_ZIP_FILENAME = "SpotUI-AudioMicBridge-v1.0.zip"
+    const val MODULE_ZIP_FILENAME = "SpotUI-CODM-MicBridge-v3.0.zip"
+    private const val LEGACY_ZIP_V1 = "SpotUI-AudioMicBridge-v1.0.zip"
+    private const val LEGACY_ZIP_V2 = "SpotUI-CODM-MicBridge-v2.0.zip"
 
     data class ExportedModuleZip(
         val fileName: String,
@@ -137,8 +138,8 @@ object AxModulePackager {
                     runCatching {
                         resolver.delete(
                             collection,
-                            "${MediaStore.Downloads.DISPLAY_NAME} IN (?, ?)",
-                            arrayOf(MODULE_ZIP_FILENAME, LEGACY_ZIP_FILENAME),
+                            "${MediaStore.Downloads.DISPLAY_NAME} IN (?, ?, ?)",
+                            arrayOf(MODULE_ZIP_FILENAME, LEGACY_ZIP_V1, LEGACY_ZIP_V2),
                         )
                     }
                     val values = ContentValues().apply {

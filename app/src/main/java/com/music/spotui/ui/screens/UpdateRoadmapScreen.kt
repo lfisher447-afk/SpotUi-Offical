@@ -41,7 +41,7 @@ private data class ReleaseEntry(
     val details: String,
 )
 
-private const val ROADMAP_INTEGRATION_DATE = "2026-11-27"
+private const val ROADMAP_INTEGRATION_DATE = "2026-12-14"
 
 private val releaseHistory = listOf(
     ReleaseEntry("1.5.1", "Timed lyrics foundation", "Added corrected LRC timestamp parsing and sorted millisecond lyric streams."),
@@ -101,6 +101,7 @@ private val releaseHistory = listOf(
     ReleaseEntry("2.5.5", "Spotify WebView Anti-Bot Shield, Persistent CI Keystore Auto-Updater, Material 3 Expressive Floater & Game-Only Translator", "Eliminated Spotify WebView Client Hints mismatches and prototype tampering checks by aligning SYSTEM_DEFAULT User-Agent + Sec-CH-UA, stripping X-Requested-With package leaks, wiping stale cookies/WebStorage before login, and routing SSO popups seamlessly into Spotify.kt + Library Sync All; rebuilt MediaAccessibilityService around Compose Material 3 Expressive controls with conditional GAME rail & Top-Left auto-detect-to-English live teammate translation bubble inside games; fixed UpdateChecker Signing Key ID markdown parsing, unified persistent CI/local keystore setup & verification scripts, pinned Build-Tools 36.0.0 across all Android modules, and refreshed Fastlane metadata + 17-module diagnostics."),
     ReleaseEntry("2.5.6", "Winter Noel Edition — Advanced 8D Audio, SpotFlac Verification, In-Game Mic Translator & Adaptive Settings", "Reworked 8D audio into stationary Advanced 8D Holographic Binaural externalization without spinning orbit; added full SpotFlac pipeline & binary magic-signature verification lab; repaired In-Game Mic Translator with Android Speech Recognition query visibility, initial foreground game scanning, RMS meter, multi-target ML Kit offline packs & always-unlock studio; upgraded Floater with edge-snap & 8-node radar; upgraded Settings with searchable adaptive navigation rail; plus Winter Noel countdown, Cyber Prism launcher icon, SoundPool UI chimes, and exact YouTube URL routing."),
     ReleaseEntry("2.5.7", "Multi-Tab Auth Browser Engine, Web Libs Studio, Bookmarks & CI Models Fix", "Anchored /models/ in .gitignore so :simpmusic, :shazamkit, and :spotify models packages track cleanly in GitHub Actions; rebuilt Spotify Login WebView into a full Multi-Tab Auth Browser Engine with persistent Bookmarks, pinned quick-bar, Omnibox search, Find-in-Page, Zoom, Incognito mode, History, and live Cookie/Session Inspector; and integrated the complete Web Libs Studio (DomReady, MobileFuse SecureNativeBridge + AdvancedMRAID + MRAIDAnalytics + PerformanceMonitor + AccessibilityManager, SecurityManager DoS/Blocklist/Whitelist, SSLManager X.509 inspector, BrowserController, and WebVideoCaster Stream Sniffer, JMX Telemetry, and Terminal Console)."),
+    ReleaseEntry("2.5.8", "CODM & fOxygen Mic Bridge v3.0 (53 Engine Vars), Watchdog, Manual App Picker & High-Accuracy Translator", "Solved pause-drops-mic r_submix HAL starvation via timed Keep-Alive Silence frames and 16/48 kHz CODM VoIP clock matching; shipped SpotUI-CODM-MicBridge-v3.0.zip with background Watchdog Supervisor, non-destructive action.sh, and 4-tab fOxygen WebUI; added 53 Pro DSP & AudioPolicy controls, 4 live VU meters, Manual Connect + installed App Picker, custom host/port, and categorized logs + 1-Tap Copy; upgraded Game Translator with 20 languages, High-Accuracy Multi-Engine Cascade, Smart Echo Guard, ASR stutter scrub, and 15-lang CODM/Arabizi Lexicon; reorganized Settings into 7 responsive tabs including a dedicated Bridge tab."),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,7 +139,7 @@ fun UpdateRoadmapScreen(navController: NavController) {
                 Text("Sequential release integration", color = AppPalette, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Every release entry through v2.5.7 is recorded below. Entries were updated on $ROADMAP_INTEGRATION_DATE.",
+                    "Every release entry through v2.5.8 is recorded below. Entries were updated on $ROADMAP_INTEGRATION_DATE.",
                     color = Color(0xFFCACAD2),
                     fontSize = 13.sp,
                     lineHeight = 18.sp,

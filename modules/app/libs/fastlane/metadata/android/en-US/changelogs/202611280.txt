@@ -1,0 +1,5 @@
+SpotUI v2.5.8 (202611280)
+- CODM & fOxygen Mic Bridge v3.0 (`bridge.dex` + `SpotUI-CODM-MicBridge-v3.0.zip`) with 53 engine variables, Pause Silence Keep-Alive Clock fixing r_submix dropouts, 16/48 kHz VoIP clock priority, Watchdog Supervisor, non-destructive action.sh, and 4-tab fOxygen WebUI
+- Added Manual Connect with Play-compliant installed App Picker, custom IPC host/port, 4 live VU meters, 5 presets, Pro DSP chain (Noise Gate, Voice AGC, HP/LP filters, Ducking, Soft Limiter), and categorized logs with 1-Tap Copy
+- Overhauled In-Game Translator accuracy: fixed "und"->"en" language detection, added High-Accuracy Multi-Engine Cascade, Smart Echo Guard, ASR stutter scrubbing, Google GTX qca spellcheck, multi-mirror Lingva retries, 20 languages, and 15-lang CODM/Arabizi Lexicon
+- Reorganized Settings into 7 responsive tabs including a dedicated CODM Bridge tab and Floater v3 bridge controls

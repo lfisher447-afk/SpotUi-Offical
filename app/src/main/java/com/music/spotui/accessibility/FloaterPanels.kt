@@ -618,59 +618,75 @@ internal fun FloaterToolsPanel(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ExpressivePanelCard(title = "CODM Music-to-Mic Bridge", accentColor = cs.tertiary) {
-            val phaseLabel = when (state.micBridgePhase) {
-                "ROUTING" -> if (state.micBridgeActiveMicApp.isNotBlank()) {
+        ExpressivePanelCard(title = "CODM & fOxygen Mic Bridge v3", accentColor = cs.tertiary) {
+            val isLiveRouting = state.micBridgePhase == "ROUTING" || state.micBridgePhase == "MANUAL_ROUTING"
+            val isErrorPhase = state.micBridgePhase == "ERROR" || state.micBridgePhase == "HAL_ERROR"
+            val phaseLabel = when {
+                state.micBridgePhase == "MANUAL_ROUTING" -> if (state.micBridgeManualTarget.isNotBlank()) {
+                    "MANUAL · ${state.micBridgeManualTarget}"
+                } else {
+                    "MANUAL · Force Routing"
+                }
+                state.micBridgePhase == "ROUTING" -> if (state.micBridgeActiveMicApp.isNotBlank()) {
                     "LIVE · ${state.micBridgeActiveMicApp}"
                 } else {
                     "LIVE · Routing audio"
                 }
-                "WAITING_FOR_MIC" -> "ARMED · Waiting for mic"
-                "HAL_ERROR" -> "HAL Error · Check fOxygen logs"
-                "DISABLED" -> "Standby · Switch on to arm"
+                state.micBridgePhase == "WAITING_FOR_MIC" -> "ARMED · Waiting for mic"
+                isErrorPhase -> "HAL Error · Check fOxygen logs"
+                state.micBridgePhase == "DISABLED" -> "Standby · Switch on to arm"
                 else -> "Offline · Enable module in fOxygen"
             }
-            val phaseBg = when (state.micBridgePhase) {
-                "ROUTING" -> cs.tertiaryContainer
-                "WAITING_FOR_MIC" -> cs.primaryContainer
-                "HAL_ERROR" -> cs.errorContainer
+            val phaseBg = when {
+                isLiveRouting -> cs.tertiaryContainer
+                state.micBridgePhase == "WAITING_FOR_MIC" -> cs.primaryContainer
+                isErrorPhase -> cs.errorContainer
                 else -> cs.surfaceContainerHighest
             }
-            val phaseFg = when (state.micBridgePhase) {
-                "ROUTING" -> cs.onTertiaryContainer
-                "WAITING_FOR_MIC" -> cs.onPrimaryContainer
-                "HAL_ERROR" -> cs.onErrorContainer
+            val phaseFg = when {
+                isLiveRouting -> cs.onTertiaryContainer
+                state.micBridgePhase == "WAITING_FOR_MIC" -> cs.onPrimaryContainer
+                isErrorPhase -> cs.onErrorContainer
                 else -> cs.onSurfaceVariant
+            }
+            Surface(
+                color = phaseBg,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "$phaseLabel · ${state.micBridgeFeatureCount} vars",
+                    color = phaseFg,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                )
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Surface(
-                    color = phaseBg,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.weight(1f),
-                ) {
-                    Text(
-                        text = phaseLabel,
-                        color = phaseFg,
-                        fontSize = 10.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    )
-                }
                 FilledTonalButton(
                     onClick = { callbacks.onHaptic(true); callbacks.onApplyCodmMicPreset() },
                     shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 48.dp).testTag("floater_codm_preset_button"),
+                    modifier = Modifier.weight(1.1f).heightIn(min = 48.dp).testTag("floater_codm_preset_button"),
                 ) {
-                    Icon(Icons.Rounded.SportsEsports, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.SportsEsports, contentDescription = "Apply 1-Tap CODM preset", modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("1-Tap CODM", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold)
+                    Text("1-Tap CODM", fontSize = 10.5.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = { callbacks.onHaptic(false); callbacks.onRebuildMicBridgeHal() },
+                    enabled = state.micBridgeDaemonRunning,
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(0.9f).heightIn(min = 48.dp).testTag("floater_mic_bridge_rebuild_button"),
+                ) {
+                    Text("Rebuild HAL", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
             ExpressiveToggleCard(
@@ -692,11 +708,25 @@ internal fun FloaterToolsPanel(
                 testTag = "floater_mic_bridge_auto_switch",
             )
             ExpressiveToggleCard(
+                title = "Keep-Alive Silence Clock",
+                subtitle = "Prevents pause from dropping game mic",
+                checked = state.micBridgeKeepAlive,
+                onCheckedChange = { callbacks.onHaptic(false); callbacks.onToggleMicBridgeKeepAlive(it) },
+                testTag = "floater_mic_bridge_keepalive_switch",
+            )
+            ExpressiveToggleCard(
                 title = "Mix Voice Mic + Music",
                 subtitle = "Keep talking clearly with squad",
                 checked = state.micBridgeMixMic,
                 onCheckedChange = { callbacks.onHaptic(false); callbacks.onToggleMicBridgeMixMic(it) },
                 testTag = "floater_mic_bridge_mix_switch",
+            )
+            ExpressiveToggleCard(
+                title = "Auto-Duck Music on Voice",
+                subtitle = "Lowers music when your voice hits mic",
+                checked = state.micBridgeDuckOnVoice,
+                onCheckedChange = { callbacks.onHaptic(false); callbacks.onToggleMicBridgeDuck(it) },
+                testTag = "floater_mic_bridge_duck_switch",
             )
             ExpressiveSliderRow(
                 label = "Music Feed Level",
@@ -707,8 +737,8 @@ internal fun FloaterToolsPanel(
             ExpressiveSliderRow(
                 label = "Voice Mic Boost",
                 valueText = "${(state.micBridgeVoiceGain * 100f).roundToInt()}%",
-                value = (state.micBridgeVoiceGain / 2f).coerceIn(0f, 1f),
-                onValueChange = { callbacks.onInteraction(); callbacks.onMicBridgeVoiceGainChange(it * 2f) },
+                value = (state.micBridgeVoiceGain / 2.5f).coerceIn(0f, 1f),
+                onValueChange = { callbacks.onInteraction(); callbacks.onMicBridgeVoiceGainChange(it * 2.5f) },
             )
         }
 

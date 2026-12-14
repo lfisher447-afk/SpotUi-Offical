@@ -40,7 +40,7 @@
     <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.screen.portrait" android:required="false" />
 
-    <!-- Package visibility queries for Android 11+ to detect Spotify, YouTube, Equalizers, and Android Auto -->
+    <!-- Package visibility queries for Android 11+ to detect Spotify, YouTube, Equalizers, Android Auto, and Mic Bridge targets -->
     <queries>
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.apps.youtube.music" />
@@ -48,6 +48,17 @@
         <package android:name="com.google.android.projection.gearhead" />
         <package android:name="com.fhrz.axeron" />
         <package android:name="com.foxygen.manager" />
+        <package android:name="com.activision.callofduty.shooter" />
+        <package android:name="com.activision.callofduty.warzone" />
+        <package android:name="com.garena.game.codm" />
+        <package android:name="com.vng.codmvn" />
+        <package android:name="com.tencent.ig" />
+        <package android:name="com.discord" />
+        <package android:name="com.whatsapp" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
         <intent>
             <action android:name="android.media.action.DISPLAY_AUDIO_EFFECT_CONTROL_PANEL" />
         </intent>

@@ -115,6 +115,8 @@ data class TranslationConfigState(
     val noiseGateLevel: Float = 0.014f,
     val excludeOwnMusicUid: Boolean = true,
     val teammateVoiceDuckingPct: Int = 20,
+    val highAccuracyMode: Boolean = true,
+    val bridgeCoordinatorEnabled: Boolean = true,
 ) {
     companion object {
         const val DEFAULT_LINGVA_MIRROR = "https://lingva.ml"
@@ -142,6 +144,8 @@ object TranslationEnginePreferences {
     private const val KEY_NOISE_GATE = "noise_gate_level"
     private const val KEY_EXCLUDE_OWN_UID = "exclude_own_music_uid"
     private const val KEY_VOICE_DUCKING_PCT = "teammate_voice_ducking_pct"
+    private const val KEY_HIGH_ACCURACY_MODE = "high_accuracy_mode"
+    private const val KEY_BRIDGE_COORD_ENABLED = "bridge_coord_enabled"
 
     private val _state = MutableStateFlow(TranslationConfigState())
     val state: StateFlow<TranslationConfigState> = _state.asStateFlow()
@@ -196,6 +200,8 @@ object TranslationEnginePreferences {
             noiseGateLevel = p.getFloat(KEY_NOISE_GATE, 0.014f).coerceIn(0.002f, 0.12f),
             excludeOwnMusicUid = p.getBoolean(KEY_EXCLUDE_OWN_UID, true),
             teammateVoiceDuckingPct = p.getInt(KEY_VOICE_DUCKING_PCT, 20).coerceIn(0, 75),
+            highAccuracyMode = p.getBoolean(KEY_HIGH_ACCURACY_MODE, true),
+            bridgeCoordinatorEnabled = p.getBoolean(KEY_BRIDGE_COORD_ENABLED, true),
         )
     }
 
@@ -221,6 +227,8 @@ object TranslationEnginePreferences {
             .putFloat(KEY_NOISE_GATE, next.noiseGateLevel)
             .putBoolean(KEY_EXCLUDE_OWN_UID, next.excludeOwnMusicUid)
             .putInt(KEY_VOICE_DUCKING_PCT, next.teammateVoiceDuckingPct)
+            .putBoolean(KEY_HIGH_ACCURACY_MODE, next.highAccuracyMode)
+            .putBoolean(KEY_BRIDGE_COORD_ENABLED, next.bridgeCoordinatorEnabled)
             .apply()
     }
 
@@ -276,4 +284,10 @@ object TranslationEnginePreferences {
 
     fun setTeammateVoiceDuckingPct(context: Context, pct: Int) =
         update(context) { it.copy(teammateVoiceDuckingPct = pct.coerceIn(0, 75)) }
+
+    fun setHighAccuracyMode(context: Context, enabled: Boolean) =
+        update(context) { it.copy(highAccuracyMode = enabled) }
+
+    fun setBridgeCoordinatorEnabled(context: Context, enabled: Boolean) =
+        update(context) { it.copy(bridgeCoordinatorEnabled = enabled) }
 }

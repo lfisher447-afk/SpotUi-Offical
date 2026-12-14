@@ -116,26 +116,44 @@ object TranslationApi {
 
     /**
      * Detect the language of [text] using ML Kit's on-device Language Identification API,
-     * falling back to script detection on short bursts.
+     * falling back to script & Romanized callout hints on short bursts. Returns `"auto"` when
+     * genuinely undetermined so online NMT engines can perform server-side auto-detection
+     * instead of falsely treating foreign slang as English.
      */
-    suspend fun detectLanguage(text: String, confidenceThreshold: Float = 0.38f): String {
+    suspend fun detectLanguageOrAuto(text: String, confidenceThreshold: Float = 0.35f): String {
         if (text.isBlank()) return "en"
+        inferScriptLanguageFallback(text)?.let { return it }
+        com.music.spotui.translator.GamingCalloutLexicon.inferRomanizedLanguageHint(text)?.let { return it }
         return try {
             val options = LanguageIdentificationOptions.Builder()
                 .setConfidenceThreshold(confidenceThreshold)
                 .build()
             val identifier = LanguageIdentification.getClient(options)
             val result = identifier.identifyLanguage(text).await<String>()
-            runCatching { identifier.close() }
-            if (result == "und" || languages.none { it.first == result }) {
-                inferScriptLanguageFallback(text) ?: "en"
-            } else {
-                result
+            if (result != "und" && languages.any { it.first == result }) {
+                runCatching { identifier.close() }
+                return result
             }
+            val possible = runCatching { identifier.identifyPossibleLanguages(text).await() }.getOrNull().orEmpty()
+            runCatching { identifier.close() }
+            val bestSupported = possible.firstOrNull { cand ->
+                cand.languageTag != "und" &&
+                    languages.any { it.first == cand.languageTag } &&
+                    cand.confidence >= 0.24f
+            }
+            bestSupported?.languageTag ?: "auto"
         } catch (e: Exception) {
             Log.w(TAG, "Language detection failed", e)
-            inferScriptLanguageFallback(text) ?: "en"
+            inferScriptLanguageFallback(text) ?: "auto"
         }
+    }
+
+    /**
+     * Legacy helper returning a concrete language code (`"en"` default when `"auto"`).
+     */
+    suspend fun detectLanguage(text: String, confidenceThreshold: Float = 0.38f): String {
+        val code = detectLanguageOrAuto(text, confidenceThreshold)
+        return if (code == "auto") "en" else code
     }
 
     /**
@@ -250,8 +268,10 @@ object TranslationApi {
 
         val translator = ensureModel(detected, safeTarget, allowCellular = true)
         val translated = translator.translate(cleaned).await().orEmpty().trim()
-        if (translated.isNotEmpty()) {
+        if (translated.isNotEmpty() && !translated.equals(cleaned, ignoreCase = true)) {
             cache[cacheKey] = translated
+            detected to translated
+        } else if (translated.isNotEmpty()) {
             detected to translated
         } else {
             detected to cleaned

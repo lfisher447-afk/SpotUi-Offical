@@ -80,7 +80,7 @@ data class CaptionState(
 object GameVoiceTranslatorEngine {
     private const val TAG = "GameVoiceTranslator"
     private const val SAMPLE_RATE_HZ = 16_000
-    private const val PARTIAL_DEBOUNCE_MS = 320L
+    private const val PARTIAL_DEBOUNCE_MS = 480L
     private const val TEAMMATE_DUCK_HOLD_MS = 1_500L
     private const val SPEECH_HANGOVER_MS = 420L
     private const val MAX_RECENT_CAPTIONS = 20
@@ -336,15 +336,15 @@ object GameVoiceTranslatorEngine {
                 if (rec != null) {
                     val isFinal = rec.acceptWaveForm(pcmBytes, pcmByteCount)
                     if (isFinal) {
-                        val spoken = extractVoskField(rec.result, "text")
+                        val spoken = GamingCalloutLexicon.cleanAsrTranscript(extractVoskField(rec.result, "text"))
                         if (spoken.isNotBlank()) {
                             lastPartialPhrase = ""
                             submitRecognizedPhrase(app, spoken, isFinal = true)
                         }
                     } else {
-                        val partial = extractVoskField(rec.partialResult, "partial")
+                        val partial = GamingCalloutLexicon.cleanAsrTranscript(extractVoskField(rec.partialResult, "partial"))
                         if (
-                            partial.length >= 4 &&
+                            (partial.length >= 6 || ' ' in partial) &&
                             partial != lastPartialPhrase &&
                             now - lastPartialTranslatedAtMs >= PARTIAL_DEBOUNCE_MS
                         ) {
