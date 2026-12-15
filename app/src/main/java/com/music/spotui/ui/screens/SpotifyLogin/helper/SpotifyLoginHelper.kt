@@ -23,8 +23,9 @@ enum class LoginUaProfile {
 }
 
 fun resolveLoginUserAgent(context: Context, profile: LoginUaProfile): String {
+    org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context.applicationContext)
     val rawDefault = runCatching { WebSettings.getDefaultUserAgent(context) }.getOrNull().orEmpty()
-    val chromeVersion = Regex("Chrome/([0-9.]+)").find(rawDefault)?.groupValues?.getOrNull(1) ?: "131.0.0.0"
+    val chromeVersion = Regex("Chrome/([0-9.]+)").find(rawDefault)?.groupValues?.getOrNull(1) ?: "134.0.0.0"
     return when (profile) {
         LoginUaProfile.SYSTEM_DEFAULT -> rawDefault
             .takeIf { it.contains("AppleWebKit", ignoreCase = true) }
@@ -33,11 +34,14 @@ fun resolveLoginUserAgent(context: Context, profile: LoginUaProfile): String {
             ?.replace(Regex("Version/[0-9.]+\\s*"), "")
             ?.replace(Regex("\\s{2,}"), " ")
             ?.trim()
-            ?: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
+            ?: org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.getUserAgent("android.webview.mobile")
+            ?: "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
         LoginUaProfile.MOBILE_CHROME ->
-            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
+            org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.getUserAgent("android.webview.mobile")
+                ?: "Mozilla/5.0 (Linux; Android 15; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Mobile Safari/537.36"
         LoginUaProfile.DESKTOP_CHROME ->
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36"
+            org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.getUserAgent("android.webview.desktop")
+                ?: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$chromeVersion Safari/537.36"
     }
 }
 

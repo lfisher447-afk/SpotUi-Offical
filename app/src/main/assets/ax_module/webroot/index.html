@@ -189,7 +189,7 @@
   <div class="header">
     <div class="title-wrap">
       <h1>SpotUI x CODM Mic Bridge</h1>
-      <p>v3.0.0 · 53-Feature Pro DSP · Silence Keep-Alive</p>
+      <p>v3.5.0 · 57-Feature Pro DSP · Relay :8766 · Non-Root</p>
     </div>
     <span id="statusBadge" class="badge standby">CHECKING</span>
   </div>
@@ -223,6 +223,9 @@
     </div>
 
     <div class="stat-strip">
+      <span class="stat-chip" id="statOutputHealth">Out: IDLE</span>
+      <span class="stat-chip" id="statPriv">UID: --</span>
+      <span class="stat-chip" id="statRelay">Relay :8766 OFF</span>
       <span class="stat-chip" id="statFrames">Frames: 0</span>
       <span class="stat-chip" id="statSilence">KeepAlive: 0</span>
       <span class="stat-chip" id="statRebuilds">Rebuilds: 0</span>
@@ -233,7 +236,7 @@
 
   <div class="nav-tabs">
     <button class="nav-btn active" data-tab="dash">Dashboard</button>
-    <button class="nav-btn" data-tab="dsp">Pro DSP (53)</button>
+    <button class="nav-btn" data-tab="dsp">Pro DSP (57)</button>
     <button class="nav-btn" data-tab="apps">Manual App</button>
     <button class="nav-btn" data-tab="logs">Logs &amp; Copy</button>
   </div>
@@ -309,6 +312,7 @@
       <div class="btn-row">
         <button class="action primary" id="btnRestart">Restart Daemon</button>
         <button class="action warn" id="btnRestartAudio">Rebuild AudioPolicy</button>
+        <button class="action" id="btnProbeAudio">Probe Audio</button>
         <button class="action" id="btnRefresh">Refresh</button>
       </div>
 
@@ -438,6 +442,14 @@
 
       <div class="row">
         <div class="row-text">
+          <h2>Teammate Voice Translator Relay (:8766)</h2>
+          <p>Streams 16 kHz mono teammate voice from CODM/VoIP to SpotUI Translator</p>
+        </div>
+        <label class="switch"><input type="checkbox" id="toggleTranslatorRelay" checked><span class="slider-track"></span></label>
+      </div>
+
+      <div class="row">
+        <div class="row-text">
           <h2>Verbose HAL Diagnostic Logging</h2>
           <p>Logs every AudioPolicy mix attempt &amp; pre-roll frame event</p>
         </div>
@@ -506,6 +518,7 @@
       <div class="btn-row">
         <button class="action primary" id="btnCopyLogs">Copy Full Logs + Config</button>
         <button class="action" id="btnCopyShellCmd">Copy Start Shell Cmd</button>
+        <button class="action" id="btnCopyNonRootCmd">Non-Root ADB Setup</button>
         <button class="action danger" id="btnClearLog">Clear Logs</button>
       </div>
     </div>
@@ -721,6 +734,7 @@
       music_hp_hz: Number(el("hpSlider").value),
       music_lp_hz: Number(el("lpSlider").value),
       master_out_gain: Number((Number(el("masterGainSlider").value) / 100).toFixed(2)),
+      translator_relay_enabled: !!el("toggleTranslatorRelay").checked,
       verbose_hal_logs: !!el("toggleVerboseHal").checked,
       input_device_policy: el("inputPolicySelect").value,
       updated_at: Math.floor(Date.now() / 1000)
@@ -757,6 +771,7 @@
       el("toggleNoiseGate").checked = cfg.mic_noise_gate_enabled !== false;
       el("toggleAgc").checked = !!cfg.agc_voice_enabled;
       el("toggleLimiter").checked = cfg.limiter_enabled !== false;
+      el("toggleTranslatorRelay").checked = cfg.translator_relay_enabled !== false;
       el("toggleVerboseHal").checked = !!cfg.verbose_hal_logs;
 
       currentTargetMode = cfg.target_mode || "codm";
@@ -862,6 +877,12 @@
     el("duckPctText").textContent = dPct + "%";
     el("duckBar").style.width = dPct + "%";
 
+    el("statOutputHealth").textContent = "Out: " + ((liveObj && liveObj.output_health_label) || "IDLE");
+    el("statPriv").textContent = (liveObj && liveObj.execution_privilege) || "UID: --";
+    const relayPort = Number((liveObj && liveObj.translator_relay_port) || 8766);
+    const relayOn = !!(liveObj && liveObj.translator_relay_active);
+    const relayClients = Number((liveObj && liveObj.translator_clients) || 0);
+    el("statRelay").textContent = relayOn ? `Relay :${relayPort} (${relayClients} cli)` : `Relay :${relayPort} OFF`;
     el("statFrames").textContent = "Frames: " + ((liveObj && liveObj.frames_pumped) || 0);
     el("statSilence").textContent = "KeepAlive: " + ((liveObj && liveObj.silence_frames) || 0);
     el("statRebuilds").textContent = "Rebuilds: " + ((liveObj && liveObj.policy_rebuilds) || 0);
@@ -871,7 +892,7 @@
     micBanner.classList.toggle("live", alive && (phase === "ROUTING" || phase === "MANUAL_ROUTING"));
     if (!alive) {
       micBannerTitle.textContent = "Daemon offline";
-      micBannerSub.textContent = "Tap Restart Daemon to launch MicBridgeDaemon v3.0.0";
+      micBannerSub.textContent = "Tap Restart Daemon to launch MicBridgeDaemon v3.5.0";
       ratePill.textContent = "OFFLINE";
     } else if (phase === "ROUTING" || phase === "MANUAL_ROUTING") {
       micBannerTitle.textContent = activeApp ? `Routing Live -> ${activeApp}` : "Routing Live to System Mic";
@@ -943,7 +964,7 @@
 
   ["toggleEnabled","toggleAutoMic","toggleMixMic","toggleDuckVoice","toggleKeepalive",
    "togglePreferVoip","toggleForceMono","toggleDualRender","toggleAutoRecover",
-   "toggleCaptureGame","toggleNoiseGate","toggleAgc","toggleLimiter","toggleVerboseHal",
+   "toggleCaptureGame","toggleNoiseGate","toggleAgc","toggleLimiter","toggleTranslatorRelay","toggleVerboseHal",
    "toggleManualOverride","inputPolicySelect"].forEach((id) => {
     el(id).addEventListener("change", () => writeState({ preset: "custom" }));
   });
@@ -1059,6 +1080,19 @@
   el("btnCopyShellCmd").addEventListener("click", async () => {
     const dir = await resolveModDir();
     copyText(`MODPATH="${dir}" sh "${dir}/service.sh"`, "Start shell command copied!");
+  });
+
+  el("btnCopyNonRootCmd").addEventListener("click", async () => {
+    const dir = await resolveModDir();
+    copyText(`adb shell "sh '${dir}/modules/nonroot_adb_setup.sh'"`, "Non-Root ADB command copied!");
+  });
+
+  el("btnProbeAudio").addEventListener("click", async () => {
+    const dir = await resolveModDir();
+    const port = Number((lastStateJson && lastStateJson.ipc_port) || (lastLiveJson && lastLiveJson.ipc_port) || 8765) || 8765;
+    await execCmd(`MODPATH="${dir}" sh "${dir}/modules/ipc_ctl.sh" DETECT_AUDIO || printf 'DETECT_AUDIO\\n' | nc -w 1 127.0.0.1 ${port} 2>/dev/null`, dir);
+    setTimeout(refreshAll, 400);
+    showToast("Live audio probe dispatched");
   });
 
   el("btnRefresh").addEventListener("click", refreshAll);

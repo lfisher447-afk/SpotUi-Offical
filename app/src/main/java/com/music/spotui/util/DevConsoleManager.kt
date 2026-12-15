@@ -36,6 +36,10 @@ object DevConsoleManager {
     enum class LogCategory(val label: String) {
         PLAYBACK("Playback"),
         AUDIO_DSP("DSP & 3D"),
+        FOXYGEN("f0xygen Bridge"),
+        TRANSLATOR("Translator"),
+        MRBEAN("MrBean Jetty"),
+        PLAYLIST_SYNC("Playlist Sync"),
         NETWORK_DL("Network & DL"),
         AUTH("Auth"),
         FLOATER_UI("Floater & UI"),
@@ -93,7 +97,7 @@ object DevConsoleManager {
     )
 
     private val dateFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
-    private const val MAX_LOGS = 1000
+    private const val MAX_LOGS = 1500
     private const val MAX_EXCEPTION_CHARS = 2500
     private const val TRUNCATION_SUFFIX = "…[truncated]"
     private val nextEntryId = java.util.concurrent.atomic.AtomicLong(1L)
@@ -133,7 +137,7 @@ object DevConsoleManager {
                 timestamp = formatNow(),
                 level = LogLevel.INFO,
                 tag = "DevConsoleManager",
-                message = "Dedicated v${BuildConfig.VERSION_NAME} Logger ready (1,000-entry bounded ring buffer, 8 channels, live telemetry).",
+                message = "Dedicated v${BuildConfig.VERSION_NAME} Logger ready (1,500-entry ring buffer, 12 channels, redaction, 1-tap copy).",
                 category = LogCategory.SYSTEM,
             ),
         )
@@ -143,11 +147,15 @@ object DevConsoleManager {
         val t = tag.lowercase(Locale.US)
         return when {
             level == LogLevel.BT_DIAGNOSTIC || "bluetooth" in t || t.startsWith("bt") -> LogCategory.BLUETOOTH
-            "spatial" in t || "dsp" in t || "audioeffect" in t || "equalizer" in t || "sound" in t || "bridge" in t || "micbridge" in t -> LogCategory.AUDIO_DSP
-            "mrbean" in t || "download" in t || "updater" in t || "network" in t || "http" in t || "dns" in t -> LogCategory.NETWORK_DL
-            "login" in t || "auth" in t || "token" in t || "session" in t || "oauth" in t -> LogCategory.AUTH
+            "foxygen" in t || "micbridge" in t || "axmodule" in t || "bridge" in t -> LogCategory.FOXYGEN
+            "translat" in t || "lexicon" in t || "voice" in t -> LogCategory.TRANSLATOR
+            "mrbean" in t || "jetty" in t || "mbean" in t -> LogCategory.MRBEAN
+            "sync" in t || "playlist" in t || "ownlibrary" in t -> LogCategory.PLAYLIST_SYNC
+            "spatial" in t || "dsp" in t || "audioeffect" in t || "equalizer" in t || "sound" in t -> LogCategory.AUDIO_DSP
+            "download" in t || "updater" in t || "network" in t || "http" in t || "dns" in t -> LogCategory.NETWORK_DL
+            "login" in t || "auth" in t || "token" in t || "session" in t || "oauth" in t || "cookie" in t -> LogCategory.AUTH
             "floater" in t || "accessibility" in t || t.startsWith("ui:") || "theme" in t -> LogCategory.FLOATER_UI
-            "module" in t || "lastfm" in t || "shazam" in t || "lyrics" in t || "ytdlp" in t || "innertube" in t || "translat" in t -> LogCategory.MODULES
+            "module" in t || "lastfm" in t || "shazam" in t || "lyrics" in t || "ytdlp" in t || "innertube" in t -> LogCategory.MODULES
             "songplayer" in t || "playback" in t || "player" in t || "queue" in t || "media" in t || "sanitizer" in t -> LogCategory.PLAYBACK
             else -> LogCategory.SYSTEM
         }
@@ -236,6 +244,11 @@ object DevConsoleManager {
         }
     }
 
+    private fun redactSensitive(message: String): String = message
+        .replace(Regex("(?i)(sp_dc|sp_key|arl|SAPISID|__Secure-3PAPISID)\\s*=\\s*[^;\\s]+"), "$1=<redacted>")
+        .replace(Regex("Bearer\\s+[A-Za-z0-9._-]+"), "Bearer <redacted>")
+        .replace(Regex("AQ[A-Za-z0-9._-]{48,}"), "<redacted>")
+
     fun log(
         level: LogLevel,
         tag: String,
@@ -243,16 +256,17 @@ object DevConsoleManager {
         exception: Throwable? = null,
         category: LogCategory = inferCategory(tag, level),
     ) {
+        val cleanMsg = redactSensitive(message)
         val entry = LogEntry(
             timestamp = formatNow(),
             level = level,
             tag = tag,
-            message = message,
+            message = cleanMsg,
             exceptionDetails = formatTruncatedStack(exception),
             category = category,
         )
         appendInMemoryEntry(entry)
-        AppDiagnostics.record(level.name, tag, message, exception, mirrorToConsole = false)
+        AppDiagnostics.record(level.name, tag, cleanMsg, exception, mirrorToConsole = false)
     }
 
     internal fun appendExternalLog(
@@ -272,12 +286,13 @@ object DevConsoleManager {
             "BT_DIAGNOSTIC" -> LogLevel.BT_DIAGNOSTIC
             else -> LogLevel.INFO
         }
+        val cleanMsg = redactSensitive(message)
         appendInMemoryEntry(
             LogEntry(
                 timestamp = formatNow(),
                 level = mapped,
                 tag = tag,
-                message = message,
+                message = cleanMsg,
                 exceptionDetails = formatTruncatedStack(exception),
                 category = inferCategory(tag, mapped),
             ),
@@ -299,9 +314,28 @@ object DevConsoleManager {
         log(LogLevel.BT_DIAGNOSTIC, "BluetoothInspector", message, category = LogCategory.BLUETOOTH)
 
     fun logDsp(message: String) = log(LogLevel.INFO, "AudioDsp", message, category = LogCategory.AUDIO_DSP)
+    fun logFoxygen(message: String, level: LogLevel = LogLevel.INFO) =
+        log(level, "FoxygenBridge", message, category = LogCategory.FOXYGEN)
+    fun logTranslator(message: String, level: LogLevel = LogLevel.INFO) =
+        log(level, "GameTranslator", message, category = LogCategory.TRANSLATOR)
+    fun logMrbean(message: String, level: LogLevel = LogLevel.INFO) =
+        log(level, "MrbeanJetty", message, category = LogCategory.MRBEAN)
+    fun logPlaylistSync(message: String, level: LogLevel = LogLevel.INFO) =
+        log(level, "PlaylistSync", message, category = LogCategory.PLAYLIST_SYNC)
     fun logNetwork(message: String) = log(LogLevel.INFO, "MrbeanNetwork", message, category = LogCategory.NETWORK_DL)
     fun logAuth(message: String) = log(LogLevel.INFO, "SpotifyAuth", message, category = LogCategory.AUTH)
     fun logFloater(message: String) = log(LogLevel.INFO, "FloaterOverlay", message, category = LogCategory.FLOATER_UI)
+
+    fun buildFilteredLogText(category: LogCategory? = null, maxEntries: Int = 400): String {
+        val selected = _logs.value
+            .let { list -> if (category == null) list else list.filter { it.category == category } }
+            .takeLast(maxEntries.coerceIn(1, MAX_LOGS))
+        if (selected.isEmpty()) return "No logs recorded for ${category?.label ?: "All Channels"}."
+        return selected.joinToString("\n") { e ->
+            val stack = e.exceptionDetails?.take(500)?.let { "\n  $it" }.orEmpty()
+            "${e.timestamp} [${e.category.label}/${e.level.name}] ${e.tag}: ${e.message}$stack"
+        }
+    }
 
     fun logButtonAction(component: String, action: String, detail: String = "") {
         val suffix = if (detail.isNotBlank()) " — $detail" else ""

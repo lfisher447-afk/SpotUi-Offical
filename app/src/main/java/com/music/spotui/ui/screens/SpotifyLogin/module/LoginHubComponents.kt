@@ -59,7 +59,6 @@ import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_SPOTIFY_GREEN
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LOGIN_TEXT_SECONDARY
 import com.music.spotui.ui.screens.SpotifyLogin.helper.LoginSessionInspector
 import com.music.spotui.ui.screens.SpotifyLogin.helper.looksLikeSpotifyCookiePayload
-import com.music.spotui.ui.screens.SpotifyLogin.helper.openSpotifyInChromeCustomTab
 import com.music.spotui.ui.screens.SpotifyLogin.page.DeezerLoginActivity
 import com.music.spotui.ui.screens.SpotifyLogin.page.LocalLoginServerState
 import com.music.spotui.ui.screens.SpotifyLogin.page.YouTubeMusicWebActivity
@@ -334,10 +333,15 @@ internal fun LocalUrlLoginCard(
 }
 
 @Composable
-internal fun ChromeCustomTabAuthCard(
-    context: Context,
+internal fun NativeWebViewAuthCard(
+    status: AuthEcosystemStatus,
+    onLaunchSpotifyNativeWebView: () -> Unit,
+    onLaunchYtmNativeWebView: () -> Unit,
+    onLaunchDeezerNativeWebView: () -> Unit,
     onPasteFromClipboard: (String) -> Unit,
+    context: Context,
 ) {
+    val jettySnap = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.snapshot.value
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = Color(LOGIN_CARD_DARK)),
@@ -354,18 +358,18 @@ internal fun ChromeCustomTabAuthCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Language,
-                    contentDescription = "Chrome Custom Tab Login",
+                    contentDescription = "Native WebView Login",
                     tint = Color(LOGIN_SPOTIFY_GREEN),
                 )
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Browser Login (Passes Google/Apple SSO)",
+                        text = "Native WebView Sign-In (Eclipse MrBean Jetty)",
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
                         fontSize = 15.sp,
                     )
                     Text(
-                        text = "Opens Chrome Custom Tabs where passkeys, Google Sign-In, and reCAPTCHA succeed reliably.",
+                        text = "Full-screen Chromium Activity WebViews backed by ${jettySnap.mbeanCount} Jetty MBeans, auto cookie capture, and popup SSO transport.",
                         color = Color(LOGIN_TEXT_SECONDARY),
                         fontSize = 12.sp,
                     )
@@ -373,11 +377,11 @@ internal fun ChromeCustomTabAuthCard(
             }
 
             Button(
-                onClick = { openSpotifyInChromeCustomTab(context) },
+                onClick = onLaunchSpotifyNativeWebView,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
-                    .testTag("open_chrome_custom_tab_button"),
+                    .testTag("launch_spotify_native_webview_button"),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = Color(LOGIN_SPOTIFY_GREEN),
                     contentColor = Color.Black,
@@ -385,7 +389,42 @@ internal fun ChromeCustomTabAuthCard(
             ) {
                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text("Open Spotify in Chrome Tab", fontWeight = FontWeight.Bold)
+                Text(
+                    if (status.spotifyCookiePresent) "Re-Sync Spotify Native WebView" else "Sign In to Spotify (Native WebView)",
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onLaunchYtmNativeWebView,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("launch_ytm_native_webview_button"),
+                ) {
+                    Text(
+                        if (status.youtubeLoggedIn) "YT Music Ready" else "YT Music WebView",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onLaunchDeezerNativeWebView,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("launch_deezer_native_webview_button"),
+                ) {
+                    Text(
+                        if (status.deezerArlSet) "Deezer Ready" else "Deezer WebView",
+                        color = Color.White,
+                        fontSize = 12.sp,
+                    )
+                }
             }
 
             OutlinedButton(

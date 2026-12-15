@@ -98,6 +98,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.music.spotui.audio.EqPresetCatalog
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
 import com.music.spotui.di.RepeatMode
 import java.util.Locale
@@ -519,17 +520,41 @@ internal fun FloaterSpatial3dPanel(
             testTag = "floater_spatial_master_switch",
         )
 
-        // Stationary 8D Holographic Acoustic Halo Radar (zero orbital panning)
-        ExpressivePanelCard(title = "Holographic 8D Soundstage", accentColor = cs.secondary) {
-            SpatialSoundstageRadarCanvas(
+        // Live True 8D Orbit / Binaural Radar Canvas
+        ExpressivePanelCard(
+            title = if (state.advanced8dEnabled && state.spatial8dMotionMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                "True 8D Binaural Soundstage"
+            } else {
+                "Holographic 8D Soundstage"
+            },
+            accentColor = cs.secondary,
+        ) {
+            FloaterSpatial8dOrbitRadarCanvas(
                 enabled = state.spatialEnabled,
                 advanced8dEnabled = state.advanced8dEnabled,
+                motionMode = state.spatial8dMotionMode,
+                azimuthDeg = state.spatial8dAzimuthDeg,
                 advanced8dDepth = state.advanced8dDepth,
                 strengthFraction = (state.spatialStrength / 1000f).coerceIn(0f, 1f),
                 primary = cs.primary,
                 tertiary = cs.tertiary,
                 gridColor = cs.outlineVariant.copy(alpha = 0.45f),
             )
+            if (state.spatialEnabled && state.advanced8dEnabled) {
+                val readout = if (state.spatial8dMotionMode == Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                    "${state.spatial8dMotionMode.label} · 8-Node Dome"
+                } else {
+                    "${state.spatial8dMotionMode.shortLabel} · ${state.spatial8dAzimuthDeg.roundToInt()}° · ${String.format(Locale.US, "%.2f", state.spatial8dSpeedHz)} Hz"
+                }
+                Text(
+                    text = readout,
+                    color = cs.secondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         Row(
@@ -572,21 +597,47 @@ internal fun FloaterSpatial3dPanel(
             )
         }
 
-        ExpressivePanelCard(title = "Advanced 8D Audio & Headphone Safe", accentColor = cs.secondary) {
+        ExpressivePanelCard(title = "True 8D Audio & Headphone Safe", accentColor = cs.secondary) {
             ExpressiveToggleCard(
-                title = "Advanced 8D Holographic Audio",
-                subtitle = "Zero-orbit stationary pinna externalization",
+                title = "True 8D Binaural Audio",
+                subtitle = state.spatial8dMotionMode.subtitle,
                 checked = state.advanced8dEnabled,
                 onCheckedChange = { callbacks.onHaptic(true); callbacks.onToggle8dAudio(it) },
                 testTag = "floater_8d_switch",
             )
             if (state.advanced8dEnabled) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Spatial8dMotionMode.entries.forEach { mode ->
+                        FilterChip(
+                            selected = state.spatial8dMotionMode == mode,
+                            onClick = { callbacks.onHaptic(true); callbacks.onSelect8dMotionMode(mode) },
+                            label = { Text(mode.shortLabel, fontSize = 11.sp) },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("floater_8d_mode_${mode.id}"),
+                        )
+                    }
+                }
                 ExpressiveSliderRow(
                     label = "8D Immersion Depth",
                     valueText = "${(state.advanced8dDepth * 100f).roundToInt()}%",
                     value = ((state.advanced8dDepth - 0.25f) / 1.25f).coerceIn(0f, 1f),
                     onValueChange = { callbacks.onInteraction(); callbacks.on8dDepthChange(0.25f + it * 1.25f) },
                 )
+                if (state.spatial8dMotionMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                    ExpressiveSliderRow(
+                        label = "8D Orbit / Sweep Speed",
+                        valueText = "${String.format(Locale.US, "%.2f", state.spatial8dSpeedHz)} Hz",
+                        value = ((state.spatial8dSpeedHz - 0.06f) / (0.45f - 0.06f)).coerceIn(0f, 1f),
+                        onValueChange = { callbacks.onInteraction(); callbacks.on8dSpeedChange(0.06f + it * (0.45f - 0.06f)) },
+                    )
+                }
             }
             ExpressiveToggleCard(
                 title = "Headphone Crossfeed",
@@ -618,7 +669,7 @@ internal fun FloaterToolsPanel(
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        ExpressivePanelCard(title = "CODM & fOxygen Mic Bridge v3", accentColor = cs.tertiary) {
+        ExpressivePanelCard(title = "CODM & f0xygen Mic Bridge v3.5", accentColor = cs.tertiary) {
             val isLiveRouting = state.micBridgePhase == "ROUTING" || state.micBridgePhase == "MANUAL_ROUTING"
             val isErrorPhase = state.micBridgePhase == "ERROR" || state.micBridgePhase == "HAL_ERROR"
             val phaseLabel = when {
@@ -633,9 +684,9 @@ internal fun FloaterToolsPanel(
                     "LIVE · Routing audio"
                 }
                 state.micBridgePhase == "WAITING_FOR_MIC" -> "ARMED · Waiting for mic"
-                isErrorPhase -> "HAL Error · Check fOxygen logs"
+                isErrorPhase -> "HAL Error · Check f0xygen logs"
                 state.micBridgePhase == "DISABLED" -> "Standby · Switch on to arm"
-                else -> "Offline · Enable module in fOxygen"
+                else -> "Non-Root / Offline · Start module"
             }
             val phaseBg = when {
                 isLiveRouting -> cs.tertiaryContainer
@@ -654,15 +705,28 @@ internal fun FloaterToolsPanel(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = "$phaseLabel · ${state.micBridgeFeatureCount} vars",
-                    color = phaseFg,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                Column(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                )
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "$phaseLabel · ${state.micBridgeFeatureCount} vars",
+                        color = phaseFg,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = "Output: ${if (state.micBridgeOutputActive) "YES · ${state.micBridgeOutputLabel}" else state.micBridgeOutputLabel} · Mode: ${state.micBridgePrivilege}" +
+                            if (state.micBridgeTranslatorRelay) " · Relay :8766 ON" else "",
+                        color = phaseFg.copy(alpha = 0.85f),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -687,6 +751,33 @@ internal fun FloaterToolsPanel(
                     modifier = Modifier.weight(0.9f).heightIn(min = 48.dp).testTag("floater_mic_bridge_rebuild_button"),
                 ) {
                     Text("Rebuild HAL", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = state.micBridgeManualOverride,
+                    onClick = { callbacks.onHaptic(true); callbacks.onToggleManualBridgeCodm() },
+                    label = {
+                        Text(
+                            if (state.micBridgeManualOverride) "Manual CODM: ON" else "Manual CODM",
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                        )
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("floater_manual_codm_button"),
+                )
+                OutlinedButton(
+                    onClick = { callbacks.onHaptic(false); callbacks.onProbeMicOutput() },
+                    shape = RoundedCornerShape(14.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("floater_probe_mic_button"),
+                ) {
+                    Text("Probe Mic & Out", fontSize = 10.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
             ExpressiveToggleCard(
@@ -933,6 +1024,19 @@ internal fun FloaterGameTranslatePanel(
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
+                val captureBadgeText = when {
+                    state.translatorUsingFoxygenRelay -> "Capture Source: f0xygen PCM Relay (:8766)"
+                    state.internalCaptureActive -> "Capture Source: Internal Game Audio (${state.translatorCaptureSourceId})"
+                    else -> "Capture Source: ${state.translatorCaptureSourceId}"
+                }
+                Text(
+                    text = captureBadgeText,
+                    color = cs.onTertiaryContainer.copy(alpha = 0.85f),
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 if (isListening) {
                     LinearProgressIndicator(
                         progress = { state.micRmsNormalized.coerceIn(0.06f, 1f) },
@@ -996,7 +1100,7 @@ internal fun FloaterGameTranslatePanel(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = if (state.internalCaptureActive) "Stop Team Game Audio Capture" else "Capture Team Game Audio (Zero Mic Lock)",
+                    text = if (state.internalCaptureActive) "Stop Team Game Audio Capture" else "Capture Team Game Audio (f0xygen / Internal)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
@@ -1365,9 +1469,11 @@ private fun EqResponseCurveCanvas(
 }
 
 @Composable
-private fun SpatialSoundstageRadarCanvas(
+private fun FloaterSpatial8dOrbitRadarCanvas(
     enabled: Boolean,
     advanced8dEnabled: Boolean,
+    motionMode: Spatial8dMotionMode,
+    azimuthDeg: Float,
     advanced8dDepth: Float,
     strengthFraction: Float,
     primary: Color,
@@ -1409,34 +1515,50 @@ private fun SpatialSoundstageRadarCanvas(
         // Listener Center Anchor
         drawCircle(color = stageColor, radius = 6.5f, center = center)
 
-        // Stationary 8-Node Holographic Acoustic Halo (no orbit)
-        val nodeCount = 8
-        val haloDist = spreadR * 0.86f
-        val nodeColor = if (enabled && advanced8dEnabled) tertiary else stageColor.copy(alpha = 0.7f)
-        for (i in 0 until nodeCount) {
-            val angle = ((2.0 * PI * i) / nodeCount - PI / 2.0).toFloat()
-            val pt = Offset(
-                x = center.x + cos(angle) * haloDist,
-                y = center.y + sin(angle) * haloDist,
+        if (enabled && advanced8dEnabled && motionMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+            val orbitR = spreadR * 0.90f
+            val rad = (azimuthDeg * PI / 180.0) - (PI / 2.0)
+            val beam = Offset(
+                x = center.x + (cos(rad) * orbitR).toFloat(),
+                y = center.y + (sin(rad) * orbitR).toFloat(),
             )
             drawLine(
-                color = nodeColor.copy(alpha = if (enabled && advanced8dEnabled) 0.42f else 0.22f),
+                color = tertiary.copy(alpha = 0.65f),
                 start = center,
-                end = pt,
-                strokeWidth = 1.5f,
+                end = beam,
+                strokeWidth = 2.5f,
             )
-            if (enabled && advanced8dEnabled) {
+            drawCircle(color = tertiary.copy(alpha = 0.28f), radius = 10f, center = beam)
+            drawCircle(color = primary, radius = 4.5f, center = beam)
+        } else {
+            val nodeCount = 8
+            val haloDist = spreadR * 0.86f
+            val nodeColor = if (enabled && advanced8dEnabled) tertiary else stageColor.copy(alpha = 0.7f)
+            for (i in 0 until nodeCount) {
+                val angle = ((2.0 * PI * i) / nodeCount - PI / 2.0).toFloat()
+                val pt = Offset(
+                    x = center.x + cos(angle) * haloDist,
+                    y = center.y + sin(angle) * haloDist,
+                )
+                drawLine(
+                    color = nodeColor.copy(alpha = if (enabled && advanced8dEnabled) 0.42f else 0.22f),
+                    start = center,
+                    end = pt,
+                    strokeWidth = 1.5f,
+                )
+                if (enabled && advanced8dEnabled) {
+                    drawCircle(
+                        color = nodeColor.copy(alpha = 0.25f),
+                        radius = 8.5f,
+                        center = pt,
+                    )
+                }
                 drawCircle(
-                    color = nodeColor.copy(alpha = 0.25f),
-                    radius = 8.5f,
+                    color = nodeColor,
+                    radius = if (enabled && advanced8dEnabled) 4.2f else 3f,
                     center = pt,
                 )
             }
-            drawCircle(
-                color = nodeColor,
-                radius = if (enabled && advanced8dEnabled) 4.2f else 3f,
-                center = pt,
-            )
         }
     }
 }

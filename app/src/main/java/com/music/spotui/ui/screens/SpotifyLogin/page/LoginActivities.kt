@@ -200,17 +200,109 @@ internal fun buildConfiguredLoginWebViewHost(
     return root
 }
 
+class SpotifyNativeWebActivity : Activity() {
+    companion object {
+        const val EXTRA_CAPTURED_SP_DC = "spotui_captured_sp_dc"
+        const val EXTRA_CAPTURED_SP_KEY = "spotui_captured_sp_key"
+        private const val SPOTIFY_LOGIN_URL =
+            "https://accounts.spotify.com/en/login?continue=https%3A%2F%2Fopen.spotify.com%2F"
+    }
+
+    private var captured = false
+    private var rootView: View? = null
+
+    private fun extractCookiePair(): Pair<String, String> = runCatching {
+        val cm = CookieManager.getInstance()
+        val domains = listOf(
+            "https://open.spotify.com",
+            "https://accounts.spotify.com",
+            "https://spotify.com",
+        )
+        var dc = ""
+        var key = ""
+        for (domain in domains) {
+            val header = cm.getCookie(domain).orEmpty()
+            if (header.isBlank()) continue
+            header.split(";").forEach { part ->
+                val kv = part.trim().split("=", limit = 2)
+                if (kv.size == 2) {
+                    val k = kv[0].trim()
+                    val v = kv[1].trim()
+                    if (k == "sp_dc" && v.isNotBlank() && dc.isBlank()) dc = v
+                    if (k == "sp_key" && v.isNotBlank() && key.isBlank()) key = v
+                }
+            }
+        }
+        dc to key
+    }.getOrDefault("" to "")
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(applicationContext)
+        val view = buildConfiguredLoginWebViewHost(
+            activity = this,
+            initialUrl = SPOTIFY_LOGIN_URL,
+            serviceTitle = "Spotify Native WebView",
+            onCookiesUpdated = { _, _ ->
+                val (dc, key) = extractCookiePair()
+                if (dc.isNotBlank() && !captured) {
+                    captured = true
+                    setResult(
+                        RESULT_OK,
+                        android.content.Intent().apply {
+                            putExtra(EXTRA_CAPTURED_SP_DC, dc)
+                            putExtra(EXTRA_CAPTURED_SP_KEY, key)
+                        },
+                    )
+                    Toast.makeText(this, "Spotify Native WebView session captured!", Toast.LENGTH_SHORT).show()
+                    finish()
+                    true
+                } else {
+                    false
+                }
+            },
+            onDoneClicked = {
+                val (dc, key) = extractCookiePair()
+                if (dc.isNotBlank()) {
+                    setResult(
+                        RESULT_OK,
+                        android.content.Intent().apply {
+                            putExtra(EXTRA_CAPTURED_SP_DC, dc)
+                            putExtra(EXTRA_CAPTURED_SP_KEY, key)
+                        },
+                    )
+                }
+                finish()
+            },
+        )
+        rootView = view
+        setContentView(view)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val ll = rootView as? LinearLayout ?: return
+        for (i in 0 until ll.childCount) {
+            (ll.getChildAt(i) as? WebView)?.apply {
+                onResume()
+                resumeTimers()
+            }
+        }
+    }
+}
+
 class YouTubeMusicWebActivity : Activity() {
     private var captured = false
     private var rootView: View? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(applicationContext)
         val view = buildConfiguredLoginWebViewHost(
             activity = this,
             initialUrl = "https://music.youtube.com/",
-            serviceTitle = "YouTube Music Sign In",
-            onCookiesUpdated = { url, _ ->
+            serviceTitle = "YouTube Music Native WebView",
+            onCookiesUpdated = { _, _ ->
                 val ytmCookies = runCatching {
                     CookieManager.getInstance().getCookie("https://music.youtube.com")
                 }.getOrNull().orEmpty()
@@ -272,10 +364,11 @@ class DeezerLoginActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(applicationContext)
         val view = buildConfiguredLoginWebViewHost(
             activity = this,
             initialUrl = "https://www.deezer.com/login",
-            serviceTitle = "Deezer Sign In",
+            serviceTitle = "Deezer Native WebView",
             onCookiesUpdated = { _, _ ->
                 val dzCookies = runCatching {
                     CookieManager.getInstance().getCookie("https://www.deezer.com")

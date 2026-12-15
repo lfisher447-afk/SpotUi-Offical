@@ -3,6 +3,7 @@ package com.music.spotui.data.api
 import android.content.Context
 import android.util.Log
 import com.metrolist.spotify.Spotify
+import com.music.spotui.util.DevConsoleManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -79,8 +80,13 @@ object SpotifySync {
             playlistWrites.computeIfAbsent(playlistId) { Mutex() }.withLock {
                 val accepted = SpotifyPendingWrites.enqueue(app, "playlist", playlistId, trackId, saved, expectedSession = session)
                 if (SpotifySession.spDc(app) == session) {
-                    SavedTrackLibrary.settle(mutation, playlistId, trackId, saved, accepted)
-                    if (accepted) Api.HomeCache.invalidatePlaylist(playlistId)
+                    SavedTrackLibrary.settle(mutation, playlistId, trackId, saved, accepted, context = app)
+                    if (accepted) {
+                        val cached = membershipCache.computeIfAbsent(playlistId) { ConcurrentHashMap.newKeySet() }
+                        if (saved) cached.add(trackId) else cached.remove(trackId)
+                        Api.HomeCache.invalidatePlaylist(playlistId)
+                        _syncRevision.value += 1L
+                    }
                     onDone(accepted)
                 } else { SavedTrackLibrary.ensureLoaded(app); onDone(false) }
             }
@@ -125,6 +131,9 @@ object SpotifySync {
             invalidatePlaylistCatalog()
             SavedTrackLibrary.created(app, playlist.id, name, if (ok && cleanTr.isNotBlank()) setOf(cleanTr) else emptySet())
             Api.HomeCache.library = null
+            _syncRevision.value += 1L
+            com.music.spotui.sync.OwnLibraryChanges.changed("spotify_create_playlist", playlist.id)
+            DevConsoleManager.logPlaylistSync("Created Spotify playlist '$name' (id=${playlist.id}, ok=$ok)")
             onDone(ok)
         }
     }
@@ -223,6 +232,7 @@ object SpotifySync {
         }
         return catalogWork.await(session) {
             check(SpotifyTokenProvider.ensureToken(context.applicationContext)) { "Spotify session unavailable" }
+            runCatching { SpotifyPendingWrites.flushPendingWrites(context.applicationContext) }
             val result = mutableListOf<com.metrolist.spotify.models.SpotifyPlaylist>()
             var offset = 0
             var total: Int? = null
@@ -241,6 +251,7 @@ object SpotifySync {
                 if (SpotifySession.spDc(context) == session) {
                     catalogAccount = session; catalog = complete; catalogAt = android.os.SystemClock.elapsedRealtime()
                     LibraryCatalogCache.playlistsLoaded(context, session, complete)
+                    _syncRevision.value += 1L
                 }
             }
             complete
@@ -280,14 +291,50 @@ object SpotifySync {
         createPlaylistWithTrack(context, name, "", public, onDone)
     }
 
-    fun isSongInPlaylist(context: Context, playlistId: String, trackId: String): Boolean = false
+    fun isSongInPlaylist(context: Context, playlistId: String, trackId: String): Boolean {
+        val cleanPl = cleanPlaylistId(playlistId)
+        val cleanTr = cleanTrackId(trackId)
+        if (cleanPl.isBlank() || cleanTr.isBlank()) return false
+        val pending = SpotifyPendingWrites.entries(context)
+            .lastOrNull { it.kind == "playlist" && it.target == cleanPl && it.track == cleanTr }
+        if (pending != null) return pending.saved
+        if (membershipCache[cleanPl]?.contains(cleanTr) == true) return true
+        return SavedTrackLibrary.containsTrack(context, cleanPl, cleanTr)
+    }
 
     suspend fun renamePlaylist(context: Context, playlistId: String, newName: String, onDone: (Boolean) -> Unit = {}) {
-        onDone(true)
+        val cleanPl = cleanPlaylistId(playlistId)
+        val cleanName = newName.trim()
+        if (cleanPl.isBlank() || cleanName.isBlank()) {
+            onDone(false)
+            return
+        }
+        val ok = withContext(Dispatchers.IO) {
+            runCatching {
+                check(SpotifyTokenProvider.ensureToken(context.applicationContext)) { "Spotify session unavailable" }
+                Spotify.renamePlaylist(cleanPl, cleanName).getOrThrow()
+                invalidatePlaylistCatalog()
+                Api.HomeCache.invalidatePlaylist(cleanPl)
+                Api.HomeCache.library = null
+                _syncRevision.value += 1L
+                com.music.spotui.sync.OwnLibraryChanges.changed("spotify_rename_playlist", cleanPl)
+                DevConsoleManager.logPlaylistSync("Renamed Spotify playlist $cleanPl -> '$cleanName'")
+                true
+            }.onFailure { err ->
+                DevConsoleManager.logPlaylistSync("Rename playlist failed ($cleanPl): ${err.message}", DevConsoleManager.LogLevel.WARNING)
+            }.getOrDefault(false)
+        }
+        onDone(ok)
     }
 
     suspend fun deletePlaylist(context: Context, playlistId: String, onDone: (Boolean) -> Unit = {}) {
-        removePlaylistConfirmed(context, playlistId)
-        onDone(true)
+        val ok = runCatching {
+            removePlaylistConfirmed(context, playlistId)
+            _syncRevision.value += 1L
+            true
+        }.onFailure { err ->
+            DevConsoleManager.logPlaylistSync("Delete playlist failed ($playlistId): ${err.message}", DevConsoleManager.LogLevel.WARNING)
+        }.getOrDefault(false)
+        onDone(ok)
     }
 }

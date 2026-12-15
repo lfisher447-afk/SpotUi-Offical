@@ -108,6 +108,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bumptech.glide.Glide
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.di.RepeatMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -173,6 +174,9 @@ internal fun FloaterExpressiveConsole(
                 ),
         ) {
             val useTwoPaneLandscape = maxWidth >= 500.dp && state.isDrawerExpanded && state.floaterEq3dEnabled
+            val showHeaderSnapButton = maxWidth >= 368.dp
+            val showDimensions = maxWidth >= 336.dp
+            val compactBadge = maxWidth < 344.dp
 
             val headerBar: @Composable () -> Unit = {
                 // ── 1. Expressive Header + Drag Handle ───────────────────────────────────
@@ -191,7 +195,7 @@ internal fun FloaterExpressiveConsole(
                             )
                         },
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     val badgeContainer by animateColorAsState(
                         targetValue = if (state.isGameActive) cs.tertiaryContainer else cs.primaryContainer,
@@ -204,29 +208,32 @@ internal fun FloaterExpressiveConsole(
                     Surface(
                         color = badgeContainer,
                         shape = CircleShape,
-                        modifier = Modifier.height(32.dp),
+                        modifier = Modifier
+                            .height(32.dp)
+                            .widthIn(max = if (compactBadge) 114.dp else 148.dp),
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 11.dp),
+                            modifier = Modifier.padding(horizontal = if (compactBadge) 8.dp else 11.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
                                 imageVector = if (state.isGameActive) Icons.Rounded.SportsEsports else Icons.Rounded.GraphicEq,
                                 contentDescription = null,
                                 tint = badgeOnContainer,
-                                modifier = Modifier.size(15.dp),
+                                modifier = Modifier.size(14.dp),
                             )
                             Text(
                                 text = if (state.isGameActive) {
-                                    state.activeGameLabel?.take(14) ?: "GAME MODE"
+                                    state.activeGameLabel?.take(if (compactBadge) 10 else 14) ?: "GAME MODE"
                                 } else {
-                                    "SPOTUI STUDIO"
+                                    if (compactBadge) "SPOTUI" else "SPOTUI STUDIO"
                                 },
                                 color = badgeOnContainer,
-                                fontSize = 10.5.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }
@@ -235,23 +242,27 @@ internal fun FloaterExpressiveConsole(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 4.dp),
+                            .widthIn(min = 34.dp)
+                            .padding(horizontal = 2.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Box(
                                 modifier = Modifier
-                                    .width(36.dp)
+                                    .width(32.dp)
                                     .height(4.dp)
                                     .clip(CircleShape)
                                     .background(cs.onSurfaceVariant.copy(alpha = 0.45f)),
                             )
-                            Text(
-                                text = "${state.widthDp}×${state.heightDp}",
-                                color = cs.onSurfaceVariant.copy(alpha = 0.72f),
-                                fontSize = 8.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
+                            if (showDimensions) {
+                                Text(
+                                    text = "${state.widthDp}×${state.heightDp}",
+                                    color = cs.onSurfaceVariant.copy(alpha = 0.72f),
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                )
+                            }
                         }
                     }
 
@@ -305,16 +316,18 @@ internal fun FloaterExpressiveConsole(
                         }
                     }
 
-                    IconButton(
-                        onClick = { callbacks.onHaptic(true); callbacks.onSnapOverlayToEdge() },
-                        modifier = Modifier.size(48.dp).testTag("floater_snap_edge_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.CenterFocusWeak,
-                            contentDescription = "Snap Floater to Screen Edge",
-                            tint = cs.onSurfaceVariant,
-                            modifier = Modifier.size(18.dp),
-                        )
+                    if (showHeaderSnapButton) {
+                        IconButton(
+                            onClick = { callbacks.onHaptic(true); callbacks.onSnapOverlayToEdge() },
+                            modifier = Modifier.size(48.dp).testTag("floater_snap_edge_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CenterFocusWeak,
+                                contentDescription = "Snap Floater to Screen Edge",
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                     }
 
                     IconButton(
@@ -411,6 +424,9 @@ internal fun FloaterExpressiveConsole(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
@@ -423,6 +439,7 @@ internal fun FloaterExpressiveConsole(
                                             color = cs.onSecondaryContainer,
                                             fontSize = 9.5.sp,
                                             fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                         )
                                     }
@@ -447,6 +464,41 @@ internal fun FloaterExpressiveConsole(
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 maxLines = 1,
+                                            )
+                                        }
+                                    }
+                                    if (state.spatialEnabled && state.advanced8dEnabled) {
+                                        Surface(
+                                            color = cs.primaryContainer,
+                                            shape = CircleShape,
+                                        ) {
+                                            val modeText = if (state.spatial8dMotionMode == Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                                                "8D Static"
+                                            } else {
+                                                "8D ${state.spatial8dAzimuthDeg.roundToInt()}°"
+                                            }
+                                            Text(
+                                                text = modeText,
+                                                color = cs.onPrimaryContainer,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    if (state.micBridgeDaemonRunning || state.micBridgeEnabled) {
+                                        Surface(
+                                            color = if (state.micBridgeOutputActive) cs.tertiaryContainer else cs.surfaceContainerHighest,
+                                            shape = CircleShape,
+                                        ) {
+                                            Text(
+                                                text = if (state.micBridgeOutputActive) "f0xygen LIVE" else "f0xygen ${state.micBridgePrivilege}",
+                                                color = if (state.micBridgeOutputActive) cs.onTertiaryContainer else cs.onSurfaceVariant,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                             )
                                         }
                                     }

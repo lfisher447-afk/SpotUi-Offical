@@ -75,31 +75,36 @@ enum class VoiceCaptureSource(
     val label: String,
     val subtitle: String,
 ) {
-    INTERNAL_GAME_AUDIO(
-        id = "internal_game_audio",
-        label = "Internal Game Audio",
-        subtitle = "Captures team voice chat via MediaProjection (never locks your mic)",
-    ),
     AUTO_SMART(
         id = "auto_smart",
-        label = "Auto Smart Capture",
-        subtitle = "Prefers internal game audio when permitted, falls back to speech recognizer",
+        label = "Auto Smart (f0xygen -> Internal -> Mic)",
+        subtitle = "Uses f0xygen Relay (:8766) when running, else MediaProjection game audio, else SpeechRecognizer",
+    ),
+    FOXYGEN_DAEMON(
+        id = "foxygen_daemon",
+        label = "f0xygen Teammate Relay (:8766)",
+        subtitle = "Streams squadmate voice & game audio over non-root f0xygen/Shizuku PCM socket (zero mic lock, no screen-cast prompt)",
+    ),
+    INTERNAL_GAME_AUDIO(
+        id = "internal_game_audio",
+        label = "Internal Game Audio (MediaProjection)",
+        subtitle = "Captures internal game & team voice chat via Android AudioPlaybackCapture (never locks your mic)",
     ),
     MICROPHONE_FALLBACK(
         id = "microphone_fallback",
-        label = "Mic Speech Fallback",
-        subtitle = "Uses Android SpeechRecognizer when game audio projection is off",
+        label: "Mic Speech Fallback",
+        subtitle = "Uses Android SpeechRecognizer when game audio projection and f0xygen relay are off",
     );
 
     companion object {
         fun fromId(id: String?): VoiceCaptureSource =
-            entries.firstOrNull { it.id == id } ?: INTERNAL_GAME_AUDIO
+            entries.firstOrNull { it.id == id } ?: AUTO_SMART
     }
 }
 
 data class TranslationConfigState(
     val engineBackend: TranslationEngineBackend = TranslationEngineBackend.HYBRID_CASCADE,
-    val captureSource: VoiceCaptureSource = VoiceCaptureSource.INTERNAL_GAME_AUDIO,
+    val captureSource: VoiceCaptureSource = VoiceCaptureSource.AUTO_SMART,
     val voskModelKey: String = "en-us-small",
     val customVoskUrl: String = "",
     val lingvaMirrorUrl: String = DEFAULT_LINGVA_MIRROR,

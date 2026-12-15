@@ -1,6 +1,7 @@
 package com.music.spotui.accessibility
 
 import com.music.spotui.data.entity.SongsModel
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
 import com.music.spotui.di.RepeatMode
 
@@ -66,6 +67,9 @@ data class FloaterUiModel(
     val spatialElevationDepth: Float = 0.7f,
     val advanced8dEnabled: Boolean = false,
     val advanced8dDepth: Float = 0.85f,
+    val spatial8dMotionMode: Spatial8dMotionMode = Spatial8dMotionMode.ORBIT_360,
+    val spatial8dSpeedHz: Float = 0.14f,
+    val spatial8dAzimuthDeg: Float = 0f,
     val crossfeedEnabled: Boolean = false,
     val correlationGuardEnabled: Boolean = true,
     val audioRouteLabel: String = "Phone Speaker",
@@ -97,8 +101,10 @@ data class FloaterUiModel(
     val translationEngineBadge: String = "AUTO",
     val voskModelReady: Boolean = false,
     val showDualLineCaption: Boolean = true,
+    val translatorCaptureSourceId: String = "auto_smart",
+    val translatorUsingFoxygenRelay: Boolean = false,
 
-    // CODM Music-to-Mic Bridge v3 (fOxygen / AxManager Privileged Daemon)
+    // CODM Music-to-Mic Bridge v3.5 (f0xygen / AxManager Privileged Daemon & Non-Root Companion)
     val micBridgeDaemonRunning: Boolean = false,
     val micBridgeEnabled: Boolean = false,
     val micBridgeAutoOnMic: Boolean = true,
@@ -111,7 +117,11 @@ data class FloaterUiModel(
     val micBridgeManualTarget: String = "",
     val micBridgeKeepAlive: Boolean = true,
     val micBridgeDuckOnVoice: Boolean = true,
-    val micBridgeFeatureCount: Int = 53,
+    val micBridgeFeatureCount: Int = 57,
+    val micBridgeOutputActive: Boolean = false,
+    val micBridgeOutputLabel: String = "Idle",
+    val micBridgePrivilege: String = "Standard",
+    val micBridgeTranslatorRelay: Boolean = false,
 )
 
 interface FloaterCallbacks {
@@ -158,7 +168,9 @@ interface FloaterCallbacks {
     fun onSpatialDelayChange(delayMs: Float)
     fun onSpatialElevationChange(depth: Float)
     fun onToggle8dAudio(enabled: Boolean)
+    fun onSelect8dMotionMode(mode: Spatial8dMotionMode)
     fun on8dDepthChange(depth: Float)
+    fun on8dSpeedChange(speedHz: Float)
     fun onToggleCrossfeed(enabled: Boolean)
     fun onToggleCorrelationGuard(enabled: Boolean)
 
@@ -199,13 +211,15 @@ interface FloaterCallbacks {
     fun onResetBubblePosition()
     fun onClearTranslationHistory()
 
-    // CODM Music-to-Mic Bridge v3
+    // CODM Music-to-Mic Bridge v3.5
     fun onApplyCodmMicPreset()
     fun onToggleMicBridgeEnabled(enabled: Boolean)
     fun onToggleMicBridgeAutoOnMic(enabled: Boolean)
     fun onToggleMicBridgeMixMic(mix: Boolean)
     fun onToggleMicBridgeKeepAlive(enabled: Boolean)
     fun onToggleMicBridgeDuck(enabled: Boolean)
+    fun onToggleManualBridgeCodm()
+    fun onProbeMicOutput()
     fun onRebuildMicBridgeHal()
     fun onMicBridgeMusicGainChange(gain: Float)
     fun onMicBridgeVoiceGainChange(gain: Float)

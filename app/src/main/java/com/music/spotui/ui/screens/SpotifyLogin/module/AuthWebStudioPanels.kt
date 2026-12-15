@@ -71,6 +71,7 @@ import com.music.spotui.ui.screens.SpotifyLogin.webview.WebViewKit
 
 private enum class WebStudioTab(val label: String) {
     OVERVIEW("Dashboard"),
+    MRBEAN("MrBean Jetty"),
     SECURITY("Security & AdBlock"),
     THREADS("Threads"),
     TERMINAL("Terminal"),
@@ -84,8 +85,10 @@ internal fun AuthWebStudioModal(
     onDismiss: () -> Unit,
 ) {
     val state by AuthWebStudioEngine.state.collectAsStateWithLifecycle()
+    val jettySnap by org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.snapshot.collectAsStateWithLifecycle()
     var activeTab by remember { mutableStateOf(WebStudioTab.OVERVIEW) }
     var ruleInput by remember { mutableStateOf("") }
+    var mbeanQuery by remember { mutableStateOf("") }
     var terminalInput by remember { mutableStateOf("") }
     var threads by remember { mutableStateOf(AuthWebStudioEngine.snapshotThreads()) }
     var isUpdatingFilters by remember { mutableStateOf(false) }
@@ -230,7 +233,7 @@ internal fun AuthWebStudioModal(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp),
                                     ) {
-                                        Text("Login WebView Engine", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        Text("Login WebView + Eclipse MrBean Jetty", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                         Text(
                                             "Provider: ${WebViewKit.getWebViewPackageSummary()}",
                                             color = Color(0xFF56E38B),
@@ -238,9 +241,105 @@ internal fun AuthWebStudioModal(
                                             fontFamily = FontFamily.Monospace,
                                         )
                                         Text(
-                                            "WebViewKit · LoginWebViewClient · DomReady · SecureNativeBridge · SecurityManager · SSLManager · AdvancedAdBlocker",
+                                            "Jetty MBeans: ${jettySnap.mbeanCount} · MIME: ${jettySnap.mimeRuleCount} · H2 Accel Hits: ${jettySnap.h2AcceleratedSubresources}",
+                                            color = Color(0xFF93B4FF),
+                                            fontSize = 11.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                        )
+                                        Text(
+                                            "WebViewKit · LoginWebViewClient · JettyMrbeanRuntime · DomReady · SecureNativeBridge · AdvancedAdBlocker",
                                             color = Color(0xFFAEB9D4),
                                             fontSize = 12.sp,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        WebStudioTab.MRBEAN -> {
+                            item {
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = Color(0xFF161C2B),
+                                    border = BorderStroke(1.dp, Color(0xFF2D4363)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text("Eclipse MrBean / Jetty Bridge", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                                Text(
+                                                    "Proto: ${jettySnap.activeProtocolsSummary} · H2 Streams: ${jettySnap.http2MaxConcurrentStreams}",
+                                                    color = Color(0xFF9EB9FF),
+                                                    fontSize = 11.sp,
+                                                )
+                                            }
+                                            FilterChip(
+                                                selected = jettySnap.webViewBridgeEnabled,
+                                                onClick = {
+                                                    val next = !jettySnap.webViewBridgeEnabled
+                                                    org.eclipse.Mrbean.client.MrbeanNetworkSettings.setWebViewBridgeEnabled(context, next)
+                                                    org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context)
+                                                },
+                                                label = { Text(if (jettySnap.webViewBridgeEnabled) "H2 Bridge ON" else "Native Only", fontSize = 11.sp) },
+                                                modifier = Modifier.heightIn(min = 48.dp),
+                                            )
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            StudioStatCard("MBeans", "${jettySnap.mbeanCount}", Color(0xFF7FA6FF), Modifier.weight(1f))
+                                            StudioStatCard("MIME", "${jettySnap.mimeRuleCount}", Color(0xFF1DB954), Modifier.weight(1f))
+                                            StudioStatCard("H2 Hits", "${jettySnap.h2AcceleratedSubresources}", Color(0xFFE1B12C), Modifier.weight(1f))
+                                            StudioStatCard("KB Saved", "${jettySnap.bytesAccelerated / 1024L}", Color(0xFF56E38B), Modifier.weight(1f))
+                                        }
+                                        OutlinedTextField(
+                                            value = mbeanQuery,
+                                            onValueChange = { mbeanQuery = it },
+                                            label = { Text("Filter Jetty MBeans (/org/eclipse/jetty)") },
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = Color.White,
+                                                unfocusedTextColor = Color.White,
+                                                focusedBorderColor = Color(0xFF1DB954),
+                                                unfocusedBorderColor = Color(0xFF2D3852),
+                                            ),
+                                            modifier = Modifier.fillMaxWidth(),
+                                        )
+                                    }
+                                }
+                            }
+                            items(org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.findMBean(mbeanQuery)) { bean ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xFF161C2B),
+                                    border = BorderStroke(1.dp, Color(0xFF253049)),
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                        ) {
+                                            Text(bean.component, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                                            Text(bean.category, color = Color(0xFF56E38B), fontSize = 10.sp, fontFamily = FontFamily.Monospace)
+                                        }
+                                        Text(bean.summary, color = Color(0xFFA4B1CD), fontSize = 11.sp)
+                                        Text(
+                                            bean.attributes.take(4).joinToString(" · ") { "${it.name}[${it.accessMode}]" },
+                                            color = Color(0xFF7FA6FF),
+                                            fontSize = 10.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
                                         )
                                     }
                                 }

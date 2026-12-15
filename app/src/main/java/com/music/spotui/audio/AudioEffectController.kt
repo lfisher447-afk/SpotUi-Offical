@@ -372,6 +372,8 @@ object AudioEffectController {
             sp.roomDelayMs = getSpatialRoomDelayMs(appCtx)
             sp.advanced8dEnabled = isSpatial8dEnabled(appCtx)
             sp.advanced8dDepth = getSpatial8dIntensity(appCtx)
+            sp.motionMode = pro.spatial8dMotionMode
+            sp.orbitSpeedHz = pro.spatial8dSpeedHz
             sp.elevationDepth = getSpatialElevationDepth(appCtx)
             sp.correlationGuard = isSpatialCorrelationGuardEnabled(appCtx)
             sp.azimuthSpread = pro.azimuthSpread
@@ -379,7 +381,7 @@ object AudioEffectController {
             sp.airShimmer = pro.airShimmer
             sp.subBassCrossoverHz = pro.subBassCrossoverHz
             sp.frontRearBalance = pro.frontRearBalance
-            val logMsg = "Spatial 3D sync: enabled=${sp.enabled} profile=${sp.profile.label} depth=${(sp.width * 100).roundToInt()}% advanced8D=${sp.advanced8dEnabled} (${(sp.advanced8dDepth * 100).roundToInt()}%) harmonic=${pro.harmonicEnabled} route=${route.route.label}"
+            val logMsg = "Spatial 3D sync: enabled=${sp.enabled} profile=${sp.profile.label} depth=${(sp.width * 100).roundToInt()}% 8D=${sp.advanced8dEnabled} (${sp.motionMode.shortLabel} ${(sp.advanced8dDepth * 100).roundToInt()}% @ ${String.format("%.2f", sp.orbitSpeedHz)}Hz) harmonic=${pro.harmonicEnabled} route=${route.route.label}"
             val nowMs = System.currentTimeMillis()
             if (logMsg != lastSpatialSyncLog || (nowMs - lastSpatialSyncLogAtMs) >= 3_000L) {
                 lastSpatialSyncLog = logMsg

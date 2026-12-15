@@ -2,6 +2,7 @@ package com.music.spotui.translator
 
 import android.content.Context
 import com.music.spotui.data.api.TranslationApi
+import com.music.spotui.util.DevConsoleManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -50,6 +51,7 @@ object MultiEngineTranslationRouter {
     private val lingvaFallbackMirrors = listOf(
         "https://lingva.lunar.icu",
         "https://lingva.garudalinux.org",
+        "https://lingva.thedaviddelta.com",
     )
 
     private val httpClient by lazy {
@@ -62,19 +64,25 @@ object MultiEngineTranslationRouter {
     private val _engineStats = MutableStateFlow<Map<TranslationEngineBackend, EngineTelemetryStats>>(emptyMap())
     val engineStats: StateFlow<Map<TranslationEngineBackend, EngineTelemetryStats>> = _engineStats.asStateFlow()
 
+    suspend fun detectLanguageSmartWithConfidence(
+        text: String,
+        sourceHint: String,
+        threshold: Float,
+    ): Pair<String, Float> {
+        val clean = GamingCalloutLexicon.cleanAsrTranscript(text)
+        if (clean.isEmpty()) return "en" to 1.0f
+        if (sourceHint != "auto" && sourceHint.isNotBlank()) {
+            return sourceHint.lowercase(Locale.US) to 1.0f
+        }
+        GamingCalloutLexicon.lookupSmart(clean, "auto")?.let { return it.detectedLangCode to 0.98f }
+        return TranslationApi.detectLanguageWithConfidence(clean, confidenceThreshold = threshold)
+    }
+
     suspend fun detectLanguageSmart(
         text: String,
         sourceHint: String,
         threshold: Float,
-    ): String {
-        val clean = GamingCalloutLexicon.cleanAsrTranscript(text)
-        if (clean.isEmpty()) return "en"
-        if (sourceHint != "auto" && sourceHint.isNotBlank()) {
-            return sourceHint.lowercase(Locale.US)
-        }
-        GamingCalloutLexicon.lookupSmart(clean, "auto")?.let { return it.detectedLangCode }
-        return TranslationApi.detectLanguageOrAuto(clean, confidenceThreshold = threshold)
-    }
+    ): String = detectLanguageSmartWithConfidence(text, sourceHint, threshold).first
 
     suspend fun translate(
         context: Context,
@@ -99,7 +107,26 @@ object MultiEngineTranslationRouter {
 
         val startMs = System.currentTimeMillis()
         val selectedBackend = backendOverride ?: config.engineBackend
-        val detectedSource = detectLanguageSmart(clean, sourceHint, config.autoDetectThreshold)
+        val (rawDetectedSource, detectConfidence) = detectLanguageSmartWithConfidence(
+            clean,
+            sourceHint,
+            config.autoDetectThreshold,
+        )
+
+        // Accuracy guard: when user selected "auto" and ML Kit weakly classifies a short foreign
+        // or mixed gaming callout as matching targetLang (< 0.72 confidence), promote to "auto"
+        // so server-side NMT (Google GTX sl=auto / Lingva) still checks & translates accurately.
+        val wordCount = clean.split(Regex("\\s+")).count { it.isNotBlank() }
+        val detectedSource = if (
+            sourceHint == "auto" &&
+            rawDetectedSource == safeTarget &&
+            config.highAccuracyMode &&
+            (detectConfidence < 0.72f || wordCount <= 3)
+        ) {
+            "auto"
+        } else {
+            rawDetectedSource
+        }
 
         if (detectedSource != "auto" && detectedSource == safeTarget) {
             val masked = GamingCalloutLexicon.applyProfanityMaskIfEnabled(clean, config.profanityMaskEnabled)
@@ -136,6 +163,10 @@ object MultiEngineTranslationRouter {
                 )
             }.onFailure { err ->
                 recordFailure(engine, err.message ?: err.javaClass.simpleName)
+                DevConsoleManager.logTranslator(
+                    "${engine.badge} fallback (${err.message ?: err.javaClass.simpleName}) for '${clean.take(40)}'",
+                    DevConsoleManager.LogLevel.WARNING,
+                )
             }.getOrNull()
 
             val candidate = candidatePair?.first
@@ -160,6 +191,9 @@ object MultiEngineTranslationRouter {
                     latencyMs = (System.currentTimeMillis() - startMs).coerceAtLeast(1L),
                 )
                 cache[cacheKey] = result
+                DevConsoleManager.logTranslator(
+                    "[${result.detectedSourceLang.uppercase(Locale.US)}->${result.targetLang.uppercase(Locale.US)}] ${engine.badge} (${attemptLatency}ms): '${clean.take(48)}' -> '${finalMasked.take(48)}'",
+                )
                 return@withContext result
             }
         }
@@ -256,23 +290,69 @@ object MultiEngineTranslationRouter {
         }
     }
 
+    internal fun decodeHtmlEntities(input: String): String {
+        if ('&' !in input) return input
+        var out = input
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&apos;", "'")
+            .replace("&#x27;", "'")
+            .replace("&nbsp;", " ")
+        out = Regex("&#(\\d+);").replace(out) { m ->
+            m.groupValues[1].toIntOrNull()?.let { code -> Char(code).toString() } ?: m.value
+        }
+        out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m ->
+            m.groupValues[1].toIntOrNull(16)?.let { code -> Char(code).toString() } ?: m.value
+        }
+        return out
+    }
+
     internal fun parseLingvaJson(body: String): String? = runCatching {
-        JSONObject(body).optString("translation").trim().takeIf { it.isNotEmpty() }
+        val raw = JSONObject(body).optString("translation").trim()
+        decodeHtmlEntities(raw).takeIf { it.isNotEmpty() }
     }.getOrNull()
 
     internal fun parseLibreJson(body: String): String? = runCatching {
-        JSONObject(body).optString("translatedText").trim().takeIf { it.isNotEmpty() }
+        val raw = JSONObject(body).optString("translatedText").trim()
+        decodeHtmlEntities(raw).takeIf { it.isNotEmpty() }
     }.getOrNull()
 
     internal fun parseMyMemoryJson(body: String): String? = runCatching {
-        val text = JSONObject(body).optJSONObject("responseData")
-            ?.optString("translatedText")
-            ?.trim()
-            .orEmpty()
-        if (text.isEmpty() || text.startsWith("INVALID ", ignoreCase = true) || text.startsWith("NO QUERY", ignoreCase = true)) {
-            null
-        } else {
-            text
+        val root = JSONObject(body)
+        if (root.optInt("responseStatus", 200) >= 400) return@runCatching null
+        val respText = decodeHtmlEntities(
+            root.optJSONObject("responseData")?.optString("translatedText")?.trim().orEmpty(),
+        )
+        val isWarning = respText.startsWith("INVALID ", ignoreCase = true) ||
+            respText.startsWith("NO QUERY", ignoreCase = true) ||
+            respText.startsWith("MYMEMORY WARNING", ignoreCase = true) ||
+            respText.startsWith("PLEASE SELECT", ignoreCase = true)
+
+        // Prefer high-quality match if primary responseData looks degraded or empty
+        var bestMatch: String? = null
+        var bestQuality = -1
+        val matches = root.optJSONArray("matches")
+        if (matches != null) {
+            for (i in 0 until matches.length()) {
+                val item = matches.optJSONObject(i) ?: continue
+                val trans = decodeHtmlEntities(item.optString("translation").trim())
+                val quality = item.optInt("quality", 0)
+                if (trans.isNotBlank() &&
+                    !trans.startsWith("MYMEMORY WARNING", ignoreCase = true) &&
+                    quality > bestQuality
+                ) {
+                    bestQuality = quality
+                    bestMatch = trans
+                }
+            }
+        }
+        when {
+            !isWarning && respText.isNotEmpty() -> respText
+            !bestMatch.isNullOrBlank() && bestQuality >= 60 -> bestMatch
+            else -> null
         }
     }.getOrNull()
 
@@ -289,7 +369,7 @@ object MultiEngineTranslationRouter {
                     val chunk = sentences.optJSONObject(i)?.optString("trans").orEmpty()
                     sb.append(chunk)
                 }
-                val trans = sb.toString().trim()
+                val trans = decodeHtmlEntities(sb.toString()).trim()
                 val detected = obj.optString("src", "").trim().lowercase(Locale.US)
                 if (trans.isNotEmpty()) trans to detected else null
             } else {
@@ -300,7 +380,7 @@ object MultiEngineTranslationRouter {
                     val chunk = sentences.optJSONArray(i)?.optString(0).orEmpty()
                     sb.append(chunk)
                 }
-                val trans = sb.toString().trim()
+                val trans = decodeHtmlEntities(sb.toString()).trim()
                 val detected = root.optString(2, "").trim().lowercase(Locale.US)
                 if (trans.isNotEmpty()) trans to detected else null
             }

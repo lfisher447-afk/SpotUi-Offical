@@ -126,6 +126,15 @@ object GamingCalloutLexicon {
         "bosh" to LexiconMatch("ar", "Push!"),
         "khalas" to LexiconMatch("ar", "Done / Clear!"),
         "sa3idni" to LexiconMatch("ar", "Help me!"),
+        "3ash" to LexiconMatch("ar", "Nice play / Let's go!"),
+        "emsek" to LexiconMatch("ar", "Hold / Catch him!"),
+        "shuf" to LexiconMatch("ar", "Watch / Look!"),
+        "ta3al" to LexiconMatch("ar", "Come here!"),
+        // Spanish extras
+        "no trae chaleco" to LexiconMatch("es", "His armor is cracked!"),
+        "puchale" to LexiconMatch("es", "Push him now!"),
+        "uno arriba" to LexiconMatch("es", "One enemy above!"),
+        "cuidado atras" to LexiconMatch("es", "Watch out behind us!"),
         // French
         "à gauche" to LexiconMatch("fr", "Left"),
         "a gauche" to LexiconMatch("fr", "Left"),
@@ -247,6 +256,8 @@ object GamingCalloutLexicon {
         "kanka" to "tr", "arkamda" to "tr", "dikkat" to "tr", "yardim" to "tr", "lan" to "tr",
         "musuh" to "id", "anjir" to "id", "wkwk" to "id", "tolong" to "id", "maju" to "id",
         "tara" to "tl", "lodi" to "tl", "kalaban" to "tl", "gagi" to "tl", "sige" to "tl",
+        "3ash" to "ar", "emsek" to "ar", "shuf" to "ar", "ta3al" to "ar", "sa3idni" to "ar",
+        "peita" to "pt", "puchale" to "es", "tumbado" to "es",
     )
 
     private val profanityTokens = listOf("fuck", "shit", "bitch", "puta", "mierda", "blyat", "cyka", "kurwa")
@@ -365,4 +376,11 @@ object GamingCalloutLexicon {
         }
         return result
     }
+
+    /**
+     * Produces a canonical lowercase ASCII-folded comparison key for deduplicating
+     * partial vs final speech recognition subtitles without re-translating identical lines.
+     */
+    fun normalizeComparisonKey(text: String): String =
+        foldAccents(normalizeRaw(text))
 }

@@ -62,6 +62,7 @@ object MrbeanDownloadClient {
     private val clientLock = Any()
     @Volatile private var cachedDownloadClient: ClientCacheEntry? = null
     @Volatile private var cachedPlaybackClient: ClientCacheEntry? = null
+    @Volatile private var cachedWebViewClient: ClientCacheEntry? = null
 
     private val sharedConnectionPool = ConnectionPool(32, 5, TimeUnit.MINUTES)
 
@@ -222,6 +223,49 @@ object MrbeanDownloadClient {
             builder.dns(cachedDns())
             val built = builder.build()
             cachedPlaybackClient = ClientCacheEntry(fp, built)
+            built
+        }
+    }
+
+    fun webViewOkHttpClient(context: Context): OkHttpClient {
+        val appCtx = context.applicationContext
+        val tuning = MrbeanNetworkSettings.snapshot(appCtx)
+        val fp = buildString {
+            append("webview|")
+            append(tuning.enabled).append('|')
+            append(tuning.connectTimeoutMs).append('|')
+            append(tuning.readTimeoutMs).append('|')
+            append(tuning.http2Multiplexing).append('|')
+            append(AuthSessionStore.currentNetworkFingerprint())
+        }
+        cachedWebViewClient?.takeIf { it.fingerprint == fp }?.let { return it.client }
+        return synchronized(clientLock) {
+            cachedWebViewClient?.takeIf { it.fingerprint == fp }?.let { return@synchronized it.client }
+            val connectMs = if (tuning.enabled) tuning.connectTimeoutMs.toLong() else 8_000L
+            val readMs = if (tuning.enabled) tuning.readTimeoutMs.toLong() else 16_000L
+            val dispatcher = Dispatcher().apply {
+                maxRequests = 96
+                maxRequestsPerHost = 24
+            }
+            val protocols = if (tuning.http2Multiplexing) {
+                listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)
+            } else {
+                listOf(Protocol.HTTP_1_1)
+            }
+            val builder = OkHttpClient.Builder()
+                .dispatcher(dispatcher)
+                .connectionPool(sharedConnectionPool)
+                .protocols(protocols)
+                .connectTimeout(connectMs, TimeUnit.MILLISECONDS)
+                .readTimeout(readMs, TimeUnit.MILLISECONDS)
+                .writeTimeout(connectMs, TimeUnit.MILLISECONDS)
+                .retryOnConnectionFailure(true)
+                .followRedirects(true)
+                .followSslRedirects(true)
+            AuthSessionStore.applyOkHttpSettings(builder, forStream = false)
+            builder.dns(cachedDns())
+            val built = builder.build()
+            cachedWebViewClient = ClientCacheEntry(fp, built)
             built
         }
     }

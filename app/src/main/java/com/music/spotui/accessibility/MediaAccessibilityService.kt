@@ -20,6 +20,7 @@ import android.os.VibratorManager
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
+import android.view.WindowInsets
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.compose.runtime.getValue
@@ -35,8 +36,11 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.music.spotui.MainActivity
 import com.music.spotui.audio.AudioEffectController
 import com.music.spotui.audio.EqPresetCatalog
+import com.music.spotui.audio.SpatialWideningAudioProcessor
 import com.music.spotui.data.bridge.MicBridgeController
 import com.music.spotui.data.preferences.FLOATER_OVERLAY_PREFS_NAME
+import com.music.spotui.data.preferences.ProAudioPreferences
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
 import com.music.spotui.data.preferences.dspSettingsUpdates
 import com.music.spotui.data.preferences.floaterSettingsUpdates
@@ -244,17 +248,19 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         val wm = windowManager ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager).also {
             windowManager = it
         }
-        val metrics = resources.displayMetrics
+        val bounds = safeWindowBounds()
 
         // Re-clamp floating game translation bubble even when main overlay is hidden
         val bView = bubbleView
         val bParams = bubbleParams
         if (bView != null && bParams != null) {
             val bubbleW = dpToPx(GameTranslatorEngine.bubbleWidthDpFlow.value.roundToInt().coerceIn(160, 420))
-            val maxBX = (metrics.widthPixels - bubbleW - dpToPx(8)).coerceAtLeast(dpToPx(8))
-            val maxBY = (metrics.heightPixels - dpToPx(110)).coerceAtLeast(dpToPx(12))
-            bParams.x = bParams.x.coerceIn(dpToPx(4), maxBX)
-            bParams.y = bParams.y.coerceIn(dpToPx(8), maxBY)
+            val minBX = bounds.left + dpToPx(4)
+            val maxBX = (bounds.right - bubbleW - dpToPx(6)).coerceAtLeast(minBX)
+            val minBY = bounds.top + dpToPx(6)
+            val maxBY = (bounds.bottom - dpToPx(88)).coerceAtLeast(minBY)
+            bParams.x = bParams.x.coerceIn(minBX, maxBX)
+            bParams.y = bParams.y.coerceIn(minBY, maxBY)
             runCatching { if (bView.isAttachedToWindow) wm?.updateViewLayout(bView, bParams) }
         }
 
@@ -467,9 +473,14 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             windowManager = it
         } ?: return
 
-        val metrics = resources.displayMetrics
-        val savedX = prefs.getInt(KEY_BUBBLE_X, dpToPx(10)).coerceIn(dpToPx(4), (metrics.widthPixels - dpToPx(140)).coerceAtLeast(dpToPx(4)))
-        val savedY = prefs.getInt(KEY_BUBBLE_Y, dpToPx(24)).coerceIn(dpToPx(8), (metrics.heightPixels - dpToPx(80)).coerceAtLeast(dpToPx(8)))
+        val bounds = safeWindowBounds()
+        val bubbleW = dpToPx(GameTranslatorEngine.bubbleWidthDpFlow.value.roundToInt().coerceIn(160, 420))
+        val minBX = bounds.left + dpToPx(4)
+        val maxBX = (bounds.right - bubbleW - dpToPx(6)).coerceAtLeast(minBX)
+        val minBY = bounds.top + dpToPx(6)
+        val maxBY = (bounds.bottom - dpToPx(80)).coerceAtLeast(minBY)
+        val savedX = prefs.getInt(KEY_BUBBLE_X, bounds.left + dpToPx(10)).coerceIn(minBX, maxBX)
+        val savedY = prefs.getInt(KEY_BUBBLE_Y, bounds.top + dpToPx(12)).coerceIn(minBY, maxBY)
 
         TranslationEnginePreferences.hydrateIfNeeded(applicationContext)
         val clickThrough = TranslationEnginePreferences.state.value.clickThroughLocked &&
@@ -520,8 +531,14 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
                         onBubbleDrag = { dx, dy ->
                             val v = bubbleView ?: return@GameLiveCaptionHost
                             val p = bubbleParams ?: return@GameLiveCaptionHost
-                            p.x = (p.x + dx.roundToInt()).coerceIn(dpToPx(4), (resources.displayMetrics.widthPixels - dpToPx(120)).coerceAtLeast(dpToPx(4)))
-                            p.y = (p.y + dy.roundToInt()).coerceIn(dpToPx(8), (resources.displayMetrics.heightPixels - dpToPx(64)).coerceAtLeast(dpToPx(8)))
+                            val b = safeWindowBounds()
+                            val bWidthPx = dpToPx(GameTranslatorEngine.bubbleWidthDpFlow.value.roundToInt().coerceIn(160, 420))
+                            val minBX = b.left + dpToPx(4)
+                            val maxBX = (b.right - bWidthPx - dpToPx(4)).coerceAtLeast(minBX)
+                            val minBY = b.top + dpToPx(4)
+                            val maxBY = (b.bottom - dpToPx(64)).coerceAtLeast(minBY)
+                            p.x = (p.x + dx.roundToInt()).coerceIn(minBX, maxBX)
+                            p.y = (p.y + dy.roundToInt()).coerceIn(minBY, maxBY)
                             runCatching { if (v.isAttachedToWindow) windowManager?.updateViewLayout(v, p) }
                         },
                         onBubbleDragEnd = {
@@ -658,9 +675,28 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
                 MicBridgeController.duckOnVoice,
                 MicBridgeController.manualOverride,
                 MicBridgeController.manualTargetPkg,
-                MicBridgeController.featureCount,
+                MicBridgeController.actualOutputActive,
             ) { _, _, _, _, _ -> }.collectLatest {
                 if (overlayView != null) refreshUiState()
+            }
+        }
+        scope.launch {
+            combine(
+                MicBridgeController.outputHealthLabel,
+                MicBridgeController.executionPrivilege,
+                MicBridgeController.translatorRelayActive,
+                ProAudioPreferences.state,
+                GameVoiceTranslatorEngine.captionState,
+            ) { _, _, _, _, _ -> }.collectLatest {
+                if (overlayView != null) refreshUiState()
+            }
+        }
+        scope.launch {
+            SpatialWideningAudioProcessor.liveAzimuthDeg.collectLatest { az ->
+                if (overlayView != null && isDrawerExpanded && activeTab == FloaterTab.SPATIAL_3D) {
+                    uiStateFlow.value = uiStateFlow.value.copy(spatial8dAzimuthDeg = az)
+                    delay(90L)
+                }
             }
         }
         scope.launch {
@@ -691,7 +727,11 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
 
         val isGame = GameTranslatorEngine.isGameActiveFlow.value
         val alwaysUnlock = GameTranslatorEngine.alwaysUnlockTranslatorFlow.value
-        val effectiveTab = if (activeTab == FloaterTab.TRANSLATE && !(isGame || alwaysUnlock)) FloaterTab.PLAYER else activeTab
+        val captureActive = GameVoiceTranslatorEngine.isCaptureActive()
+        val effectiveTab = if (activeTab == FloaterTab.TRANSLATE && !(isGame || alwaysUnlock || captureActive)) FloaterTab.PLAYER else activeTab
+        val proAudio = ProAudioPreferences.hydrateIfNeeded(applicationContext)
+        val transConfig = TranslationEnginePreferences.hydrateIfNeeded(applicationContext)
+        val captionSnap = GameVoiceTranslatorEngine.captionState.value
 
         uiStateFlow.value = FloaterUiModel(
             songId = snap.songId,
@@ -737,6 +777,9 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             spatialElevationDepth = getSpatialElevationDepth(this),
             advanced8dEnabled = isSpatial8dEnabled(this),
             advanced8dDepth = getSpatial8dIntensity(this),
+            spatial8dMotionMode = proAudio.spatial8dMotionMode,
+            spatial8dSpeedHz = proAudio.spatial8dSpeedHz,
+            spatial8dAzimuthDeg = SpatialWideningAudioProcessor.liveAzimuthDeg.value,
             crossfeedEnabled = isHeadphoneCrossfeedEnabled(this),
             correlationGuardEnabled = isSpatialCorrelationGuardEnabled(this),
             audioRouteLabel = route.route.label,
@@ -751,7 +794,7 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             hapticsEnabled = isFloaterHapticsEnabled(this),
             isGameActive = isGame,
             activeGameLabel = GameTranslatorEngine.activeGameLabelFlow.value,
-            alwaysUnlockTranslator = alwaysUnlock,
+            alwaysUnlockTranslator = alwaysUnlock || captureActive,
             targetLangCode = GameTranslatorEngine.targetLangFlow.value,
             continuousListen = GameTranslatorEngine.continuousListenFlow.value,
             micRmsNormalized = GameTranslatorEngine.micRmsNormalizedFlow.value,
@@ -759,11 +802,13 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             speechEngineLabel = GameTranslatorEngine.speechEngineLabelFlow.value,
             downloadedModelLangs = GameTranslatorEngine.downloadedModelsFlow.value,
             modelDownloadBusyLang = GameTranslatorEngine.modelDownloadBusyFlow.value,
-            internalCaptureActive = GameVoiceTranslatorEngine.isCaptureActive(),
-            clickThroughLocked = TranslationEnginePreferences.hydrateIfNeeded(applicationContext).clickThroughLocked,
-            translationEngineBadge = TranslationEnginePreferences.hydrateIfNeeded(applicationContext).engineBackend.badge,
+            internalCaptureActive = captureActive,
+            clickThroughLocked = transConfig.clickThroughLocked,
+            translationEngineBadge = transConfig.engineBackend.badge,
             voskModelReady = TranslatorModelManager.hasValidVoskModel(applicationContext),
-            showDualLineCaption = TranslationEnginePreferences.hydrateIfNeeded(applicationContext).showDualLineCaption,
+            showDualLineCaption = transConfig.showDualLineCaption,
+            translatorCaptureSourceId = captionSnap.captureSourceId,
+            translatorUsingFoxygenRelay = captionSnap.usingFoxygenRelay,
             micBridgeDaemonRunning = MicBridgeController.isDaemonRunning.value,
             micBridgeEnabled = MicBridgeController.isRoutingEnabled.value,
             micBridgeAutoOnMic = MicBridgeController.autoOnMic.value,
@@ -779,6 +824,10 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
             micBridgeKeepAlive = MicBridgeController.keepAliveSilence.value,
             micBridgeDuckOnVoice = MicBridgeController.duckOnVoice.value,
             micBridgeFeatureCount = MicBridgeController.featureCount.value,
+            micBridgeOutputActive = MicBridgeController.actualOutputActive.value,
+            micBridgeOutputLabel = MicBridgeController.outputHealthLabel.value,
+            micBridgePrivilege = MicBridgeController.executionPrivilege.value,
+            micBridgeTranslatorRelay = MicBridgeController.translatorRelayActive.value,
         )
     }
 
@@ -792,7 +841,9 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     }
 
     private fun updateWindowFocusableMode(params: WindowManager.LayoutParams) {
-        val unlocked = GameTranslatorEngine.isGameActiveFlow.value || GameTranslatorEngine.alwaysUnlockTranslatorFlow.value
+        val unlocked = GameTranslatorEngine.isGameActiveFlow.value ||
+            GameTranslatorEngine.alwaysUnlockTranslatorFlow.value ||
+            GameVoiceTranslatorEngine.isCaptureActive()
         val allowKeyboardInput = isDrawerExpanded && activeTab == FloaterTab.TRANSLATE && unlocked
         if (allowKeyboardInput) {
             params.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -857,12 +908,16 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         resetAutoDismissTimer()
         val v = overlayView ?: return
         val p = overlayParams ?: return
-        val metrics = resources.displayMetrics
-        val margin = dpToPx(8)
-        val maxX = (metrics.widthPixels - p.width - margin).coerceAtLeast(margin)
+        val b = safeWindowBounds()
+        val margin = dpToPx(6)
+        val minX = b.left + margin
+        val maxX = (b.right - p.width - margin).coerceAtLeast(minX)
         val center = p.x + p.width / 2
-        p.x = if (center < metrics.widthPixels / 2) margin else maxX
+        p.x = if (center < (b.left + b.right) / 2) minX else maxX
         val h = if (p.height > 0) p.height else v.height.coerceAtLeast(dpToPx(220))
+        val minY = b.top + margin
+        val maxY = (b.bottom - h - margin).coerceAtLeast(minY)
+        p.y = p.y.coerceIn(minY, maxY)
         runCatching { if (v.isAttachedToWindow) windowManager?.updateViewLayout(v, p) }
         saveDragCoordinates(currentOrientation, p.x, p.y, h, p.width)
         performHaptic(isAccent = true)
@@ -1054,8 +1109,22 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         refreshUiState()
     }
 
+    override fun onSelect8dMotionMode(mode: Spatial8dMotionMode) {
+        ProAudioPreferences.setSpatial8dMotionMode(applicationContext, mode)
+        if (!isSpatial8dEnabled(applicationContext)) setSpatial8dEnabled(applicationContext, true)
+        if (!isEqSpatialEnabled(applicationContext)) setEqSpatialEnabled(applicationContext, true)
+        SongPlayer.refreshAudioEffects(applicationContext)
+        refreshUiState()
+    }
+
     override fun on8dDepthChange(depth: Float) {
         setSpatial8dIntensity(applicationContext, depth)
+        SongPlayer.refreshAudioEffects(applicationContext)
+        refreshUiState()
+    }
+
+    override fun on8dSpeedChange(speedHz: Float) {
+        ProAudioPreferences.setSpatial8dSpeedHz(applicationContext, speedHz)
         SongPlayer.refreshAudioEffects(applicationContext)
         refreshUiState()
     }
@@ -1153,12 +1222,14 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onHeaderDrag(dxPx: Float, dyPx: Float) {
         val v = overlayView ?: return
         val p = overlayParams ?: return
-        val metrics = resources.displayMetrics
+        val b = safeWindowBounds()
         val h = if (p.height > 0) p.height else v.height.coerceAtLeast(dpToPx(220))
-        val maxX = (metrics.widthPixels - p.width - dpToPx(4)).coerceAtLeast(dpToPx(4))
-        val maxY = (metrics.heightPixels - h - dpToPx(8)).coerceAtLeast(dpToPx(8))
-        p.x = (p.x + dxPx.roundToInt()).coerceIn(dpToPx(4), maxX)
-        p.y = (p.y + dyPx.roundToInt()).coerceIn(dpToPx(8), maxY)
+        val minX = b.left + dpToPx(4)
+        val maxX = (b.right - p.width - dpToPx(4)).coerceAtLeast(minX)
+        val minY = b.top + dpToPx(4)
+        val maxY = (b.bottom - h - dpToPx(4)).coerceAtLeast(minY)
+        p.x = (p.x + dxPx.roundToInt()).coerceIn(minX, maxX)
+        p.y = (p.y + dyPx.roundToInt()).coerceIn(minY, maxY)
         runCatching { if (v.isAttachedToWindow) windowManager?.updateViewLayout(v, p) }
     }
 
@@ -1172,24 +1243,30 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onCornerResize(dxPx: Float, dyPx: Float, isLeftCorner: Boolean) {
         val v = overlayView ?: return
         val p = overlayParams ?: return
-        val metrics = resources.displayMetrics
+        val b = safeWindowBounds()
         val isLandscape = currentOrientation == Configuration.ORIENTATION_LANDSCAPE
         val maxCapDp = if (isLandscape && isDrawerExpanded) 780 else 600
-        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp))
-        val minW = dpToPx(if (isLandscape && isDrawerExpanded) 460 else 292)
+        val maxW = (b.usableWidth - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp))
+        val minW = dpToPx(if (isLandscape && isDrawerExpanded) 460 else 296).coerceAtMost(maxW)
 
         val deltaX = if (isLeftCorner) -dxPx else dxPx
         val newW = (p.width + deltaX.roundToInt()).coerceIn(minW, maxW)
         if (isLeftCorner) {
             val rightEdge = p.x + p.width
-            p.x = (rightEdge - newW).coerceIn(dpToPx(4), (metrics.widthPixels - newW - dpToPx(4)).coerceAtLeast(dpToPx(4)))
+            val minX = b.left + dpToPx(4)
+            val maxX = (b.right - newW - dpToPx(4)).coerceAtLeast(minX)
+            p.x = (rightEdge - newW).coerceIn(minX, maxX)
+        } else {
+            val minX = b.left + dpToPx(4)
+            val maxX = (b.right - newW - dpToPx(4)).coerceAtLeast(minX)
+            p.x = p.x.coerceIn(minX, maxX)
         }
         p.width = newW
 
         if (isDrawerExpanded) {
             val minH = dpToPx(if (isLandscape) 232 else 280)
             val baseH = if (p.height > 0) p.height else v.height.coerceAtLeast(dpToPx(300))
-            val maxH = (metrics.heightPixels - p.y - dpToPx(8)).coerceAtLeast(minH)
+            val maxH = (b.bottom - p.y - dpToPx(6)).coerceAtLeast(minH)
             p.height = (baseH + dyPx.roundToInt()).coerceIn(minH, maxH)
         }
         runCatching { if (v.isAttachedToWindow) windowManager?.updateViewLayout(v, p) }
@@ -1228,7 +1305,7 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         if (GameVoiceTranslatorEngine.isCaptureActive()) {
             GameVoiceTranslatorEngine.stopCapture(applicationContext)
         } else {
-            GameVoiceTranslatorEngine.requestInternalCapture(applicationContext)
+            GameVoiceTranslatorEngine.startSmartCapture(applicationContext)
         }
         refreshUiState()
     }
@@ -1297,8 +1374,9 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
 
     override fun onResetBubblePosition() {
         resetAutoDismissTimer()
-        val topLeftX = dpToPx(10)
-        val topLeftY = dpToPx(24)
+        val b = safeWindowBounds()
+        val topLeftX = b.left + dpToPx(10)
+        val topLeftY = b.top + dpToPx(12)
         prefs.edit().putInt(KEY_BUBBLE_X, topLeftX).putInt(KEY_BUBBLE_Y, topLeftY).apply()
         val v = bubbleView
         val p = bubbleParams
@@ -1349,6 +1427,26 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onToggleMicBridgeDuck(enabled: Boolean) {
         resetAutoDismissTimer()
         MicBridgeController.setDuckOnVoice(enabled)
+        refreshUiState()
+    }
+
+    override fun onToggleManualBridgeCodm() {
+        resetAutoDismissTimer()
+        if (MicBridgeController.manualOverride.value) {
+            MicBridgeController.disableManualConnect()
+        } else {
+            MicBridgeController.manualConnectPackage(
+                "com.activision.callofduty.shooter",
+                "Call of Duty: Mobile",
+            )
+        }
+        refreshUiState()
+    }
+
+    override fun onProbeMicOutput() {
+        resetAutoDismissTimer()
+        MicBridgeController.probeLocalMicAndAudio(applicationContext)
+        MicBridgeController.refreshStatus(applicationContext, includeLogs = false)
         refreshUiState()
     }
 
@@ -1420,6 +1518,42 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         mainHandler.removeCallbacks(autoDismissRunnable)
     }
 
+    private data class SafeWindowBounds(
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+    ) {
+        val usableWidth: Int get() = (right - left).coerceAtLeast(240)
+        val usableHeight: Int get() = (bottom - top).coerceAtLeast(240)
+    }
+
+    private fun safeWindowBounds(): SafeWindowBounds {
+        val wm = windowManager ?: (getSystemService(Context.WINDOW_SERVICE) as? WindowManager).also {
+            windowManager = it
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && wm != null) {
+            val metrics = wm.currentWindowMetrics
+            val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout(),
+            )
+            val r = metrics.bounds
+            return SafeWindowBounds(
+                left = r.left + insets.left,
+                top = r.top + insets.top,
+                right = r.right - insets.right,
+                bottom = r.bottom - insets.bottom,
+            )
+        }
+        val m = resources.displayMetrics
+        return SafeWindowBounds(
+            left = 0,
+            top = dpToPx(24),
+            right = m.widthPixels,
+            bottom = (m.heightPixels - dpToPx(24)).coerceAtLeast(dpToPx(240)),
+        )
+    }
+
     private fun applyOrientationPlacement(
         params: WindowManager.LayoutParams,
         orientation: Int,
@@ -1432,30 +1566,38 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
         params.width = getSavedWidthPx(orientation, expanded)
         params.height = if (expanded) getSavedExpandedHeightPx(orientation) else WindowManager.LayoutParams.WRAP_CONTENT
 
-        val metrics = resources.displayMetrics
+        val b = safeWindowBounds()
         val estHeight = if (params.height > 0) params.height else dpToPx(240)
-        val defaultX = ((metrics.widthPixels - params.width) / 2).coerceAtLeast(dpToPx(8))
-        val defaultY = if (isLandscape) dpToPx(20) else (metrics.heightPixels - estHeight - dpToPx(88)).coerceAtLeast(dpToPx(20))
+        val defaultX = b.left + ((b.usableWidth - params.width) / 2).coerceAtLeast(dpToPx(6))
+        val defaultY = if (isLandscape) {
+            b.top + dpToPx(12)
+        } else {
+            (b.bottom - estHeight - dpToPx(56)).coerceAtLeast(b.top + dpToPx(12))
+        }
 
         val hasSaved = prefs.getBoolean("${prefix}_saved", false)
         val targetX = if (hasSaved) prefs.getInt("${prefix}_x", defaultX) else defaultX
         val targetY = if (hasSaved) prefs.getInt("${prefix}_y", defaultY) else defaultY
 
-        val maxX = (metrics.widthPixels - params.width - dpToPx(4)).coerceAtLeast(dpToPx(4))
-        val maxY = (metrics.heightPixels - estHeight - dpToPx(8)).coerceAtLeast(dpToPx(8))
-        params.x = targetX.coerceIn(dpToPx(4), maxX)
-        params.y = targetY.coerceIn(dpToPx(8), maxY)
+        val minX = b.left + dpToPx(4)
+        val maxX = (b.right - params.width - dpToPx(4)).coerceAtLeast(minX)
+        val minY = b.top + dpToPx(4)
+        val maxY = (b.bottom - estHeight - dpToPx(4)).coerceAtLeast(minY)
+        params.x = targetX.coerceIn(minX, maxX)
+        params.y = targetY.coerceIn(minY, maxY)
     }
 
     private fun saveDragCoordinates(orientation: Int, x: Int, y: Int, estHeight: Int, widthPx: Int) {
         val prefix = if (orientation == Configuration.ORIENTATION_LANDSCAPE) KEY_LANDSCAPE_PREFIX else KEY_PORTRAIT_PREFIX
-        val metrics = resources.displayMetrics
-        val maxX = (metrics.widthPixels - widthPx - dpToPx(4)).coerceAtLeast(dpToPx(4))
-        val maxY = (metrics.heightPixels - estHeight - dpToPx(8)).coerceAtLeast(dpToPx(8))
+        val b = safeWindowBounds()
+        val minX = b.left + dpToPx(4)
+        val maxX = (b.right - widthPx - dpToPx(4)).coerceAtLeast(minX)
+        val minY = b.top + dpToPx(4)
+        val maxY = (b.bottom - estHeight - dpToPx(4)).coerceAtLeast(minY)
         prefs.edit()
             .putBoolean("${prefix}_saved", true)
-            .putInt("${prefix}_x", x.coerceIn(dpToPx(4), maxX))
-            .putInt("${prefix}_y", y.coerceIn(dpToPx(8), maxY))
+            .putInt("${prefix}_x", x.coerceIn(minX, maxX))
+            .putInt("${prefix}_y", y.coerceIn(minY, maxY))
             .apply()
     }
 
@@ -1470,10 +1612,10 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     private fun getSavedWidthPx(orientation: Int, expanded: Boolean): Int {
         val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
         val prefix = if (isLandscape) KEY_LANDSCAPE_PREFIX else KEY_PORTRAIT_PREFIX
-        val metrics = resources.displayMetrics
+        val b = safeWindowBounds()
         val maxCapDp = if (isLandscape && expanded) 780 else 600
-        val maxW = (metrics.widthPixels - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp))
-        val minW = dpToPx(if (isLandscape && expanded) 460 else 292).coerceAtMost(maxW)
+        val maxW = (b.usableWidth - dpToPx(12)).coerceAtMost(dpToPx(maxCapDp)).coerceAtLeast(dpToPx(260))
+        val minW = dpToPx(if (isLandscape && expanded) 460 else 296).coerceAtMost(maxW)
         val defW = dpToPx(
             when {
                 isLandscape && expanded -> 660
@@ -1489,9 +1631,9 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     private fun getSavedExpandedHeightPx(orientation: Int): Int {
         val isLandscape = orientation == Configuration.ORIENTATION_LANDSCAPE
         val prefix = if (isLandscape) KEY_LANDSCAPE_PREFIX else KEY_PORTRAIT_PREFIX
-        val metrics = resources.displayMetrics
-        val minH = dpToPx(if (isLandscape) 232 else 280)
-        val maxH = (metrics.heightPixels - dpToPx(24)).coerceAtLeast(minH)
+        val b = safeWindowBounds()
+        val maxH = (b.usableHeight - dpToPx(16)).coerceAtLeast(dpToPx(220))
+        val minH = dpToPx(if (isLandscape) 232 else 280).coerceAtMost(maxH)
         val defH = dpToPx(if (isLandscape) 310 else 480).coerceIn(minH, maxH)
         return prefs.getInt("${prefix}_h_exp", defH).coerceIn(minH, maxH)
     }

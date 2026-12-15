@@ -115,38 +115,55 @@ object TranslationApi {
     }
 
     /**
-     * Detect the language of [text] using ML Kit's on-device Language Identification API,
-     * falling back to script & Romanized callout hints on short bursts. Returns `"auto"` when
-     * genuinely undetermined so online NMT engines can perform server-side auto-detection
-     * instead of falsely treating foreign slang as English.
+     * Returns `(languageTag, confidence)` where `languageTag` is `"auto"` when genuinely undetermined
+     * or confidence is below [confidenceThreshold].
      */
-    suspend fun detectLanguageOrAuto(text: String, confidenceThreshold: Float = 0.35f): String {
-        if (text.isBlank()) return "en"
-        inferScriptLanguageFallback(text)?.let { return it }
-        com.music.spotui.translator.GamingCalloutLexicon.inferRomanizedLanguageHint(text)?.let { return it }
+    suspend fun detectLanguageWithConfidence(
+        text: String,
+        confidenceThreshold: Float = 0.35f,
+    ): Pair<String, Float> {
+        if (text.isBlank()) return "en" to 1.0f
+        inferScriptLanguageFallback(text)?.let { return it to 0.99f }
+        com.music.spotui.translator.GamingCalloutLexicon.inferRomanizedLanguageHint(text)?.let { return it to 0.92f }
         return try {
             val options = LanguageIdentificationOptions.Builder()
                 .setConfidenceThreshold(confidenceThreshold)
                 .build()
             val identifier = LanguageIdentification.getClient(options)
             val result = identifier.identifyLanguage(text).await<String>()
-            if (result != "und" && languages.any { it.first == result }) {
-                runCatching { identifier.close() }
-                return result
-            }
             val possible = runCatching { identifier.identifyPossibleLanguages(text).await() }.getOrNull().orEmpty()
             runCatching { identifier.close() }
+
+            if (result != "und" && languages.any { it.first == result }) {
+                val matchedConf = possible.firstOrNull { it.languageTag == result }?.confidence
+                    ?: maxOf(confidenceThreshold, 0.55f)
+                return result to matchedConf
+            }
             val bestSupported = possible.firstOrNull { cand ->
                 cand.languageTag != "und" &&
                     languages.any { it.first == cand.languageTag } &&
                     cand.confidence >= 0.24f
             }
-            bestSupported?.languageTag ?: "auto"
+            if (bestSupported != null) {
+                bestSupported.languageTag to bestSupported.confidence
+            } else {
+                "auto" to 0f
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Language detection failed", e)
-            inferScriptLanguageFallback(text) ?: "auto"
+            val script = inferScriptLanguageFallback(text)
+            if (script != null) script to 0.95f else "auto" to 0f
         }
     }
+
+    /**
+     * Detect the language of [text] using ML Kit's on-device Language Identification API,
+     * falling back to script & Romanized callout hints on short bursts. Returns `"auto"` when
+     * genuinely undetermined so online NMT engines can perform server-side auto-detection
+     * instead of falsely treating foreign slang as English.
+     */
+    suspend fun detectLanguageOrAuto(text: String, confidenceThreshold: Float = 0.35f): String =
+        detectLanguageWithConfidence(text, confidenceThreshold).first
 
     /**
      * Legacy helper returning a concrete language code (`"en"` default when `"auto"`).

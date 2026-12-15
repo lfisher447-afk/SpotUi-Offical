@@ -22,6 +22,8 @@ object MrbeanNetworkSettings {
     private const val KEY_IO_BUFFER_KB = "io_buffer_kb"
     private const val KEY_HTTP2_MULTIPLEXING = "http2_multiplexing"
     private const val KEY_PREFETCH_METADATA_ASYNC = "prefetch_metadata_async"
+    private const val KEY_WEBVIEW_BRIDGE_ENABLED = "webview_jetty_bridge_enabled"
+    private const val KEY_WEBVIEW_HTTP3_HINT = "webview_http3_hint"
 
     const val MIN_CONCURRENT_DOWNLOADS = 1
     const val MAX_CONCURRENT_DOWNLOADS = 10
@@ -41,6 +43,7 @@ object MrbeanNetworkSettings {
         val ioBufferKb: Int,
         val http2Multiplexing: Boolean,
         val prefetchMetadataInParallel: Boolean,
+        val webViewBridgeEnabled: Boolean = true,
     )
 
     private fun prefs(context: Context) =
@@ -66,6 +69,7 @@ object MrbeanNetworkSettings {
         ioBufferKb = ioBufferKb(context),
         http2Multiplexing = http2Multiplexing(context),
         prefetchMetadataInParallel = prefetchMetadataInParallel(context),
+        webViewBridgeEnabled = webViewBridgeEnabled(context),
     )
 
     fun isEnabled(context: Context): Boolean = prefs(context).getBoolean(KEY_ENABLED, true)
@@ -161,6 +165,22 @@ object MrbeanNetworkSettings {
 
     fun setPrefetchMetadataInParallel(context: Context, enabled: Boolean) {
         prefs(context).edit().putBoolean(KEY_PREFETCH_METADATA_ASYNC, enabled).apply()
+        bumpRevision()
+    }
+
+    fun webViewBridgeEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WEBVIEW_BRIDGE_ENABLED, true)
+
+    fun setWebViewBridgeEnabled(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_WEBVIEW_BRIDGE_ENABLED, enabled).apply()
+        bumpRevision()
+    }
+
+    fun webViewHttp3Hint(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_WEBVIEW_HTTP3_HINT, true)
+
+    fun setWebViewHttp3Hint(context: Context, enabled: Boolean) {
+        prefs(context).edit().putBoolean(KEY_WEBVIEW_HTTP3_HINT, enabled).apply()
         bumpRevision()
     }
 

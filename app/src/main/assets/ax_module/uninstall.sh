@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# SpotUI x CODM AudioMicBridge v3.0.0 - Clean uninstall & watchdog/daemon teardown
+# SpotUI x CODM AudioMicBridge v3.5.0 - Clean uninstall & watchdog/daemon teardown
 
 case "$0" in
     */*) MODDIR="${0%/*}" ;;
@@ -10,7 +10,6 @@ PID_FILE="$MODDIR/daemon.pid"
 WATCHDOG_PID_FILE="$MODDIR/watchdog.pid"
 STOP_FLAG="$MODDIR/stop.flag"
 
-# Signal watchdog supervisor to exit immediately before terminating processes
 touch "$STOP_FLAG" 2>/dev/null
 
 kill_by_pid_file() {
@@ -32,6 +31,7 @@ kill_by_pid_file "$PID_FILE"
 
 if command -v pkill >/dev/null 2>&1; then
     pkill -f "com\.spotui\.bridge\.MicBridgeDaemon" 2>/dev/null
+    pkill -f "modules/watchdog\.sh" 2>/dev/null
 fi
 
 rm -f "$PID_FILE" "$WATCHDOG_PID_FILE" "$STOP_FLAG" "$MODDIR/bridge.log" "$MODDIR/bridge.log.tmp" "/data/local/tmp/spotui_mic_bridge.dex"

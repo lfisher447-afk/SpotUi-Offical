@@ -50,54 +50,25 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Privileged Android AudioPolicy loopback + microphone stream injection daemon (v3.0.0).
+ * Privileged Android AudioPolicy loopback + microphone stream injection daemon (v3.5.0).
  * Executed via app_process under UID 2000 (fOxygen / AxManager / ADB / Shizuku shell) or UID 0 (root):
  *   CLASSPATH="$MODDIR/bridge.dex" app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR"
  *
- * v3.0.0 Key Fixes & 50+ Engine Capabilities:
- * - Silence Keep-Alive Clock + Pre-roll: continuously feeds timed PCM silence frames into injectTrack
- *   when SpotUI music is paused so Android's r_submix HAL never starves or disconnects CODM's mic.
- * - CODM / Samsung VoIP Sample-Rate Prioritization: prefers 16 kHz / 48 kHz mono when targetMode
- *   is codm/comms/manual and matches VOICE_COMMUNICATION streams cleanly.
- * - Manual Target App Lock & Manual Override: bind directly to a user-selected package or force route.
- * - Pro Voice/Music DSP Chain: High-Pass & Low-Pass VoIP filters, Mic Noise Gate, Voice AGC,
- *   Vocal Presence Boost, Adaptive Attack/Release Voice Ducking, Soft-Knee Limiter, TPDF Dither,
- *   Clickless Fade Ramp, Stereo Downmix Bias, Dual-Render Speaker Monitor, and Self-Healing HAL Recovery.
+ * v3.5.0 Modular Architecture:
+ * - BridgeAudioProbe: Non-root dumpsys/AudioPolicy probe detecting BOTH mic consumer AND actual output signal.
+ * - BridgeDspRack: Keep-alive silence clock + HPF/LPF, noise gate, AGC, ducking, limiter, TPDF dither.
+ * - BridgeTranslatorRelay: Dedicated 127.0.0.1:8766 16 kHz mono PCM relay streaming external teammate voice
+ *   to SpotUI Game Translator.
  */
 public final class MicBridgeDaemon {
 
-    private static final String DAEMON_VERSION = "3.0.0";
-    private static final int FEATURE_COUNT = 53;
+    private static final String DAEMON_VERSION = "3.5.0";
+    private static final int FEATURE_COUNT = 57;
     private static final String TARGET_PACKAGE = "com.music.spotui";
     private static final String SHELL_PACKAGE = "com.android.shell";
     private static final int DEFAULT_IPC_PORT = 8765;
+    private static final int DEFAULT_TRANSLATOR_PORT = 8766;
     private static final int MAX_LOG_RING = 320;
-
-    // Known Call of Duty Mobile packages across regions
-    private static final String[] CODM_PACKAGES = new String[]{
-            "com.activision.callofduty.shooter",
-            "com.activision.callofduty.warzone",
-            "com.garena.game.codm",
-            "com.vng.codmvn",
-            "com.tencent.tmgp.kr.codm",
-            "com.tencent.tmgp.cod",
-            "com.activision.callofduty"
-    };
-
-    // Known competitive shooter / squad voice game prefixes
-    private static final String[] GAME_VOICE_HINTS = new String[]{
-            "callofduty", "codm", "com.activision.", "com.garena.",
-            "com.tencent.ig", "com.tencent.tmgp", "com.pubg.", "com.krafton.",
-            "com.dts.freefire", "com.mobile.legends", "com.riotgames.",
-            "com.proximabeta.", "com.levelinfinite.", "com.netease.",
-            "com.epicgames.", "com.roblox.", "com.supercell.", "arenabreakout", "deltaforce"
-    };
-
-    private static final String[] COMMS_PACKAGES = new String[]{
-            "com.discord", "com.whatsapp", "org.telegram.", "us.zoom.",
-            "com.google.android.apps.tachyon", "com.skype.", "com.facebook.orca",
-            "com.Slack", "com.tencent.mm", "jp.naver.line.android"
-    };
 
     // Hidden AOSP AudioMixingRule / AudioMix / AudioAttributes constants
     private static final int RULE_MATCH_ATTRIBUTE_USAGE = 0x1;
@@ -118,6 +89,10 @@ public final class MicBridgeDaemon {
     private final SimpleDateFormat timeFmt = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US);
     private final Object micWatchLock = new Object();
     private final long startedAtMs = System.currentTimeMillis();
+
+    private final BridgeAudioProbe audioProbe = new BridgeAudioProbe();
+    private final BridgeDspRack dspRack = new BridgeDspRack();
+    private final BridgeTranslatorRelay translatorRelay = new BridgeTranslatorRelay(this::logCat);
 
     // =========================================================================
     // 53 Configurable Engine Features & Variables (persisted in state.json)
@@ -180,14 +155,16 @@ public final class MicBridgeDaemon {
     private volatile boolean limiterEnabled = true;              // 49
     private volatile float limiterKnee = 28500f;                 // 50
 
-    // [51-53] Finishing, Coordination & Telemetry Controls
+    // [51-57] Finishing, Coordination, Teammate Translator Relay & Telemetry Controls
     private volatile int fadeRampMs = 80;                        // 51
     private volatile boolean ditherEnabled = true;               // 52
     private volatile boolean verboseHalLogs = false;             // 53
-    // Additional coordinator helpers
-    private volatile float monitorSidetoneGain = 0.0f;
-    private volatile String stereoBiasMode = "mid";              // "mid"|"left"|"right"
-    private volatile boolean translatorCoordEnabled = true;
+    private volatile float monitorSidetoneGain = 0.0f;           // 54
+    private volatile String stereoBiasMode = "mid";              // 55 ("mid"|"left"|"right")
+    private volatile boolean translatorCoordEnabled = true;      // 56
+    private volatile boolean translatorRelayEnabled = true;      // 57
+    private volatile int translatorRelayPort = DEFAULT_TRANSLATOR_PORT;
+    private volatile boolean captureTeammateAudio = true;
 
     private volatile long lastStateModified = -1L;
 
@@ -212,9 +189,9 @@ public final class MicBridgeDaemon {
     private volatile String activeMicSource = "";
     private volatile int currentAudioMode = AudioManager.MODE_NORMAL;
     private volatile long lastExternalMicSeenMs = 0L;
-    private volatile long lastDumpsysCheckMs = 0L;
-    private volatile String cachedDumpsysPkg = "";
-    private volatile int cachedDumpsysUid = -1;
+    private volatile int playbackActiveCount = 0;
+    private volatile boolean musicStreamActive = false;
+    private volatile String lastOutputHealthLabel = "IDLE / NO OUTPUT";
 
     // Real-time DSP Telemetry Counters
     private volatile float liveMusicRms = 0f;
@@ -243,6 +220,13 @@ public final class MicBridgeDaemon {
     private AudioTrack injectTrack;
     private AudioRecord realMicRecord;
     private Thread audioPumpThread;
+
+    // Optional teammate audio capture loopback for Translator Relay (non-root UID 2000 compatible)
+    private volatile boolean teammateCaptureActive = false;
+    private volatile int teammateCaptureSessionId = -1;
+    private Object teammateCapturePolicy;
+    private AudioRecord teammateCaptureRecord;
+    private Thread teammateCaptureThread;
 
     private volatile int myLoopbackSessionId = -1;
     private volatile int myRealMicSessionId = -1;
@@ -273,15 +257,7 @@ public final class MicBridgeDaemon {
         }
     }
 
-    private static final class MicConsumerInfo {
-        boolean detected = false;
-        int uid = -1;
-        String pkg = "";
-        String label = "";
-        String sourceName = "";
-        int sourceCode = -1;
-        int sampleRate = 0;
-    }
+    // WorkingPolicyConfig remains here; MicConsumerInfo moved to BridgeAudioProbe.java
 
     private static final class ShellContextWrapper extends ContextWrapper {
         private final String effectivePkg;
@@ -381,11 +357,16 @@ public final class MicBridgeDaemon {
         ipcThread.setDaemon(false);
         ipcThread.start();
 
+        if (translatorRelayEnabled) {
+            translatorRelay.start(translatorRelayPort);
+        }
+
         Thread watcherThread = new Thread(this::runStateAndMicWatcher, "MicBridgeWatcher");
         watcherThread.setDaemon(true);
         watcherThread.start();
 
         evaluateMicAndSyncPipeline(true);
+        syncTeammateTranslatorCapture();
         writeLiveStatusSnapshot();
 
         long lastStatusWriteMs = 0L;
@@ -394,6 +375,7 @@ public final class MicBridgeDaemon {
             try {
                 Thread.sleep(450L);
                 long now = System.currentTimeMillis();
+                syncTeammateTranslatorCapture();
                 if (now - lastStatusWriteMs >= 1000L) {
                     writeLiveStatusSnapshot();
                     lastStatusWriteMs = now;
@@ -402,7 +384,8 @@ public final class MicBridgeDaemon {
                     lastHeartbeatMs = now;
                     if (verboseHalLogs) {
                         logCat("WATCHER", "Heartbeat: uptime=" + ((now - startedAtMs) / 1000L) + "s, phase="
-                                + computeBridgePhase() + ", pumped=" + framesPumped + ", silence=" + silenceFramesPumped);
+                                + computeBridgePhase() + ", pumped=" + framesPumped + ", silence=" + silenceFramesPumped
+                                + ", output=" + lastOutputHealthLabel + ", relayClients=" + translatorRelay.getClientCount());
                     }
                 }
             } catch (InterruptedException ignored) {
@@ -410,6 +393,8 @@ public final class MicBridgeDaemon {
             }
         }
         unregisterAudioRecordingObserver();
+        stopTeammateCapture();
+        translatorRelay.stop();
         stopAudioPipeline();
         writeLiveStatusSnapshot();
         logCat("INFO", "MicBridgeDaemon exited cleanly.");
@@ -606,67 +591,15 @@ public final class MicBridgeDaemon {
     }
 
     private int resolvePackageUid(String packageName) {
-        if (packageName == null || packageName.isEmpty()) return -1;
-        if (systemContext != null) {
-            try {
-                PackageManager pm = systemContext.getPackageManager();
-                if (pm != null) {
-                    return pm.getPackageUid(packageName, 0);
-                }
-            } catch (Throwable ignored) {
-            }
-        }
-        java.lang.Process proc = null;
-        try {
-            proc = new ProcessBuilder("cmd", "package", "list", "packages", "-U", packageName).start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
-                String line;
-                while ((line = br.readLine()) != null) {
-                    if (line.contains("package:" + packageName) && line.contains("uid:")) {
-                        int idx = line.indexOf("uid:");
-                        String tail = line.substring(idx + 4).trim().split("\\s+")[0];
-                        return Integer.parseInt(tail);
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (proc != null) proc.destroy();
-        }
-        return -1;
+        return audioProbe.resolvePackageUid(systemContext, packageName);
     }
 
     private String resolveUidPackage(int uid) {
-        if (uid <= 0 || systemContext == null) return "";
-        try {
-            PackageManager pm = systemContext.getPackageManager();
-            if (pm != null) {
-                String[] pkgs = pm.getPackagesForUid(uid);
-                if (pkgs != null && pkgs.length > 0 && pkgs[0] != null) {
-                    return pkgs[0];
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        return "";
+        return audioProbe.resolveUidPackage(systemContext, uid);
     }
 
     private String resolveFriendlyAppLabel(String pkg) {
-        if (pkg == null || pkg.isEmpty()) return "";
-        String lower = pkg.toLowerCase(Locale.US);
-        for (String codm : CODM_PACKAGES) {
-            if (lower.startsWith(codm)) return "Call of Duty: Mobile";
-        }
-        if (systemContext != null) {
-            try {
-                PackageManager pm = systemContext.getPackageManager();
-                ApplicationInfo info = pm.getApplicationInfo(pkg, 0);
-                CharSequence cs = pm.getApplicationLabel(info);
-                if (cs != null && cs.length() > 0) return cs.toString();
-            } catch (Throwable ignored) {
-            }
-        }
-        return pkg;
+        return audioProbe.resolveFriendlyAppLabel(systemContext, pkg);
     }
 
     private static String normalizeTargetMode(String raw) {
@@ -756,6 +689,22 @@ public final class MicBridgeDaemon {
         if (json.has("monitor_sidetone_gain")) monitorSidetoneGain = clampFloat(json.optDouble("monitor_sidetone_gain", monitorSidetoneGain), 0f, 0.5f);
         if (json.has("stereo_bias_mode")) stereoBiasMode = json.optString("stereo_bias_mode", stereoBiasMode);
         if (json.has("translator_coord_enabled")) translatorCoordEnabled = json.optBoolean("translator_coord_enabled", translatorCoordEnabled);
+        if (json.has("translator_relay_enabled")) {
+            translatorRelayEnabled = json.optBoolean("translator_relay_enabled", translatorRelayEnabled);
+            if (translatorRelayEnabled) translatorRelay.start(translatorRelayPort);
+            else {
+                stopTeammateCapture();
+                translatorRelay.stop();
+            }
+        }
+        if (json.has("translator_relay_port")) {
+            int p = clampInt(json.optInt("translator_relay_port", translatorRelayPort), 1024, 65535);
+            if (p != translatorRelayPort) {
+                translatorRelayPort = p;
+                if (translatorRelayEnabled) translatorRelay.start(translatorRelayPort);
+            }
+        }
+        if (json.has("capture_teammate_audio")) captureTeammateAudio = json.optBoolean("capture_teammate_audio", captureTeammateAudio);
     }
 
     private void applyNamedPreset(String presetName) {
@@ -943,6 +892,9 @@ public final class MicBridgeDaemon {
         obj.put("monitor_sidetone_gain", Math.round(monitorSidetoneGain * 100.0) / 100.0);
         obj.put("stereo_bias_mode", stereoBiasMode);
         obj.put("translator_coord_enabled", translatorCoordEnabled);
+        obj.put("translator_relay_enabled", translatorRelayEnabled);
+        obj.put("translator_relay_port", translatorRelayPort);
+        obj.put("capture_teammate_audio", captureTeammateAudio);
         return obj;
     }
 
@@ -1046,7 +998,7 @@ public final class MicBridgeDaemon {
             return;
         }
 
-        MicConsumerInfo consumer = detectExternalMicConsumers();
+        BridgeAudioProbe.MicConsumerInfo consumer = detectExternalMicConsumers();
         long now = System.currentTimeMillis();
         boolean previouslyDetected = externalMicActive;
         String prevPkg = activeMicPkg;
@@ -1160,237 +1112,78 @@ public final class MicBridgeDaemon {
                 || currentAudioMode == AudioManager.MODE_IN_CALL;
 
         if ("comms".equals(targetMode)) {
-            for (String comm : COMMS_PACKAGES) {
+            for (String comm : BridgeAudioProbe.COMMS_PACKAGES) {
                 if (pkgLower.startsWith(comm.toLowerCase(Locale.US))) return true;
             }
             return isVoiceComm;
         }
 
         // "codm" mode
-        for (String codm : CODM_PACKAGES) {
+        for (String codm : BridgeAudioProbe.CODM_PACKAGES) {
             if (pkgLower.startsWith(codm)) return true;
         }
-        for (String hint : GAME_VOICE_HINTS) {
+        for (String hint : BridgeAudioProbe.GAME_VOICE_HINTS) {
             if (pkgLower.contains(hint)) return true;
         }
         if (pkgLower.isEmpty() && isVoiceComm) return true;
         return isVoiceComm;
     }
 
-    private MicConsumerInfo detectExternalMicConsumers() {
-        MicConsumerInfo info = new MicConsumerInfo();
-        if (audioManager == null) return info;
+    private BridgeAudioProbe.MicConsumerInfo detectExternalMicConsumers() {
+        return detectExternalMicConsumers(false);
+    }
 
-        try {
-            currentAudioMode = audioManager.getMode();
-        } catch (Throwable ignored) {
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+    private BridgeAudioProbe.MicConsumerInfo detectExternalMicConsumers(boolean forceDumpsys) {
+        if (audioManager != null) {
             try {
-                List<AudioRecordingConfiguration> configs = audioManager.getActiveRecordingConfigurations();
-                if (configs != null) {
-                    for (AudioRecordingConfiguration cfg : configs) {
-                        if (cfg == null) continue;
-                        int sessionId = cfg.getClientAudioSessionId();
-                        if (myRealMicSessionId > 0 && sessionId == myRealMicSessionId) {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                                try {
-                                    realMicSilenced = cfg.isClientSilenced();
-                                } catch (Throwable ignored) {
-                                }
-                            }
-                            continue;
-                        }
-                        if (myLoopbackSessionId > 0 && sessionId == myLoopbackSessionId) {
-                            continue;
-                        }
-
-                        int src = cfg.getClientAudioSource();
-                        if (src == MediaRecorder.AudioSource.REMOTE_SUBMIX) {
-                            continue;
-                        }
-
-                        int uid = extractConfigClientUid(cfg);
-                        if (uid == Process.myUid() || uid == 1041) {
-                            continue;
-                        }
-                        if (resolvedTargetUid > 0 && uid == resolvedTargetUid) {
-                            continue;
-                        }
-
-                        String pkg = extractConfigClientPackage(cfg);
-                        if ((pkg == null || pkg.isEmpty()) && uid > 0) {
-                            pkg = resolveUidPackage(uid);
-                        }
-                        if (SHELL_PACKAGE.equals(pkg) && uid <= 0) continue;
-                        if (TARGET_PACKAGE.equals(pkg)) continue;
-
-                        int sr = 0;
-                        try {
-                            if (cfg.getFormat() != null) sr = cfg.getFormat().getSampleRate();
-                        } catch (Throwable ignored) {
-                        }
-
-                        info.detected = true;
-                        info.uid = uid;
-                        info.pkg = pkg != null ? pkg : "";
-                        info.sourceCode = src;
-                        info.sourceName = audioSourceLabel(src);
-                        info.sampleRate = sr;
-
-                        boolean matchesManual = !manualTargetPkg.isEmpty()
-                                && (info.pkg.equalsIgnoreCase(manualTargetPkg) || (manualTargetUid > 0 && uid == manualTargetUid));
-                        if (matchesManual || isCodmPackage(info.pkg) || src == MediaRecorder.AudioSource.VOICE_COMMUNICATION) {
-                            break;
-                        }
-                    }
-                }
+                currentAudioMode = audioManager.getMode();
             } catch (Throwable ignored) {
             }
         }
-
-        if (!info.detected && (currentAudioMode == AudioManager.MODE_IN_COMMUNICATION
-                || currentAudioMode == AudioManager.MODE_IN_CALL)) {
-            info.detected = true;
-            info.sourceName = currentAudioMode == AudioManager.MODE_IN_CALL ? "VOICE_CALL" : "VOICE_COMMUNICATION";
+        BridgeAudioProbe.MicConsumerInfo info = audioProbe.detectExternalMicConsumers(
+                systemContext,
+                audioManager,
+                TARGET_PACKAGE,
+                SHELL_PACKAGE,
+                resolvedTargetUid,
+                myRealMicSessionId,
+                myLoopbackSessionId,
+                manualOverride,
+                manualTargetPkg,
+                manualTargetLabel,
+                manualTargetUid,
+                forceDumpsys
+        );
+        if (info.silencedBySystem) {
+            realMicSilenced = true;
         }
 
-        if (info.detected && (info.pkg.isEmpty() || info.uid <= 0)) {
-            long now = System.currentTimeMillis();
-            if (now - lastDumpsysCheckMs > 1800L) {
-                lastDumpsysCheckMs = now;
-                probeActiveMicClientViaDumpsys();
-            }
-            if (info.pkg.isEmpty() && cachedDumpsysPkg != null && !cachedDumpsysPkg.isEmpty()) {
-                info.pkg = cachedDumpsysPkg;
-            }
-            if (info.uid <= 0 && cachedDumpsysUid > 0) {
-                info.uid = cachedDumpsysUid;
-            }
-        } else if (!info.detected) {
-            cachedDumpsysPkg = "";
-            cachedDumpsysUid = -1;
-        }
-
-        if (info.detected && !info.pkg.isEmpty()) {
-            info.label = resolveFriendlyAppLabel(info.pkg);
-        } else if (manualOverride && !manualTargetPkg.isEmpty()) {
-            info.pkg = manualTargetPkg;
-            info.label = !manualTargetLabel.isEmpty() ? manualTargetLabel : resolveFriendlyAppLabel(manualTargetPkg);
-            info.uid = manualTargetUid;
-            if (info.sourceName.isEmpty()) info.sourceName = "MANUAL_LOCK";
-        }
+        BridgeAudioProbe.PlaybackProbeResult playback = audioProbe.probePlaybackOutputs(audioManager);
+        playbackActiveCount = playback.activeCount;
+        musicStreamActive = playback.musicStreamActive;
+        lastOutputHealthLabel = audioProbe.buildOutputHealthLabel(
+                enabled,
+                policyActive,
+                keepaliveSilence,
+                liveMusicRms,
+                liveMicRms,
+                liveOutPeak,
+                playback,
+                activeSampleRate
+        );
         return info;
     }
 
     private static boolean isCodmPackage(String pkg) {
-        if (pkg == null) return false;
-        String lower = pkg.toLowerCase(Locale.US);
-        for (String p : CODM_PACKAGES) {
-            if (lower.startsWith(p)) return true;
-        }
-        return false;
-    }
-
-    private int extractConfigClientUid(AudioRecordingConfiguration cfg) {
-        try {
-            Method m = AudioRecordingConfiguration.class.getDeclaredMethod("getClientUid");
-            Object val = m.invoke(cfg);
-            if (val instanceof Integer) return (Integer) val;
-        } catch (Throwable ignored) {
-        }
-        return -1;
-    }
-
-    private String extractConfigClientPackage(AudioRecordingConfiguration cfg) {
-        try {
-            Method m = AudioRecordingConfiguration.class.getDeclaredMethod("getClientPackageName");
-            Object val = m.invoke(cfg);
-            if (val != null) return val.toString();
-        } catch (Throwable ignored) {
-        }
-        return "";
-    }
-
-    private void probeActiveMicClientViaDumpsys() {
-        java.lang.Process proc = null;
-        try {
-            proc = new ProcessBuilder("dumpsys", "audio").start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(proc.getInputStream()))) {
-                String line;
-                String bestPkg = "";
-                int bestUid = -1;
-                boolean inRecSection = false;
-                while ((line = br.readLine()) != null) {
-                    if (line.contains("AudioRecordingConfiguration") || line.contains("RecordingActivityMonitor") || line.contains("rec clients")) {
-                        inRecSection = true;
-                        continue;
-                    }
-                    if (inRecSection && line.trim().isEmpty()) {
-                        inRecSection = false;
-                    }
-                    if (inRecSection || line.contains("source:VOICE_COMMUNICATION") || line.contains("source:MIC")) {
-                        if (line.contains(TARGET_PACKAGE) || line.contains(SHELL_PACKAGE)) continue;
-                        int pkgIdx = line.indexOf("pkg:");
-                        if (pkgIdx < 0) pkgIdx = line.indexOf("package:");
-                        if (pkgIdx >= 0) {
-                            String sub = line.substring(line.indexOf(':', pkgIdx) + 1).trim();
-                            String candidate = sub.split("[\\s,;)]+")[0];
-                            if (!candidate.isEmpty() && !TARGET_PACKAGE.equals(candidate) && !SHELL_PACKAGE.equals(candidate)) {
-                                bestPkg = candidate;
-                            }
-                        }
-                        int uidIdx = line.indexOf("uid:");
-                        if (uidIdx >= 0) {
-                            String sub = line.substring(uidIdx + 4).trim();
-                            String uidStr = sub.split("[^0-9]+")[0];
-                            if (!uidStr.isEmpty()) {
-                                int u = Integer.parseInt(uidStr);
-                                if (u != Process.myUid() && u != resolvedTargetUid && u != 1041) {
-                                    bestUid = u;
-                                    if (bestPkg.isEmpty()) bestPkg = resolveUidPackage(u);
-                                }
-                            }
-                        }
-                        if (isCodmPackage(bestPkg)) break;
-                    }
-                }
-                cachedDumpsysPkg = bestPkg;
-                cachedDumpsysUid = bestUid;
-            }
-        } catch (Throwable ignored) {
-        } finally {
-            if (proc != null) proc.destroy();
-        }
+        return BridgeAudioProbe.isCodmPackage(pkg);
     }
 
     private static String audioSourceLabel(int src) {
-        switch (src) {
-            case MediaRecorder.AudioSource.DEFAULT: return "DEFAULT";
-            case MediaRecorder.AudioSource.MIC: return "MIC";
-            case MediaRecorder.AudioSource.VOICE_UPLINK: return "VOICE_UPLINK";
-            case MediaRecorder.AudioSource.VOICE_DOWNLINK: return "VOICE_DOWNLINK";
-            case MediaRecorder.AudioSource.VOICE_CALL: return "VOICE_CALL";
-            case MediaRecorder.AudioSource.CAMCORDER: return "CAMCORDER";
-            case MediaRecorder.AudioSource.VOICE_RECOGNITION: return "VOICE_RECOGNITION";
-            case MediaRecorder.AudioSource.VOICE_COMMUNICATION: return "VOICE_COMMUNICATION";
-            case MediaRecorder.AudioSource.REMOTE_SUBMIX: return "REMOTE_SUBMIX";
-            case 9: return "UNPROCESSED";
-            case 10: return "VOICE_PERFORMANCE";
-            default: return "SRC_" + src;
-        }
+        return BridgeAudioProbe.audioSourceLabel(src);
     }
 
     private static String audioModeLabel(int mode) {
-        switch (mode) {
-            case AudioManager.MODE_NORMAL: return "NORMAL";
-            case AudioManager.MODE_RINGTONE: return "RINGTONE";
-            case AudioManager.MODE_IN_CALL: return "IN_CALL";
-            case AudioManager.MODE_IN_COMMUNICATION: return "IN_COMMUNICATION";
-            case 4: return "CALL_SCREENING";
-            default: return "MODE_" + mode;
-        }
+        return BridgeAudioProbe.audioModeLabel(mode);
     }
 
     private static final class PipelineDiag {
@@ -2338,31 +2131,10 @@ public final class MicBridgeDaemon {
     }
 
     private void probeHalEnvironmentSummary() {
-        try {
-            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                AudioDeviceInfo comm = audioManager.getCommunicationDevice();
-                if (comm != null) {
-                    int[] rates = comm.getSampleRates();
-                    commDeviceDesc = (comm.getProductName() != null ? comm.getProductName().toString() : "CommDev")
-                            + "(type=" + comm.getType()
-                            + (rates != null && rates.length > 0 ? ", rates=" + Arrays.toString(rates) : "")
-                            + ")";
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-        try {
-            java.lang.Process p = new ProcessBuilder("cmd", "appops", "get", SHELL_PACKAGE, "RECORD_AUDIO").start();
-            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-                String line = br.readLine();
-                if (line != null) {
-                    shellRecordAudioOp = line.trim();
-                }
-            } finally {
-                p.destroy();
-            }
-        } catch (Throwable ignored) {
-        }
+        String comm = audioProbe.probeCommunicationDeviceDesc(audioManager);
+        if (!comm.isEmpty()) commDeviceDesc = comm;
+        String op = audioProbe.probeShellRecordAudioAppOp(SHELL_PACKAGE);
+        if (!op.isEmpty()) shellRecordAudioOp = op;
     }
 
     @SuppressLint("MissingPermission")
@@ -2439,16 +2211,7 @@ public final class MicBridgeDaemon {
         final short[] outBuf = new short[framesPerChunk * injectChannels * 2];
 
         boolean loggedFirstFrame = false;
-        float voiceDuckEnv = 1.0f;
-        float rampEnv = 0.0f;
-        float agcGain = 1.0f;
-
-        // 1-pole IIR HPF & LPF state for L/R music shaping
-        float hpPrevX0 = 0f, hpPrevY0 = 0f;
-        float hpPrevX1 = 0f, hpPrevY1 = 0f;
-        float lpState0 = 0f, lpState1 = 0f;
-        float voicePrev = 0f;
-        int ditherSign = 1;
+        dspRack.reset();
 
         final long chunkDurationNs = (framesPerChunk * 1_000_000_000L) / Math.max(8000, sampleRate);
         long nextClockNs = System.nanoTime();
@@ -2466,7 +2229,10 @@ public final class MicBridgeDaemon {
                 break;
             }
 
-            // Drain real mic into circular jitter ring so voice never gets chopped with zero-padding
+            if (translatorRelayEnabled && !teammateCaptureActive && captureGameAudio && readMusicShorts > 0) {
+                translatorRelay.publishAudioFrame(musicBuf, readMusicShorts, sampleRate, captureChannels);
+            }
+
             AudioRecord mic = (mixRealMic && !muteVoice) ? realMicRecord : null;
             if (mic != null) {
                 try {
@@ -2519,10 +2285,7 @@ public final class MicBridgeDaemon {
                 liveDuckPct = 0;
 
                 if (keepaliveSilence) {
-                    // Maintain rock-steady r_submix HAL clock during song pause so CODM mic never disconnects
-                    for (int i = 0; i < framesPerChunk * injectChannels; i++) {
-                        outBuf[i] = ditherEnabled ? (short) ((i & 1) == 0 ? 1 : -1) : 0;
-                    }
+                    dspRack.fillKeepAliveSilence(outBuf, framesPerChunk * injectChannels, ditherEnabled);
                     int written = writeInjectFrames(inject, outBuf, framesPerChunk * injectChannels);
                     if (written < 0) {
                         underrunCount++;
@@ -2532,7 +2295,6 @@ public final class MicBridgeDaemon {
                     }
                     silenceFramesPumped += framesPerChunk;
                     framesPumped += framesPerChunk;
-                    // Pace smoothly without double-sleeping when blocking inject.write already blocked
                     nextClockNs += chunkDurationNs;
                     long sleepNs = nextClockNs - System.nanoTime();
                     if (sleepNs > 500_000L && sleepNs < 80_000_000L) {
@@ -2557,144 +2319,20 @@ public final class MicBridgeDaemon {
                 nextClockNs = System.nanoTime();
             }
 
-            // Smooth arm ramp (clickless start)
-            if (fadeRampMs > 0 && rampEnv < 1.0f) {
-                float rampStep = (float) stepMs / Math.max(stepMs, fadeRampMs);
-                rampEnv = Math.min(1.0f, rampEnv + rampStep);
-            } else {
-                rampEnv = 1.0f;
-            }
-
-            // Compute mic RMS for Noise Gate, AGC, and Adaptive Voice Ducking
-            double micRmsVal = 0.0;
-            if (readMic > 0) {
-                long sumMicSq = 0L;
-                for (int i = 0; i < readMic; i++) {
-                    long s = micBuf[i];
-                    sumMicSq += s * s;
-                }
-                micRmsVal = Math.sqrt((double) sumMicSq / readMic);
-            }
-            liveMicRms = (float) Math.min(1.0, micRmsVal / 16000.0);
-
-            if (agcVoiceEnabled && readMic > 0 && micRmsVal > 140.0) {
-                float desired = clampFloat(agcVoiceTarget / Math.max(micRmsVal, 100.0), 0.7f, 2.4f);
-                agcGain = agcGain * 0.88f + desired * 0.12f;
-            } else {
-                agcGain = agcGain * 0.92f + 1.0f * 0.08f;
-            }
-
-            boolean gateOpen = !micNoiseGateEnabled || micRmsVal >= micNoiseGateThreshold;
-
-            if (duckOnVoice && readMic > 0 && vGain > 0.05f) {
-                float targetDuck = (micRmsVal > duckThreshold) ? duckDepth : 1.0f;
-                float attackAlpha = Math.min(1f, (float) stepMs / Math.max(10f, duckAttackMs));
-                float releaseAlpha = Math.min(1f, (float) stepMs / Math.max(20f, duckReleaseMs));
-                float alpha = (targetDuck < voiceDuckEnv) ? attackAlpha : releaseAlpha;
-                voiceDuckEnv += (targetDuck - voiceDuckEnv) * alpha;
-            } else {
-                voiceDuckEnv += (1.0f - voiceDuckEnv) * 0.25f;
-            }
-            liveDuckPct = Math.round((1.0f - voiceDuckEnv) * 100f);
-
-            float g = (muteMusic ? 0f : gain) * voiceDuckEnv * rampEnv;
-
-            // Filter coefficients for music VoIP shaping
-            float hpAlpha = 0f;
-            if (musicHpHz > 0) {
-                float rc = 1.0f / (float) (2.0 * Math.PI * musicHpHz);
-                float dt = 1.0f / sampleRate;
-                hpAlpha = rc / (rc + dt);
-            }
-            float lpAlpha = 1f;
-            if (musicLpHz > 0 && musicLpHz < sampleRate / 2) {
-                float rc = 1.0f / (float) (2.0 * Math.PI * musicLpHz);
-                float dt = 1.0f / sampleRate;
-                lpAlpha = dt / (rc + dt);
-            }
-
-            long musicSumSq = 0L;
-            int outPeakSample = 0;
-
-            for (int i = 0; i < framesToWrite; i++) {
-                float mL = 0f;
-                float mR = 0f;
-                if (hasMusic) {
-                    if (captureChannels == 2) {
-                        mL = musicBuf[2 * i];
-                        mR = musicBuf[2 * i + 1];
-                    } else {
-                        mL = musicBuf[i];
-                        mR = mL;
-                    }
-                    musicSumSq += (long) ((mL + mR) * 0.5f) * (long) ((mL + mR) * 0.5f);
-
-                    if (hpAlpha > 0f) {
-                        float y0 = hpAlpha * (hpPrevY0 + mL - hpPrevX0);
-                        hpPrevX0 = mL;
-                        hpPrevY0 = y0;
-                        mL = y0;
-
-                        float y1 = hpAlpha * (hpPrevY1 + mR - hpPrevX1);
-                        hpPrevX1 = mR;
-                        hpPrevY1 = y1;
-                        mR = y1;
-                    }
-                    if (lpAlpha < 0.99f) {
-                        lpState0 += lpAlpha * (mL - lpState0);
-                        lpState1 += lpAlpha * (mR - lpState1);
-                        mL = lpState0;
-                        mR = lpState1;
-                    }
-                }
-
-                float voice = 0f;
-                if (gateOpen && i < readMic) {
-                    float rawV = micBuf[i] * vGain * agcGain;
-                    if (voicePresenceBoost > 0.01f) {
-                        float high = rawV - voicePrev;
-                        voicePrev = rawV;
-                        rawV += high * voicePresenceBoost;
-                    }
-                    voice = rawV * rampEnv;
-                }
-
-                if (injectChannels == 2) {
-                    float oL = (mL * g + voice) * masterOutGain;
-                    float oR = (mR * g + voice) * masterOutGain;
-                    if (ditherEnabled) {
-                        oL += ditherSign;
-                        oR -= ditherSign;
-                        ditherSign = -ditherSign;
-                    }
-                    short sL = applyOutputLimiter(oL);
-                    short sR = applyOutputLimiter(oR);
-                    outBuf[2 * i] = sL;
-                    outBuf[2 * i + 1] = sR;
-                    outPeakSample = Math.max(outPeakSample, Math.max(Math.abs((int) sL), Math.abs((int) sR)));
-                } else {
-                    float monoM;
-                    if ("left".equals(stereoBiasMode)) monoM = mL;
-                    else if ("right".equals(stereoBiasMode)) monoM = mR;
-                    else monoM = (mL + mR) * 0.5f;
-
-                    float out = (monoM * g + voice) * masterOutGain;
-                    if (ditherEnabled) {
-                        out += ditherSign;
-                        ditherSign = -ditherSign;
-                    }
-                    short s = applyOutputLimiter(out);
-                    outBuf[i] = s;
-                    outPeakSample = Math.max(outPeakSample, Math.abs((int) s));
-                }
-            }
-
-            if (hasMusic) {
-                liveMusicRms = (float) Math.min(1.0, Math.sqrt((double) musicSumSq / framesToWrite) / 16000.0);
-            } else {
-                liveMusicRms = 0f;
-            }
-            liveOutPeak = Math.min(1.0f, outPeakSample / 32767.0f);
+            BridgeDspRack.ProcessResult res = dspRack.processBlock(
+                    musicBuf, captureChannels, hasMusic,
+                    micBuf, readMic, outBuf, framesToWrite, injectChannels,
+                    sampleRate, stepMs, fadeRampMs, gain, vGain, masterOutGain,
+                    muteMusic, duckOnVoice, duckDepth, duckThreshold, duckAttackMs, duckReleaseMs,
+                    micNoiseGateEnabled, micNoiseGateThreshold, agcVoiceEnabled, agcVoiceTarget,
+                    voicePresenceBoost, musicHpHz, musicLpHz, limiterEnabled, limiterKnee,
+                    ditherEnabled, stereoBiasMode
+            );
+            liveMusicRms = res.musicRms;
+            liveMicRms = res.micRms;
+            liveOutPeak = res.outPeak;
+            liveDuckPct = res.duckPct;
+            clipCount += res.clips;
 
             int written = writeInjectFrames(inject, outBuf, framesToWrite * injectChannels);
             if (written < 0) {
@@ -2731,24 +2369,135 @@ public final class MicBridgeDaemon {
         return offset;
     }
 
-    private short applyOutputLimiter(float sample) {
-        if (!limiterEnabled) {
-            if (sample > 32767f) { clipCount++; return 32767; }
-            if (sample < -32768f) { clipCount++; return -32768; }
-            return (short) sample;
+    // -------------------------------------------------------------------------
+    // Teammate Voice AudioPolicy Capture -> BridgeTranslatorRelay (:8766)
+    // Captures USAGE_VOICE_COMMUNICATION + USAGE_GAME excluding SpotUI's own UID
+    // while keeping ROUTE_FLAG_RENDER enabled so the player still hears teammates.
+    // -------------------------------------------------------------------------
+    private synchronized void syncTeammateTranslatorCapture() {
+        boolean wantCapture = running.get()
+                && translatorRelayEnabled
+                && captureTeammateAudio
+                && translatorRelay.isServerActive()
+                && translatorRelay.hasClients();
+
+        if (!wantCapture) {
+            if (teammateCaptureActive || teammateCaptureThread != null) {
+                stopTeammateCapture();
+            }
+            return;
         }
-        float abs = Math.abs(sample);
-        if (abs <= limiterKnee) {
-            return (short) sample;
+
+        if (teammateCaptureActive && teammateCaptureThread != null && teammateCaptureThread.isAlive()) {
+            return;
         }
-        clipCount++;
-        final float maxOut = 32760f;
-        float over = (abs - limiterKnee) / (maxOut - limiterKnee + 1e-3f);
-        float limited = limiterKnee + (maxOut - limiterKnee) * (over / (1f + over));
-        float signed = sample >= 0f ? limited : -limited;
-        if (signed > 32767f) return 32767;
-        if (signed < -32768f) return -32768;
-        return (short) signed;
+        startTeammateCapture();
+    }
+
+    @SuppressLint("MissingPermission")
+    private synchronized void startTeammateCapture() {
+        stopTeammateCapture();
+        if (policyContext == null || audioManager == null) return;
+        try {
+            Class<?> mixingRuleClass = Class.forName("android.media.audiopolicy.AudioMixingRule");
+            Class<?> mixingRuleBuilderClass = Class.forName("android.media.audiopolicy.AudioMixingRule$Builder");
+            Class<?> audioMixClass = Class.forName("android.media.audiopolicy.AudioMix");
+            Class<?> audioMixBuilderClass = Class.forName("android.media.audiopolicy.AudioMix$Builder");
+            Class<?> audioPolicyClass = Class.forName("android.media.audiopolicy.AudioPolicy");
+            Class<?> audioPolicyBuilderClass = Class.forName("android.media.audiopolicy.AudioPolicy$Builder");
+
+            Object ruleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
+            invokeIfPresent(mixingRuleBuilderClass, ruleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
+            invokeIfPresentBool(mixingRuleBuilderClass, ruleBuilder, "allowPrivilegedMediaPlaybackCapture", new Class[]{boolean.class}, true);
+
+            AudioAttributes vcAttr = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION).build();
+            invokeAddMixRule(mixingRuleBuilderClass, ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, vcAttr);
+            AudioAttributes gameAttr = new AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build();
+            try { invokeAddMixRule(mixingRuleBuilderClass, ruleBuilder, RULE_MATCH_ATTRIBUTE_USAGE, gameAttr); } catch (Throwable ignored) {}
+
+            if (resolvedTargetUid > 0) {
+                try {
+                    invokeAddMixRule(mixingRuleBuilderClass, ruleBuilder, RULE_MATCH_UID | 0x8000, resolvedTargetUid);
+                } catch (Throwable ignored) {
+                }
+            }
+            Object rule = mixingRuleBuilderClass.getDeclaredMethod("build").invoke(ruleBuilder);
+
+            final int sampleRate = 16000;
+            AudioFormat fmt = new AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build();
+            Object mixBuilder = audioMixBuilderClass.getDeclaredConstructor(mixingRuleClass).newInstance(rule);
+            audioMixBuilderClass.getDeclaredMethod("setFormat", AudioFormat.class).invoke(mixBuilder, fmt);
+            audioMixBuilderClass.getDeclaredMethod("setRouteFlags", int.class).invoke(mixBuilder, ROUTE_FLAG_LOOP_BACK | ROUTE_FLAG_RENDER);
+            Object mix = audioMixBuilderClass.getDeclaredMethod("build").invoke(mixBuilder);
+
+            Object polBuilder = audioPolicyBuilderClass.getDeclaredConstructor(Context.class).newInstance(policyContext);
+            invokeIfPresent(audioPolicyBuilderClass, polBuilder, "setLooper", new Class[]{Looper.class}, Looper.getMainLooper());
+            audioPolicyBuilderClass.getDeclaredMethod("addMix", audioMixClass).invoke(polBuilder, mix);
+            Object policy = audioPolicyBuilderClass.getDeclaredMethod("build").invoke(polBuilder);
+
+            int reg = (Integer) AudioManager.class.getDeclaredMethod("registerAudioPolicy", audioPolicyClass).invoke(audioManager, policy);
+            if (reg != 0) {
+                logCat("WARN", "Teammate translator capture AudioPolicy rejected (" + reg + "); translator can fall back to Mic/MediaProjection.");
+                return;
+            }
+            Method createSink = audioPolicyClass.getDeclaredMethod("createAudioRecordSink", audioMixClass);
+            AudioRecord rec = (AudioRecord) createSink.invoke(policy, mix);
+            if (rec == null || rec.getState() != AudioRecord.STATE_INITIALIZED) {
+                if (rec != null) try { rec.release(); } catch (Throwable ignored) {}
+                unregisterSinglePolicy(policy);
+                logCat("WARN", "Teammate translator AudioRecord sink uninitialized.");
+                return;
+            }
+            rec.startRecording();
+            teammateCapturePolicy = policy;
+            teammateCaptureRecord = rec;
+            teammateCaptureSessionId = rec.getAudioSessionId();
+            teammateCaptureActive = true;
+
+            teammateCaptureThread = new Thread(() -> {
+                short[] buf = new short[640]; // 40ms @ 16kHz mono
+                logCat("HAL", "Teammate Voice Capture -> Translator Relay ACTIVE (16kHz mono on :" + translatorRelayPort + ")");
+                while (running.get() && teammateCaptureActive && translatorRelay.hasClients()) {
+                    AudioRecord r = teammateCaptureRecord;
+                    if (r == null) break;
+                    int n = r.read(buf, 0, buf.length);
+                    if (n > 0) {
+                        translatorRelay.publishAudioFrame(buf, n, sampleRate, 1);
+                    } else if (n < 0) {
+                        break;
+                    }
+                }
+            }, "TeammateTranslatorCapture");
+            teammateCaptureThread.setDaemon(true);
+            teammateCaptureThread.start();
+        } catch (Throwable t) {
+            stopTeammateCapture();
+            logCat("WARN", "Teammate translator capture unavailable: " + rootCauseMessage(t));
+        }
+    }
+
+    private synchronized void stopTeammateCapture() {
+        teammateCaptureActive = false;
+        teammateCaptureSessionId = -1;
+        Thread th = teammateCaptureThread;
+        teammateCaptureThread = null;
+        if (th != null && th != Thread.currentThread()) {
+            th.interrupt();
+            try { th.join(250L); } catch (InterruptedException ignored) {}
+        }
+        AudioRecord rec = teammateCaptureRecord;
+        teammateCaptureRecord = null;
+        if (rec != null) {
+            try { rec.stop(); } catch (Throwable ignored) {}
+            try { rec.release(); } catch (Throwable ignored) {}
+        }
+        Object pol = teammateCapturePolicy;
+        teammateCapturePolicy = null;
+        unregisterSinglePolicy(pol);
     }
 
     private synchronized void stopAudioPipeline() {
@@ -2891,6 +2640,28 @@ public final class MicBridgeDaemon {
                 if (enabled) evaluateMicAndSyncPipeline(true);
                 writeLiveStatusSnapshot();
                 out.println(buildStatusJson().toString());
+            } else if ("DETECT_AUDIO".equals(upper)) {
+                BridgeAudioProbe.MicConsumerInfo snap = detectExternalMicConsumers(true);
+                if (snap.detected && !snap.pkg.isEmpty()) {
+                    logCat("WATCHER", "Manual Probe: mic held by " + snap.pkg + " (" + snap.sourceName + "), output=" + lastOutputHealthLabel);
+                } else {
+                    logCat("WATCHER", "Manual Probe: no external mic consumer; output=" + lastOutputHealthLabel);
+                }
+                writeLiveStatusSnapshot();
+                out.println(buildStatusJson().toString());
+            } else if (upper.startsWith("TRANSLATOR_RELAY ")) {
+                String v = trimmed.substring(17).trim();
+                translatorRelayEnabled = "1".equals(v) || "true".equalsIgnoreCase(v) || "on".equalsIgnoreCase(v);
+                if (translatorRelayEnabled) {
+                    translatorRelay.start(translatorRelayPort);
+                } else {
+                    stopTeammateCapture();
+                    translatorRelay.stop();
+                }
+                saveStateFile();
+                syncTeammateTranslatorCapture();
+                writeLiveStatusSnapshot();
+                out.println(buildStatusJson().toString());
             } else if (upper.startsWith("LOGS")) {
                 String filter = trimmed.length() > 4 ? trimmed.substring(4).trim() : "";
                 out.println(getLogsJson(filter).toString());
@@ -2959,6 +2730,17 @@ public final class MicBridgeDaemon {
             obj.put("mic_rms", Math.round(liveMicRms * 1000.0) / 1000.0);
             obj.put("out_peak", Math.round(liveOutPeak * 1000.0) / 1000.0);
             obj.put("duck_pct", liveDuckPct);
+            boolean actualOut = policyActive && (liveMusicRms > 0.002f || liveMicRms > 0.002f || liveOutPeak > 0.006f);
+            obj.put("actual_output_active", actualOut);
+            obj.put("output_health_label", lastOutputHealthLabel == null ? "" : lastOutputHealthLabel);
+            obj.put("playback_active_count", playbackActiveCount);
+            obj.put("music_stream_active", musicStreamActive);
+            obj.put("non_root_uid", Process.myUid());
+            obj.put("execution_privilege", audioProbe.getExecutionPrivilegeLabel());
+            obj.put("translator_relay_active", translatorRelay.isServerActive());
+            obj.put("translator_clients", translatorRelay.getClientCount());
+            obj.put("teammate_capture_active", teammateCaptureActive);
+            obj.put("translator_rms", Math.round(translatorRelay.getLiveRms() * 1000.0) / 1000.0);
             obj.put("frames_pumped", framesPumped);
             obj.put("silence_frames", silenceFramesPumped);
             obj.put("underrun_count", underrunCount);
@@ -2994,57 +2776,11 @@ public final class MicBridgeDaemon {
     }
 
     private JSONObject getAudioDevicesJson() {
-        JSONObject obj = new JSONObject();
-        try {
-            JSONArray arr = new JSONArray();
-            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                for (AudioDeviceInfo dev : audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS)) {
-                    JSONObject d = new JSONObject();
-                    d.put("id", dev.getId());
-                    d.put("name", dev.getProductName() != null ? dev.getProductName().toString() : "AudioInput");
-                    d.put("type", dev.getType());
-                    arr.put(d);
-                }
-            }
-            obj.put("ok", true);
-            obj.put("devices", arr);
-        } catch (Throwable ignored) {
-        }
-        return obj;
+        return audioProbe.getAudioDevicesJson(audioManager);
     }
 
     private JSONObject getInstalledTargetPackagesJson() {
-        JSONObject obj = new JSONObject();
-        try {
-            JSONArray arr = new JSONArray();
-            if (systemContext != null) {
-                PackageManager pm = systemContext.getPackageManager();
-                List<ApplicationInfo> apps = pm.getInstalledApplications(0);
-                Collections.sort(apps, (a, b) -> {
-                    String la = String.valueOf(pm.getApplicationLabel(a));
-                    String lb = String.valueOf(pm.getApplicationLabel(b));
-                    return la.compareToIgnoreCase(lb);
-                });
-                for (ApplicationInfo app : apps) {
-                    if ((app.flags & ApplicationInfo.FLAG_SYSTEM) != 0 && (app.flags & ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0) {
-                        boolean interesting = isCodmPackage(app.packageName);
-                        if (!interesting) continue;
-                    }
-                    if (TARGET_PACKAGE.equals(app.packageName)) continue;
-                    JSONObject item = new JSONObject();
-                    item.put("pkg", app.packageName);
-                    item.put("label", String.valueOf(pm.getApplicationLabel(app)));
-                    item.put("uid", app.uid);
-                    item.put("is_game", Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && app.category == ApplicationInfo.CATEGORY_GAME);
-                    arr.put(item);
-                    if (arr.length() >= 180) break;
-                }
-            }
-            obj.put("ok", true);
-            obj.put("packages", arr);
-        } catch (Throwable ignored) {
-        }
-        return obj;
+        return audioProbe.getInstalledTargetPackagesJson(systemContext, TARGET_PACKAGE);
     }
 
     private JSONObject buildFullDiagnosticsJson() {

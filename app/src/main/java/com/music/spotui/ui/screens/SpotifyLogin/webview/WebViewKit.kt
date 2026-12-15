@@ -49,6 +49,7 @@ object WebViewKit {
         incognito: Boolean = false,
         textZoomPercent: Int = 100,
     ): WebView {
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context.applicationContext)
         AdvancedAdBlocker.init(context.applicationContext)
         val webView = WebView(context)
         configureLoginWebView(
@@ -72,6 +73,7 @@ object WebViewKit {
         incognito: Boolean = false,
         textZoomPercent: Int = 100,
     ) {
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context.applicationContext)
         AdvancedAdBlocker.init(context.applicationContext)
         if (webView.layoutParams == null) {
             webView.layoutParams = ViewGroup.LayoutParams(

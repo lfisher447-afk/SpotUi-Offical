@@ -7,7 +7,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import com.music.spotui.data.preferences.isAutoResumeOnBluetooth
 import com.music.spotui.data.preferences.isPauseOnUnplugEnabled
@@ -28,17 +27,12 @@ class SmartUnplugHandler(private val context: Context) : BroadcastReceiver() {
                 addAction(AudioManager.ACTION_AUDIO_BECOMING_NOISY)
                 addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.registerReceiver(
-                    context,
-                    this,
-                    filter,
-                    ContextCompat.RECEIVER_EXPORTED,
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.registerReceiver(this, filter)
-            }
+            ContextCompat.registerReceiver(
+                context,
+                this,
+                filter,
+                ContextCompat.RECEIVER_EXPORTED,
+            )
         }.onFailure {
             AppDiagnostics.warning("SmartUnplugHandler", "Failed to register unplug receiver safely", it)
         }

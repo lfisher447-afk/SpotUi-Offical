@@ -17,10 +17,13 @@ import com.metrolist.innertube.models.PlaylistItem
 import com.metrolist.innertube.network.AuthSessionStore
 import com.metrolist.innertube.utils.YouTubeUrlParser
 import com.music.spotui.data.api.Api
+import com.music.spotui.data.api.OwnLibraryChanges
 import com.music.spotui.data.entity.SongsModel
 import com.music.spotui.data.preferences.OfflineCollectionsPref
 import com.music.spotui.data.preferences.getYoutubeCookie
 import com.music.spotui.data.preferences.signalUiSettingsChanged
+import com.music.spotui.util.DevConsoleManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -28,6 +31,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -221,14 +225,16 @@ object YouTubeMusicSync {
             require(AuthSessionStore.current().hasLoginCookie) {
                 "Sign in to YouTube Music first (Library / Settings -> Sync YouTube Account), or import a playlist URL directly."
             }
+            DevConsoleManager.logPlaylistSync("Starting YouTube Music native session sync")
             val playlistItems = mutableListOf<PlaylistItem>()
             runCatching {
-                val libraryPage = YouTube.library("FEmusic_liked_playlists").getOrThrow()
+                val libraryPage = withRetry { YouTube.library("FEmusic_liked_playlists").getOrThrow() }
                 playlistItems += libraryPage.items.filterIsInstance<PlaylistItem>()
                 var continuation = libraryPage.continuation
+                val seenCont = HashSet<String>()
                 var guard = 0
-                while (!continuation.isNullOrBlank() && guard < 10) {
-                    val nextPage = YouTube.libraryContinuation(continuation).getOrNull() ?: break
+                while (!continuation.isNullOrBlank() && seenCont.add(continuation) && guard < 40) {
+                    val nextPage = withRetry { YouTube.libraryContinuation(continuation!!).getOrNull() } ?: break
                     playlistItems += nextPage.items.filterIsInstance<PlaylistItem>()
                     continuation = nextPage.continuation
                     guard++
@@ -237,13 +243,14 @@ object YouTubeMusicSync {
 
             val savedAlbums = mutableListOf<AlbumItem>()
             runCatching {
-                val albumsPage = YouTube.library("FEmusic_liked_albums").getOrNull()
+                val albumsPage = withRetry { YouTube.library("FEmusic_liked_albums").getOrNull() }
                 if (albumsPage != null) {
                     savedAlbums += albumsPage.items.filterIsInstance<AlbumItem>()
                     var albCont = albumsPage.continuation
+                    val seenAlb = HashSet<String>()
                     var guard = 0
-                    while (!albCont.isNullOrBlank() && guard < 6) {
-                        val nextAlb = YouTube.libraryContinuation(albCont).getOrNull() ?: break
+                    while (!albCont.isNullOrBlank() && seenAlb.add(albCont) && guard < 24) {
+                        val nextAlb = withRetry { YouTube.libraryContinuation(albCont!!).getOrNull() } ?: break
                         savedAlbums += nextAlb.items.filterIsInstance<AlbumItem>()
                         albCont = nextAlb.continuation
                         guard++
@@ -361,7 +368,9 @@ object YouTubeMusicSync {
                 .apply()
             Api.HomeCache.library = null
             _syncRevision.value += 1
+            OwnLibraryChanges.notifyChanged("ytm_session_sync")
             signalUiSettingsChanged()
+            DevConsoleManager.logPlaylistSync("YouTube Music session sync complete: $syncedPlaylists playlists, $syncedAlbums albums")
             status(context)
         }.onFailure { saveFailure(context, it) }
     }
@@ -396,7 +405,9 @@ object YouTubeMusicSync {
                 .apply()
             Api.HomeCache.library = null
             _syncRevision.value += 1
+            OwnLibraryChanges.notifyChanged("ytm_url_import", cleanId)
             signalUiSettingsChanged()
+            DevConsoleManager.logPlaylistSync("Imported YT playlist '$cleanId' (${tracks.size} tracks)")
             status(context)
         }.onFailure { saveFailure(context, it) }
     }
@@ -414,7 +425,7 @@ object YouTubeMusicSync {
     }
 
     private suspend fun fetchInnertubePlaylistTracks(playlistId: String, fallbackAlbum: String): List<SongsModel> {
-        val page = YouTube.playlist(playlistId).getOrNull() ?: return emptyList()
+        val page = withRetry { YouTube.playlist(playlistId).getOrNull() } ?: return emptyList()
         return collectPlaylistSongs(playlistId, page.songs, page.songsContinuation ?: page.continuation, page.playlist.title.ifBlank { fallbackAlbum })
     }
 
@@ -426,9 +437,11 @@ object YouTubeMusicSync {
     ): List<SongsModel> {
         val collected = initial.toMutableList()
         var next = initialContinuation
+        val seenContinuations = HashSet<String>()
         var guard = 0
-        while (!next.isNullOrBlank() && guard < 12) {
-            val cont = YouTube.playlistContinuation(next).getOrNull() ?: break
+        while (!next.isNullOrBlank() && seenContinuations.add(next) && guard < 50) {
+            val token = next
+            val cont = withRetry { YouTube.playlistContinuation(token).getOrNull() } ?: break
             collected += cont.songs
             next = cont.continuation
             guard++
@@ -580,10 +593,10 @@ object YouTubeMusicSync {
         }
         runCatching {
             require(isConfigured(context)) { "Sign in to YouTube Music, use Playlist URL Import, or configure Google OAuth." }
-            val token = freshToken(context)
-            val playlists = fetchAllPlaylists(token.accessToken)
+            val token = withRetry { freshToken(context) }
+            val playlists = withRetry { fetchAllPlaylists(token.accessToken) }
             playlists.forEach { playlist ->
-                val tracks = fetchPlaylistItems(token.accessToken, playlist.id)
+                val tracks = withRetry { fetchPlaylistItems(token.accessToken, playlist.id) }
                 OfflineCollectionsPref.saveCollection(
                     context = context,
                     id = "youtube_api_${playlist.id}",
@@ -602,7 +615,9 @@ object YouTubeMusicSync {
                 .apply()
             Api.HomeCache.library = null
             _syncRevision.value += 1
+            OwnLibraryChanges.notifyChanged("ytm_oauth_sync")
             signalUiSettingsChanged()
+            DevConsoleManager.logPlaylistSync("YouTube OAuth sync complete: ${playlists.size} playlists")
             status(context)
         }.onFailure { saveFailure(context, it) }
     }
@@ -746,8 +761,30 @@ object YouTubeMusicSync {
     }
 
     private fun saveFailure(context: Context, error: Throwable) {
-        prefs(context).edit().putString(LAST_ERROR, error.message.orEmpty()).putString(LAST_STATUS, "Sync error: ${error.message.orEmpty()}").apply()
+        val message = error.message.orEmpty()
+        DevConsoleManager.logPlaylistSync("YouTube sync error: $message")
+        prefs(context).edit().putString(LAST_ERROR, message).putString(LAST_STATUS, "Sync error: $message").apply()
         signalUiSettingsChanged()
+    }
+
+    private suspend inline fun <T> withRetry(
+        attempts: Int = 3,
+        crossinline block: suspend () -> T,
+    ): T {
+        var lastError: Throwable? = null
+        repeat(attempts) { attempt ->
+            try {
+                return block()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (t: Throwable) {
+                lastError = t
+                if (attempt < attempts - 1) {
+                    delay(350L * (1 shl attempt))
+                }
+            }
+        }
+        throw lastError ?: IllegalStateException("Retry exhausted")
     }
 
     private fun randomVerifier(): String = Base64.getUrlEncoder().withoutPadding().encodeToString(ByteArray(48).also(SecureRandom()::nextBytes))

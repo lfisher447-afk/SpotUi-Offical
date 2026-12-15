@@ -71,6 +71,11 @@ open class LoginWebViewClient(
                 }
             }
         }
+        val appCtx = view?.context?.applicationContext
+        val accelerated = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.maybeAccelerateSubResource(appCtx, request)
+        if (accelerated != null) {
+            return accelerated
+        }
         return super.shouldInterceptRequest(view, request)
     }
 

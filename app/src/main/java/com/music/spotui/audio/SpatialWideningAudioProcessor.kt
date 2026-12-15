@@ -4,7 +4,11 @@ import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.util.UnstableApi
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -17,24 +21,33 @@ import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * SpotUI 3D Holographic Binaural Soundstage & Advanced 8D Audio Processor (v2.5.6).
+ * SpotUI 3D Holographic Binaural Soundstage & Selectable 8D Orbit Engine (v3.5).
  *
- * Delivers an unmistakable, studio-grade out-of-head 3D & Advanced 8D soundstage over headphones,
- * Bluetooth earbuds, and stereo speakers without hollowness, bass smear, or dizzying rotation:
- * 1. Sub-110 Hz Mono-Bass Anchor keeps kick/sub punch tight and centered.
- * 2. Bold Mid/Side Soundstage Expansion + Asymmetric Haas Micro-Delay widens the stereo
- *    horizon vividly beyond the ears as [width] and [profile] increase.
+ * Delivers an unmistakable out-of-head 3D & 8D soundstage over headphones, Bluetooth earbuds,
+ * and stereo speakers without hollowness, bass smear, or clipping:
+ * 1. 2-Pole Cascaded Sub-Bass Mono Anchor keeps kick/sub punch tight and centered.
+ * 2. Vivid Mid/Side Stage Expansion + Asymmetric Haas Micro-Delay widens the stereo horizon
+ *    cleanly beyond the ears while protecting vocal focus.
  * 3. Tapped Early-Reflection Acoustic Matrix + 3-Stage Schroeder All-Pass Diffuser builds
- *    genuine physical hall/cinema/room depth scaled by [roomDelayMs] and [elevationDepth].
- * 4. Outer-Ear Pinna HRTF Contours (+concha presence ~3.2 kHz / elevation notch ~7.6 kHz)
- *    externalize instruments out in front and above the listener.
- * 5. Stationary Advanced 8D Holographic Immersion ([advanced8dEnabled] & [advanced8dDepth])
- *    adds zero-orbit 3D acoustic externalization: anchored front vocal clarity paired with an
- *    expansive upper-band stereo arc, micro-asymmetric Woodworth ITD, dual front/rear Pinna
- *    depth blending, diffused ambient enclosure, and silky harmonic air shimmer.
+ *    genuine physical room/hall/cinema envelopment.
+ * 4. Outer-Ear Pinna HRTF Contours (+concha presence ~3.2 kHz / elevation notch ~7.6 kHz /
+ *    rear-hemisphere notch ~6.4 kHz) externalize sound in front of and behind the listener.
+ * 5. Selectable 8D Motion Engine ([motionMode], [orbitSpeedHz], [advanced8dDepth]):
+ *    - [Spatial8dMotionMode.ORBIT_360]: Full 360° circular Woodworth ITD (0..0.68ms) + ILD
+ *      contralateral head-shadow LP sweep + front/rear Pinna crossfade.
+ *    - [Spatial8dMotionMode.PENDULUM_SWEEP]: Wide L <-> Center <-> R front-stage sweep.
+ *    - [Spatial8dMotionMode.HOLOGRAPHIC_STATIC]: Zero-orbit stationary 8D binaural dome.
  */
 @UnstableApi
 class SpatialWideningAudioProcessor : BaseAudioProcessor() {
+    companion object {
+        private val _liveAzimuthDeg = MutableStateFlow(0f)
+        val liveAzimuthDeg: StateFlow<Float> = _liveAzimuthDeg.asStateFlow()
+
+        private val _liveMotionMode = MutableStateFlow(Spatial8dMotionMode.ORBIT_360)
+        val liveMotionMode: StateFlow<Spatial8dMotionMode> = _liveMotionMode.asStateFlow()
+    }
+
     @Volatile var enabled: Boolean = false
     @Volatile var width: Float = 0f
     @Volatile var profile: SpatialProfile = SpatialProfile.IMMERSIVE
@@ -45,6 +58,8 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
     @Volatile var roomDelayMs: Float = 12f
     @Volatile var advanced8dEnabled: Boolean = false
     @Volatile var advanced8dDepth: Float = 0.85f
+    @Volatile var motionMode: Spatial8dMotionMode = Spatial8dMotionMode.ORBIT_360
+    @Volatile var orbitSpeedHz: Float = 0.18f
     @Volatile var elevationDepth: Float = 0.70f
     @Volatile var correlationGuard: Boolean = true
     @Volatile var azimuthSpread: Float = 1.0f
@@ -60,6 +75,8 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
     @Volatile var processedFrames: Long = 0L
         private set
     @Volatile var currentCorrelation: Float = 1f
+        private set
+    @Volatile var currentAzimuthDeg: Float = 0f
         private set
 
     private var sampleRate = 48_000
@@ -106,11 +123,19 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
     private val rearPinnaNotchL = ScalarBiquad()
     private val rearPinnaNotchR = ScalarBiquad()
 
+    // Dedicated Woodworth ITD fractional orbit ring buffers (~2.6ms..10ms @ up to 192kHz)
+    private val orbitMask = 511
+    private val orbitBufL = FloatArray(orbitMask + 1)
+    private val orbitBufR = FloatArray(orbitMask + 1)
+    private var orbitWritePos = 0
+
     // Real-time stereo correlation estimator
     private var corrLR = 0f
     private var corrPower = 1e-6f
 
-    // Stationary Advanced 8D state (no circular orbit LFO)
+    // 8D Orbit LFO & live azimuth telemetry state
+    private var orbitPhase = 0.0
+    private var telemetryEmitCounter = 0
     private var lastFilterSampleRate = 0
     private var lastFilterProfile: SpatialProfile? = null
     private var lastFilterElevation = -1f
@@ -174,12 +199,14 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
         }
 
         val isHeadphoneTarget = autoHeadphoneHrtf || headphoneCrossfeed || profile == SpatialProfile.BINAURAL_HEADPHONES
+        val activeMotion = motionMode
+        _liveMotionMode.value = activeMotion
         spatialModeLabel = when {
             monoMix -> "Mono Mix"
-            enabled && advanced8dEnabled && isHeadphoneTarget -> "Advanced 8D Binaural Stage"
-            enabled && advanced8dEnabled -> "Advanced 8D Speaker Stage"
-            enabled && isHeadphoneTarget -> "Headphone Binaural HRTF"
-            enabled -> "Speaker Stereo Stage"
+            enabled && advanced8dEnabled && isHeadphoneTarget -> "8D ${activeMotion.shortLabel} (HRTF)"
+            enabled && advanced8dEnabled -> "8D ${activeMotion.shortLabel} (Speaker)"
+            enabled && isHeadphoneTarget -> "Headphone Binaural 3D"
+            enabled -> "Speaker 3D Soundstage"
             headphoneCrossfeed -> "HRTF Crossfeed"
             else -> "Stereo Balance"
         }
@@ -191,7 +218,7 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
                     val label = if (profile.label.contains("3D", ignoreCase = true)) profile.label else "${profile.label} 3D"
                     append("$label (${(width.coerceIn(0f, 1f) * 100).roundToInt()}%)")
                     append(if (isHeadphoneTarget) " · Headphones HRTF" else " · Speaker Stage")
-                    if (advanced8dEnabled) append(" · Advanced 8D")
+                    if (advanced8dEnabled) append(" · 8D ${activeMotion.shortLabel}")
                 }
                 headphoneCrossfeed -> append("HRTF Crossfeed")
                 else -> append("Stereo balance")
@@ -336,6 +363,17 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
         return s0 + (s1 - s0) * frac
     }
 
+    private fun readOrbitInterp(buffer: FloatArray, delaySamples: Float): Float {
+        val d = delaySamples.coerceIn(0f, (orbitMask - 2).toFloat())
+        val i0 = d.toInt()
+        val frac = d - i0
+        val idx0 = (orbitWritePos - i0) and orbitMask
+        val idx1 = (orbitWritePos - i0 - 1) and orbitMask
+        val s0 = buffer[idx0]
+        val s1 = buffer[idx1]
+        return s0 + (s1 - s0) * frac
+    }
+
     private fun transform(
         rawLeft: Float,
         rawRight: Float,
@@ -393,17 +431,17 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
             r = right
             if (smoothedMix > 0.0005f) {
                 val hpFactor = smoothedHeadphoneMode.coerceIn(0f, 1f)
-                val speakerSafetyScale = 0.78f + 0.22f * hpFactor
-                val widthCurve = (0.30f + 0.70f * smoothedWidth) * smoothedMix
-                val baseIntensity = (widthCurve * profileMultiplier(profile) * speakerSafetyScale).coerceIn(0f, 1.55f)
-                // Tighter correlation floor on loudspeakers (+0.02) vs headphones (-0.15) to avoid phase cancellation
-                val corrThreshold = -0.15f + 0.17f * (1f - hpFactor)
+                val speakerSafetyScale = 0.84f + 0.16f * hpFactor
+                val widthCurve = (0.42f + 0.58f * smoothedWidth) * smoothedMix
+                val baseIntensity = (widthCurve * profileMultiplier(profile) * speakerSafetyScale).coerceIn(0f, 1.75f)
+                // Tighter correlation floor on loudspeakers (+0.02) vs headphones (-0.18) to prevent phase cancellation
+                val corrThreshold = -0.18f + 0.20f * (1f - hpFactor)
                 val corrFactor = if (correlationGuard && instantCorr < corrThreshold) {
-                    (1f + (instantCorr - corrThreshold) * (0.65f + 0.25f * (1f - hpFactor))).coerceIn(0.40f, 1f)
+                    (1f + (instantCorr - corrThreshold) * (0.60f + 0.25f * (1f - hpFactor))).coerceIn(0.42f, 1f)
                 } else {
                     1f
                 }
-                val intensity = (baseIntensity * corrFactor).coerceIn(0f, 1.55f)
+                val intensity = (baseIntensity * corrFactor).coerceIn(0f, 1.75f)
 
                 val mid = (left + right) * 0.5f
                 val side = (left - right) * 0.5f
@@ -411,20 +449,20 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
                 val lowSide = (bassLp2L - bassLp2R) * 0.5f
                 val sideHigh = side - lowSide
 
-                // 1. M/S stage expansion + Haas stereo micro-delay (gentler Haas on speakers to prevent comb filtering)
-                val haasMs = profileHaasMs(profile) * (0.35f + 0.65f * smoothedWidth)
-                val haasDelaySamples = ((haasMs / 1000f) * sr).coerceIn(1f, 240f)
+                // 1. Vivid M/S stage expansion + Haas stereo micro-delay
+                val haasMs = profileHaasMs(profile) * (0.42f + 0.58f * smoothedWidth)
+                val haasDelaySamples = ((haasMs / 1000f) * sr).coerceIn(1f, 280f)
                 val delayedHighR = readDelayInterp(delayR, haasDelaySamples) - lowMono
                 val delayedHighL = readDelayInterp(delayL, haasDelaySamples * 1.18f) - lowMono
-                val haasInject = (0.28f * intensity * (0.42f + 0.58f * hpFactor)).coerceIn(0f, 0.42f)
+                val haasInject = (0.34f * intensity * (0.48f + 0.52f * hpFactor)).coerceIn(0f, 0.48f)
 
-                val expandedSide = side + sideHigh * (intensity * 1.48f)
+                val expandedSide = side + sideHigh * (intensity * 1.74f)
                 val centerFocusBoost = profileCenterFocus(profile) * intensity.coerceAtMost(1f)
 
-                var stageL = mid * (1f + centerFocusBoost * 0.08f) + expandedSide +
-                    (lowMono - bassLp2L) * 0.50f * intensity - delayedHighR * haasInject
-                var stageR = mid * (1f + centerFocusBoost * 0.08f) - expandedSide +
-                    (lowMono - bassLp2R) * 0.50f * intensity - delayedHighL * haasInject
+                var stageL = mid * (1f + centerFocusBoost * 0.10f) + expandedSide +
+                    (lowMono - bassLp2L) * 0.58f * intensity - delayedHighR * haasInject
+                var stageR = mid * (1f + centerFocusBoost * 0.10f) - expandedSide +
+                    (lowMono - bassLp2R) * 0.58f * intensity - delayedHighL * haasInject
 
                 // Write clean high-passed stage into early-reflection ring buffer
                 val reflInL = stageL - lowMono
@@ -463,9 +501,9 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
                 airLpR += ((apOutR3 * 0.58f + earlyR * 0.42f) - airLpR) * airAlpha
 
                 val wetRoom = (profileReflectionAmount(profile) * reflectionDensity.coerceIn(0.2f, 1.5f) *
-                    (0.42f + 0.78f * smoothedElevation) * intensity * (0.72f + 0.28f * hpFactor)).coerceIn(0f, 0.68f)
-                stageL = stageL * (1f - wetRoom * 0.16f) + (airLpL * 0.76f + airLpR * 0.24f) * wetRoom
-                stageR = stageR * (1f - wetRoom * 0.16f) + (airLpR * 0.76f + airLpL * 0.24f) * wetRoom
+                    (0.48f + 0.78f * smoothedElevation) * intensity * (0.76f + 0.24f * hpFactor)).coerceIn(0f, 0.74f)
+                stageL = stageL * (1f - wetRoom * 0.14f) + (airLpL * 0.76f + airLpR * 0.24f) * wetRoom
+                stageR = stageR * (1f - wetRoom * 0.14f) + (airLpR * 0.76f + airLpL * 0.24f) * wetRoom
 
                 // 3. Outer-ear Pinna HRTF contour (full pinna notch only on headphones; speakers keep natural room pinna)
                 val conchaL = pinnaPeakL.process(stageL)
@@ -475,49 +513,117 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
                 val rearPinnaL = rearPinnaNotchL.process(conchaL)
                 val rearPinnaR = rearPinnaNotchR.process(conchaR)
 
-                val pinnaMix = (smoothedElevation * (0.60f + 0.40f * smoothedMix)).coerceIn(0f, 1f)
+                val pinnaMix = (smoothedElevation * (0.65f + 0.35f * smoothedMix)).coerceIn(0f, 1f)
                 if (pinnaMix > 0.02f) {
                     val hpTargetL = fullPinnaL * hpFactor + conchaL * (1f - hpFactor) * 0.65f + stageL * (1f - hpFactor) * 0.35f
                     val hpTargetR = fullPinnaR * hpFactor + conchaR * (1f - hpFactor) * 0.65f + stageR * (1f - hpFactor) * 0.35f
-                    stageL += (hpTargetL - stageL) * pinnaMix * 0.90f
-                    stageR += (hpTargetR - stageR) * pinnaMix * 0.90f
+                    stageL += (hpTargetL - stageL) * pinnaMix * 0.92f
+                    stageR += (hpTargetR - stageR) * pinnaMix * 0.92f
                 }
 
-                // 4. Stationary Advanced 8D Holographic Binaural Immersion (Zero dizzying orbit panning)
+                // 4. Selectable 8D Engine: 360° Smooth Orbit, Pendulum Sweep, or Holographic Static
                 if (smoothedAdvanced8d > 0.002f) {
                     val spread = azimuthSpread.coerceIn(0.4f, 1.5f)
                     val shimmer = airShimmer.coerceIn(0f, 1f)
                     val frontBias = frontRearBalance.coerceIn(0f, 1f)
                     val rearWeight = (1.15f - frontBias * 0.75f).coerceIn(0.35f, 1.15f)
-                    val holoDepth = (smoothedAdvanced8d * corrFactor * (0.55f + 0.45f * smoothedWidth)).coerceIn(0f, 1.35f)
+                    val holoDepth = (smoothedAdvanced8d * corrFactor * (0.62f + 0.38f * smoothedWidth)).coerceIn(0f, 1.45f)
+
+                    val highStageL = stageL - lowMono
+                    val highStageR = stageR - lowMono
+                    orbitBufL[orbitWritePos] = highStageL
+                    orbitBufR[orbitWritePos] = highStageR
+
+                    val activeMode = motionMode
+                    if (activeMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                        orbitPhase = (orbitPhase + (orbitSpeedHz.coerceIn(0.06f, 0.45f) / sr)) % 1.0
+                    }
+
+                    val thetaRad = when (activeMode) {
+                        Spatial8dMotionMode.ORBIT_360 -> orbitPhase * 2.0 * PI
+                        Spatial8dMotionMode.PENDULUM_SWEEP -> sin(orbitPhase * 2.0 * PI) * (PI * 0.48)
+                        Spatial8dMotionMode.HOLOGRAPHIC_STATIC -> 0.0
+                    }
+                    val azimuthDeg = ((thetaRad * 180.0 / PI).toFloat()).let { d ->
+                        val norm = ((d % 360f) + 360f) % 360f
+                        if (norm > 180f) norm - 360f else norm
+                    }
+                    currentAzimuthDeg = azimuthDeg
+                    telemetryEmitCounter++
+                    val emitStride = (sampleRate / 20).coerceAtLeast(1024)
+                    if (telemetryEmitCounter >= emitStride) {
+                        telemetryEmitCounter = 0
+                        _liveAzimuthDeg.value = azimuthDeg
+                    }
+
                     val stMid = (stageL + stageR) * 0.5f
                     val stSide = (stageL - stageR) * 0.5f
                     val stHighMid = stMid - lowMono
                     val stHighSide = stSide - (bassLp2L - bassLp2R) * 0.25f
 
-                    // Micro-asymmetric Woodworth ITD (~0.34ms L, ~0.49ms R) scaled by azimuthSpread
-                    val microItdL = readDelayInterp(reflectBufL, (0.00034f * spread * sr).coerceIn(2f, 128f))
-                    val microItdR = readDelayInterp(reflectBufR, (0.00049f * spread * sr).coerceIn(3f, 160f))
+                    if (activeMode == Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                        // Stationary holographic 8D dome (zero dizzying orbit)
+                        val microItdL = readDelayInterp(reflectBufL, (0.00038f * spread * sr).coerceIn(2f, 128f))
+                        val microItdR = readDelayInterp(reflectBufR, (0.00054f * spread * sr).coerceIn(3f, 160f))
+                        val reflGain = (0.28f * holoDepth * reflectionDensity.coerceIn(0.2f, 1.5f)).coerceAtMost(0.44f)
+                        val surroundDiffL = (airLpL * 0.64f - airLpR * 0.36f) * reflGain
+                        val surroundDiffR = (airLpR * 0.64f - airLpL * 0.36f) * reflGain
+                        val rearShadowL = (rearPinnaL - stMid) * (0.18f * rearWeight * hpFactor * holoDepth)
+                        val rearShadowR = (rearPinnaR - stMid) * (0.18f * rearWeight * hpFactor * holoDepth)
+                        val vocalFocusGain = 1f + (0.07f * (0.5f + 0.5f * frontBias) * holoDepth).coerceAtMost(0.11f)
+                        val wideSideArc = tanh((stHighSide * (1f + 0.55f * spread * holoDepth)).toDouble()).toFloat()
+                        val airHarmonicL = (microItdL - shadowL * 0.16f) * (0.14f + 0.20f * shimmer) * holoDepth
+                        val airHarmonicR = (microItdR - shadowR * 0.16f) * (0.14f + 0.20f * shimmer) * holoDepth
 
-                    // Subtle cross-channel diffuse surround envelope + dual front/rear Pinna externalization
-                    val reflGain = (0.24f * holoDepth * reflectionDensity.coerceIn(0.2f, 1.5f)).coerceAtMost(0.38f)
-                    val surroundDiffL = (airLpL * 0.62f - airLpR * 0.38f) * reflGain
-                    val surroundDiffR = (airLpR * 0.62f - airLpL * 0.38f) * reflGain
-                    val rearShadowL = (rearPinnaL - stMid) * (0.14f * rearWeight * hpFactor * holoDepth)
-                    val rearShadowR = (rearPinnaR - stMid) * (0.14f * rearWeight * hpFactor * holoDepth)
+                        stageL = lowMono + stHighMid * vocalFocusGain + wideSideArc + surroundDiffL + rearShadowL + airHarmonicL
+                        stageR = lowMono + stHighMid * vocalFocusGain - wideSideArc + surroundDiffR + rearShadowR + airHarmonicR
+                    } else {
+                        // Unmistakable Binaural 8D Orbit / Pendulum Sweep with continuous Woodworth ITD + ILD + Shadow + Rear Pinna
+                        val sweepAmount = (holoDepth * 0.72f).coerceIn(0.20f, 0.96f)
+                        val pan = (sin(thetaRad).toFloat() * spread.coerceIn(0.65f, 1.35f)).coerceIn(-1f, 1f)
+                        val frontness = cos(thetaRad).toFloat() // +1 front, -1 rear
+                        val rearFrac = ((1f - frontness) * 0.5f).coerceIn(0f, 1f) * rearWeight.coerceAtMost(1.0f)
 
-                    // Anchored center vocals + saturated upper-band M/S holographic arc + silky air shimmer
-                    val vocalFocusGain = 1f + (0.06f * (0.5f + 0.5f * frontBias) * holoDepth).coerceAtMost(0.09f)
-                    val wideSideArc = tanh((stHighSide * (1f + 0.42f * spread * holoDepth)).toDouble()).toFloat()
-                    val airHarmonicL = (microItdL - shadowL * 0.16f) * (0.12f + 0.18f * shimmer) * holoDepth
-                    val airHarmonicR = (microItdR - shadowR * 0.16f) * (0.12f + 0.18f * shimmer) * holoDepth
+                        // Woodworth spherical head interaural time delay (max ~0.68ms on far ear, 0ms on near ear)
+                        val maxItdSamples = 0.00068f * sr * sweepAmount
+                        val delaySamplesL = if (pan > 0f) (pan * maxItdSamples) + 1f else 1f
+                        val delaySamplesR = if (pan < 0f) (-pan * maxItdSamples) + 1f else 1f
+                        val itdHighL = readOrbitInterp(orbitBufL, delaySamplesL)
+                        val itdHighR = readOrbitInterp(orbitBufR, delaySamplesR)
 
-                    stageL = lowMono + stHighMid * vocalFocusGain + wideSideArc + surroundDiffL + rearShadowL + airHarmonicL
-                    stageR = lowMono + stHighMid * vocalFocusGain - wideSideArc + surroundDiffR + rearShadowR + airHarmonicR
+                        // Ear amplitude ILD + contralateral low-pass head shadow
+                        val gainL = (1f - pan * 0.46f * sweepAmount + (-pan).coerceAtLeast(0f) * 0.14f * sweepAmount).coerceIn(0.32f, 1.18f)
+                        val gainR = (1f + pan * 0.46f * sweepAmount + pan.coerceAtLeast(0f) * 0.14f * sweepAmount).coerceIn(0.32f, 1.18f)
+                        val shadowBlendL = (pan.coerceAtLeast(0f) * 0.52f * sweepAmount).coerceIn(0f, 0.58f)
+                        val shadowBlendR = ((-pan).coerceAtLeast(0f) * 0.52f * sweepAmount).coerceIn(0f, 0.58f)
+
+                        val shadowedL = itdHighL * (1f - shadowBlendL) + (shadowL - lowMono) * shadowBlendL
+                        val shadowedR = itdHighR * (1f - shadowBlendR) + (shadowR - lowMono) * shadowBlendR
+
+                        // Subtle contralateral crosstalk preserves natural stereo continuity during sweep
+                        val crossLeak = 0.14f * sweepAmount
+                        val orbL = (shadowedL * gainL + shadowedR * crossLeak * (1f - pan.coerceAtLeast(0f)))
+                        val orbR = (shadowedR * gainR + shadowedL * crossLeak * (1f - (-pan).coerceAtLeast(0f)))
+
+                        // Front <-> Rear Pinna contour & warm diffuse air enclosure
+                        val rearMorphL = (rearPinnaL - stMid) * (0.28f * rearFrac * hpFactor * sweepAmount)
+                        val rearMorphR = (rearPinnaR - stMid) * (0.28f * rearFrac * hpFactor * sweepAmount)
+                        val airDepthGain = (0.20f + 0.18f * shimmer + 0.14f * rearFrac) * sweepAmount
+                        val airEnvL = (airLpL * 0.65f + airLpR * 0.35f) * airDepthGain
+                        val airEnvR = (airLpR * 0.65f + airLpL * 0.35f) * airDepthGain
+
+                        stageL = lowMono + orbL + rearMorphL + airEnvL
+                        stageR = lowMono + orbR + rearMorphR + airEnvR
+                    }
+                } else {
+                    if (currentAzimuthDeg != 0f) {
+                        currentAzimuthDeg = 0f
+                        _liveAzimuthDeg.value = 0f
+                    }
                 }
 
                 // Makeup gain preserving perceived punch when ambient room spreads energy
-                val loudnessMakeup = 1f + intensity.coerceAtMost(1.2f) * 0.06f
+                val loudnessMakeup = 1f + intensity.coerceAtMost(1.25f) * 0.08f
                 l = stageL * loudnessMakeup
                 r = stageR * loudnessMakeup
             }
@@ -537,6 +643,7 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
         }
 
         writePos = (writePos + 1) and bufMask
+        orbitWritePos = (orbitWritePos + 1) and orbitMask
         apPos1 = (apPos1 + 1) and apMask1
         apPos2 = (apPos2 + 1) and apMask2
         apPos3 = (apPos3 + 1) and apMask3
@@ -614,21 +721,21 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
         (value.coerceIn(-1f, 1f) * Short.MAX_VALUE).roundToInt().toShort()
 
     private fun profileMultiplier(profile: SpatialProfile): Float = when (profile) {
-        SpatialProfile.STUDIO -> 0.85f
-        SpatialProfile.WIDE -> 1.28f
-        SpatialProfile.IMMERSIVE -> 1.38f
-        SpatialProfile.CINEMA -> 1.15f
-        SpatialProfile.CONCERT_HALL -> 1.24f
-        SpatialProfile.BINAURAL_HEADPHONES -> 1.34f
+        SpatialProfile.STUDIO -> 0.94f
+        SpatialProfile.WIDE -> 1.38f
+        SpatialProfile.IMMERSIVE -> 1.48f
+        SpatialProfile.CINEMA -> 1.26f
+        SpatialProfile.CONCERT_HALL -> 1.35f
+        SpatialProfile.BINAURAL_HEADPHONES -> 1.44f
     }
 
     private fun profileHaasMs(profile: SpatialProfile): Float = when (profile) {
-        SpatialProfile.STUDIO -> 0.45f
-        SpatialProfile.WIDE -> 1.15f
-        SpatialProfile.IMMERSIVE -> 1.40f
-        SpatialProfile.CINEMA -> 1.75f
-        SpatialProfile.CONCERT_HALL -> 2.15f
-        SpatialProfile.BINAURAL_HEADPHONES -> 0.72f
+        SpatialProfile.STUDIO -> 0.55f
+        SpatialProfile.WIDE -> 1.25f
+        SpatialProfile.IMMERSIVE -> 1.55f
+        SpatialProfile.CINEMA -> 1.90f
+        SpatialProfile.CONCERT_HALL -> 2.30f
+        SpatialProfile.BINAURAL_HEADPHONES -> 0.85f
     }
 
     private fun profileCenterFocus(profile: SpatialProfile): Float = when (profile) {
@@ -641,21 +748,21 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun profileReflectionAmount(profile: SpatialProfile): Float = when (profile) {
-        SpatialProfile.STUDIO -> 0.16f
-        SpatialProfile.WIDE -> 0.26f
-        SpatialProfile.IMMERSIVE -> 0.38f
-        SpatialProfile.CINEMA -> 0.48f
-        SpatialProfile.CONCERT_HALL -> 0.56f
-        SpatialProfile.BINAURAL_HEADPHONES -> 0.36f
+        SpatialProfile.STUDIO -> 0.18f
+        SpatialProfile.WIDE -> 0.30f
+        SpatialProfile.IMMERSIVE -> 0.42f
+        SpatialProfile.CINEMA -> 0.52f
+        SpatialProfile.CONCERT_HALL -> 0.60f
+        SpatialProfile.BINAURAL_HEADPHONES -> 0.40f
     }
 
     private fun profileRoomFactor(profile: SpatialProfile): Float = when (profile) {
-        SpatialProfile.STUDIO -> 0.58f
-        SpatialProfile.WIDE -> 0.92f
-        SpatialProfile.IMMERSIVE -> 1.15f
-        SpatialProfile.CINEMA -> 1.48f
-        SpatialProfile.CONCERT_HALL -> 1.85f
-        SpatialProfile.BINAURAL_HEADPHONES -> 0.82f
+        SpatialProfile.STUDIO -> 0.62f
+        SpatialProfile.WIDE -> 0.98f
+        SpatialProfile.IMMERSIVE -> 1.22f
+        SpatialProfile.CINEMA -> 1.55f
+        SpatialProfile.CONCERT_HALL -> 1.92f
+        SpatialProfile.BINAURAL_HEADPHONES -> 0.88f
     }
 
     private fun clearDelayState() {
@@ -663,10 +770,13 @@ class SpatialWideningAudioProcessor : BaseAudioProcessor() {
         delayR.fill(0f)
         reflectBufL.fill(0f)
         reflectBufR.fill(0f)
+        orbitBufL.fill(0f)
+        orbitBufR.fill(0f)
         apL1.fill(0f); apR1.fill(0f)
         apL2.fill(0f); apR2.fill(0f)
         apL3.fill(0f); apR3.fill(0f)
         writePos = 0
+        orbitWritePos = 0
         apPos1 = 0; apPos2 = 0; apPos3 = 0
         bassLp1L = 0f; bassLp2L = 0f
         bassLp1R = 0f; bassLp2R = 0f

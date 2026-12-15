@@ -217,15 +217,17 @@ dependencies {
 
 val compileBridgeDex by tasks.registering {
     group = "build"
-    description = "Compiles privileged MicBridgeDaemon.java into app/src/main/assets/ax_module/bridge.dex"
+    description = "Compiles privileged MicBridge Java sources into app/src/main/assets/ax_module/bridge.dex"
 
     val bridgeSourceDir = layout.projectDirectory.dir("src/main/bridge")
-    val bridgeJavaFile = bridgeSourceDir.file("com/spotui/bridge/MicBridgeDaemon.java")
+    val bridgeJavaTree = fileTree(bridgeSourceDir) {
+        include("**/*.java")
+    }
     val classesOutDir = layout.buildDirectory.dir("bridge/classes")
     val dexWorkDir = layout.buildDirectory.dir("bridge/dex")
     val targetAssetDex = layout.projectDirectory.file("src/main/assets/ax_module/bridge.dex")
 
-    inputs.file(bridgeJavaFile)
+    inputs.files(bridgeJavaTree)
     outputs.file(targetAssetDex)
 
     doLast {
@@ -245,17 +247,25 @@ val compileBridgeDex by tasks.registering {
         classesDir.mkdirs()
         dexDir.mkdirs()
 
+        val javaSources = bridgeJavaTree.files
+            .filter { it.isFile && it.extension == "java" }
+            .map { it.absolutePath }
+            .sorted()
+        require(javaSources.isNotEmpty()) { "No .java files found under ${bridgeSourceDir.asFile.absolutePath}" }
+
         val javacBin = File(System.getProperty("java.home"), if (isWindows) "bin/javac.exe" else "bin/javac")
             .takeIf { it.exists() }?.absolutePath ?: "javac"
 
-        val javacProc = ProcessBuilder(
+        val javacCmd = mutableListOf(
             javacBin,
             "--release", "11",
             "-Xlint:none",
             "-classpath", androidJar.absolutePath,
             "-d", classesDir.absolutePath,
-            bridgeJavaFile.asFile.absolutePath,
-        ).redirectErrorStream(true).start()
+        )
+        javacCmd.addAll(javaSources)
+
+        val javacProc = ProcessBuilder(javacCmd).redirectErrorStream(true).start()
         val javacLog = javacProc.inputStream.bufferedReader().readText()
         val javacExit = javacProc.waitFor()
         if (javacExit != 0) {

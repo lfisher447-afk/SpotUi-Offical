@@ -130,6 +130,13 @@
         </provider>
 
         <activity
+            android:name=".ui.screens.SpotifyLogin.page.SpotifyNativeWebActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="false"
+            android:label="Spotify Native WebView"
+            android:theme="@style/Theme.Spotui" />
+
+        <activity
             android:name=".ui.screens.SpotifyLogin.page.YouTubeMusicWebActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
             android:exported="false"

@@ -579,6 +579,24 @@ internal fun AuthBrowserEnginePanel(
                     activeWebView?.settings?.textZoom = desktopZoomScale
                 },
                 label = { Text("Zoom $desktopZoomScale%", fontSize = 10.sp) },
+                modifier = Modifier.height(40.dp),
+            )
+
+            var mrbeanBridgeOn by remember { mutableStateOf(org.eclipse.Mrbean.client.MrbeanNetworkSettings.webViewBridgeEnabled(context)) }
+            FilterChip(
+                selected = mrbeanBridgeOn,
+                onClick = {
+                    mrbeanBridgeOn = !mrbeanBridgeOn
+                    org.eclipse.Mrbean.client.MrbeanNetworkSettings.setWebViewBridgeEnabled(context, mrbeanBridgeOn)
+                    org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context)
+                    appendLog("MrBean Jetty HTTP/2 bridge=${if (mrbeanBridgeOn) "ON" else "OFF"}")
+                },
+                label = { Text(if (mrbeanBridgeOn) "MrBean H2" else "MrBean Off", fontSize = 10.sp) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = Color(0xFF143521),
+                    selectedLabelColor = Color(LOGIN_SPOTIFY_GREEN),
+                ),
+                modifier = Modifier.height(40.dp).testTag("browser_mrbean_toggle_chip"),
             )
         }
 

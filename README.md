@@ -14,7 +14,7 @@
 
 > **Enjoying SpotUI? Give the repository a [Star on GitHub](https://github.com/lfisher447-afk/SpotUi-Offical) — it directly boosts visibility, helps other Android audiophiles discover the project, and fuels faster releases!**
 
-**SpotUI (`com.music.spotui`) is a full-stack Kotlin & Jetpack Compose Android audio platform powered by Media3 `1.11.0`, a Multi-Tab Auth Browser Engine with persistent Bookmarks + Local URL Login Portal, Eclipse MrBean Turbo 8x HTTP/2 multi-range downloads (`1–10` concurrent tracks), embedded APK-native `yt-dlp` (`0.18.1`) + FFmpeg extraction, Stationary Advanced 8D Binaural Audio with `AudioOffloadMonitor` safety guards, a dedicated 53-Feature CODM Music-to-Mic fOxygen/AxManager Bridge v3.0 (`SpotUI-CODM-MicBridge-v3.0.zip` with Pause Silence Keep-Alive, Watchdog Supervisor, Pro DSP & Manual App Connect), a High-Accuracy Live Game Audio Translator (`Vosk 0.3.75` + `ML Kit 17.0.6` + GTX `qca` + multi-mirror Lingva + Romanized/Arabizi CODM Lexicon) coordinated directly with MicBridge, NovaAc v8 AEAD archives, and 17 modular audio/lyrics/recognition libraries.**
+**SpotUI (`com.music.spotui`) is a full-stack Kotlin & Jetpack Compose Android audio platform powered by Media3 `1.11.0`, an Eclipse MrBean (`org/eclipse/jetty` + `JettyMrbeanRuntime`) Pure WebView / Native WebView / Cookie Auth Browser Engine (`SpotifyNativeWebActivity` + persistent Bookmarks), Eclipse MrBean Turbo 8x HTTP/2 multi-range downloads (`1–10` concurrent tracks), embedded APK-native `yt-dlp` (`0.18.1`) + FFmpeg extraction, a True 8D Binaural Orbit & Holographic Soundstage DSP engine (`ORBIT_360` / `PENDULUM_SWEEP` / `HOLOGRAPHIC_STATIC` with Woodworth ITD & `AudioOffloadMonitor`), a modular 57-Feature CODM Music-to-Mic f0xygen/AxManager Bridge v3.5.0 (`SpotUI-CODM-MicBridge-v3.5.zip` with `BridgeAudioProbe`, `BridgeDspRack`, `BridgeTranslatorRelay :8766`, 6 modular `.sh` scripts & full Non-Root ADB UID 2000 + in-app companion support), a High-Accuracy Live Game Audio Translator (`AUTO_SMART`: f0xygen Relay -> MediaProjection -> Mic + `Vosk 0.3.75` + `ML Kit 17.0.6` + GTX `qca` + Lingva), real Spotify & YouTube Music Playlist Sync, a 12-Channel Redacted Logger (`Copy Logs`), NovaAc v8 AEAD archives, and a `WindowMetrics`-clamped M3 Expressive Floating Studio.**
 
 [User Guide & Highlights](#user-guide--key-features) · [What's New in v2.5.8](#whats-new-in-v258-202611280) · [Complete Library & SDK Inventory](#complete-library--sdk-inventory) · [17 Integrated Modules](#17-integrated-modules--submodules) · [Architecture](#project-architecture--module-map) · [Build & CI](#build--release-workflows) · [Permissions](#permissions-overview) · [Version History](#version-history)
 
@@ -32,15 +32,15 @@
 | **SDK Range** | `minSdk 26` (Android 8.0) · `compileSdk / targetSdk 36` (`buildToolsVersion 36.0.0`) · Hardened for **Android 17 (API 37) / One UI 9.0** |
 | **Toolchain** | Java `21` · Kotlin `2.2.0` · AGP `8.13.2` · KSP `2.2.0-2.0.2` · Hilt `2.57.1` · Compose BOM `2025.05.01` · Material 3 `1.4.0` |
 | **Media Engine** | AndroidX Media3 `1.11.0` (`ExoPlayer`, `MediaLibraryService`, `DASH`, `OkHttpDataSource`, `WorkManager`) |
-| **CODM Mic Bridge v3** | **fOxygen (`com.foxygen.manager`) / AxManager (`com.fhrz.axeron`)** `SpotUI-CODM-MicBridge-v3.0.zip` (`bridge.dex` v3.0.0, **53** engine features, Pause Silence Keep-Alive clock, `16/48 kHz` VoIP HAL priority, Watchdog auto-restart, Pro DSP + Noise Gate/AGC/Limiter, Manual App Picker, Categorized Logs + Copy) |
-| **Live Game Translator** | **Zero-Mic-Lock `AudioPlaybackCaptureConfiguration`** (`MediaProjection`) + **Vosk `0.3.75`** + **ML Kit Language ID `17.0.6`** + **7 High-Accuracy Translation Engines** (`Smart Echo Guard`, GTX `dj=1&dt=qca`, multi-mirror Lingva, 15-lang CODM/Arabizi Lexicon, 20 languages, live `MicBridgeController` sync) |
+| **CODM Mic Bridge v3.5** | **f0xygen (`com.foxygen.manager`) / AxManager (`com.fhrz.axeron`) / Non-Root ADB (UID 2000) & In-App Companion** `SpotUI-CODM-MicBridge-v3.5.zip` (`MicBridgeDaemon` v3.5.0, `BridgeAudioProbe`, `BridgeDspRack`, `BridgeTranslatorRelay :8766`, **57** engine features, 6 modular `.sh` scripts under `modules/`, Pause Silence Keep-Alive, dual Mic-Holder + Audio-Outputting probe, Manual Connect) |
+| **Live Game Translator** | **`AUTO_SMART` Capture** (`f0xygen Relay :8766` -> `AudioPlaybackCaptureConfiguration` -> Mic) + **Vosk `0.3.75`** + **ML Kit Language ID `17.0.6`** (`detectLanguageWithConfidence`) + GTX `qca` + Lingva failover + HTML entity decode + MyMemory quality filter + 15-lang CODM Lexicon |
 | **Stream Extraction** | Dual-path **InnerTube** (`MWEB`/`ANDROID_MUSIC`/90s circuit breaker + `NewPipeExtractor v0.26.3`) + **Embedded `youtubedl-android 0.18.1` + FFmpeg** (`YtDlpEngine`) + **SpotiFlac** magic-byte verification |
-| **Network Engine** | **Eclipse MrBean Turbo 8x (`org.eclipse.Mrbean.*`)** (`32`-socket HTTP/2 `ConnectionPool` / `128` dispatcher, up to `8` `206` `FileChannel` slices, `64 KiB – 1 MiB` I/O buffers, `1–10` concurrent tracks) |
-| **Audio DSP Engine** | **Stationary Advanced 8D Soundstage** (zero orbit, Woodworth HRTF + Pinna filter + Schroeder Tank, `SpatialSoundstagePresets`) + **Harmonic & Dynamics Processor** + **7-Band EQ & Custom JSON Slots** + **`AudioOffloadMonitor`** |
+| **Auth & MrBean Jetty** | **Eclipse MrBean (`JettyMrbeanRuntime` + 52 `/org/eclipse/jetty/**` assets)** + **Turbo 8x HTTP/2 (`ConnectionPool` 32 / `128` dispatcher)** · Pure WebView (`AuthBrowserEnginePanel`), `SpotifyNativeWebActivity` & Cookie Import (`sp_dc`) |
+| **Audio DSP Engine** | **True 8D Binaural Soundstage** (`ORBIT_360` / `PENDULUM_SWEEP` / `HOLOGRAPHIC_STATIC`, `0.06–0.45 Hz`, Woodworth ITD, M/S + Haas + Schroeder reverb, live `liveAzimuthDeg`) + **Harmonic & Dynamics Processor** + **7-Band EQ & Custom JSON Slots** + **`AudioOffloadMonitor`** |
 | **Auto-Updater** | MrBean Multi-Range APK Transfer + SHA-256 Verification + Native **Android `PackageInstaller` Session API** (`UpdateInstallReceiver`) |
 | **Module Suite** | **17** integrated SpotUI modules (**10** `modules/app/libs` submodules + **7** core engine/UI modules) hot-configurable in **Settings -> System** |
 | **Archive Engine** | **NovaAc v8** Multi-MB/s Single-Pass Streaming (`Fast`: 4 MiB I/O · 2 MiB AEAD · Zero-Deflate) |
-| **Diagnostics** | `DevConsoleManager` 8-Channel Telemetry (`2,000`-entry ring buffer) · `PlaybackDiagnosticsEngine` · `MicBridgeController` 320-entry categorized IPC logs · **21-Point** Health Scanner |
+| **Diagnostics** | `DevConsoleManager` **12-Channel** Token/Cookie-Redacted Telemetry (`1,500`-entry ring buffer + `Copy Logs`) · `PlaybackDiagnosticsEngine` · `MicBridgeController` 320-entry categorized IPC logs · **21-Point** Health Scanner |
 | **Repository** | [lfisher447-afk/SpotUi-Offical](https://github.com/lfisher447-afk/SpotUi-Offical) |
 | **License & Trademarks** | See `LICENSE`. Spotify is a trademark of Spotify AB; users and developers are responsible for respecting provider terms and local law. |
 
@@ -48,51 +48,53 @@
 
 ## User Guide & Key Features
 
-### Getting Signed In (Auth Browser Engine, Local URL Portal, OAuth PKCE & Multi-Platform Sync)
-1. **5-Method SpotUI Auth Studio (`ui/screens/SpotifyLogin/{page,module,helper}/` + `:spotify` `Spotify.kt`)**:
-   - **Full Multi-Tab Auth Browser Engine (`AuthBrowserEnginePanel` + `LoginBrowserBookmarkStore`)**: Built-in Chromium browser engine inside SpotUI featuring multi-tab browsing, SSO popup tab spawning (`onCreateWindow`), editable **Omnibox URL / Search Bar**, Back / Forward / Reload / Home navigation, **Find-in-Page**, Zoom (`85% / 100% / 115%`), **User-Agent switcher** (`Desktop Chrome`, `Mobile Chrome`, `System`), **Incognito Mode**, browsing history, live **Cookie & Session Inspector** (`sp_dc`, `sp_key`, YTM `SAPISID`, Deezer `arl`), and persistent **Bookmarks** (1-tap star, pinned quick-bar, folder filters, custom CRUD, JSON import/export).
-   - **Local URL Portal (`LocalLoginWebServer`)**: Embedded HTTP/1.1 `ServerSocket` portal (`http://127.0.0.1:8765/`) with optional Wi-Fi LAN mode for desktop-assisted sign-in across Spotify, YouTube Music, and Deezer ARL.
-   - **Chrome Custom Tabs, Official OAuth PKCE & Direct Token Studio**: One-tap Chrome Tab sign-in with smart clipboard detection, loopback OAuth 2.0 PKCE (`http://127.0.0.1/callback`), and direct `sp_dc` / Cookie-Editor JSON / YTM / ARL import.
-2. **YouTube Music Library Sync, Exact URL Playback & Dual-Path Stream Extraction** (`YouTubeMusicSync` + `YtDlpEngine`):
-   - **Zero-Config Signed-In Session Sync**: Sign in via Local URL Portal, Auth Browser Engine, or `YouTubeMusicWebActivity` to sync playlists, **Liked Music (`LM`)**, and saved albums directly into your Library & Album tabs.
-   - **Resilient InnerTube + Embedded APK-Native `yt-dlp`**: Combines InnerTube (`MWEB`, `ANDROID_MUSIC`, `2026` presets, 90s per-client circuit breakers, HTTP 429/5xx backoff, HTML `VISITOR_DATA` fallback) and `NewPipeExtractor` with an embedded on-device **`youtubedl-android 0.18.1` + FFmpeg** runtime (`YtDlpEngine`), plus exact 11-character YouTube/Shorts/Music URL alternative-stream routing.
-3. **Lossless Mirrors & SpotFlac Verification (`SpotiFlac.verifyLosslessPipeline()`)**:
-   - Configure **Lossless Provider Priority**, **Solo Primary Mode**, SpotFlac magic-signature verification (`fLaC` / `ftyp` / `<MPD>`), Deezer ARL Blowfish decryption, custom mirror ping, DoH presets, rotating proxies, and PoToken toggles.
+### Getting Signed In (Eclipse MrBean Jetty, Pure WebView / Native WebView & Cookie Auth)
+1. **Focused 3-Mode SpotUI Auth Studio (`ui/screens/SpotifyLogin/{page,module,helper,webview}/` + `org.eclipse.Mrbean.jetty.JettyMrbeanRuntime`)**:
+   - **Eclipse MrBean Jetty Runtime (`JettyMrbeanRuntime` + 52 `/org/eclipse/jetty/**` assets)**: Bundles authentic Eclipse Jetty MBean descriptors, MIME types (`mime.properties`), character-encoding tables (`encoding.properties`), HTTP/WebView UA profiles (`useragents`), and live sub-resource acceleration integrated directly into `WebViewKit`, `LoginWebViewClient`, `AuthWebStudioEngine`, `AuthBrowserEnginePanel`, and `SpotifyNativeWebActivity`.
+   - **Pure WebView & Native WebView Sign-In (`SpotifyNativeWebActivity` & `AuthBrowserEnginePanel`)**: Built-in Chromium Auth Browser Engine with multi-tab SSO popup spawning (`onCreateWindow`), editable **Omnibox URL / Search Bar**, Find-in-Page, User-Agent profiles (`Desktop`, `Mobile`, `System`), Incognito mode, browsing history, live Cookie/Session Inspector, persistent Bookmarks, and instant capture into `Spotify.kt` / `SpotifyAuth`.
+   - **Direct Cookie (`sp_dc` / JSON) & Multi-Platform Playlist Sync (`SpotifySync` / `SpotifyPendingWrites` + `YouTubeMusicSync`)**: Import `sp_dc` / Cookie-Editor JSON / YTM cookies / Deezer `arl` directly; flush pending Spotify saves/playlist writes (`SpotifyPendingWrites.flushPendingWrites`), verify/sync Spotify playlists & Liked Songs, and run resilient retry-backed YouTube Music playlist sync & inline playlist URL/ID imports (`YouTubeMusicSync.importPlaylistUrl` + `OwnLibraryChanges`).
+2. **Stream Extraction & Lossless Mirrors (`YtDlpEngine`, `InnerTube`, `SpotiFlac`)**:
+   - **Resilient InnerTube + Embedded APK-Native `yt-dlp`**: Combines InnerTube (`MWEB`, `ANDROID_MUSIC`, `2026` presets, 90s per-client circuit breakers, HTTP 429/5xx backoff, HTML `VISITOR_DATA` fallback) and `NewPipeExtractor` with an embedded on-device **`youtubedl-android 0.18.1` + FFmpeg** runtime (`YtDlpEngine`), plus exact 11-character YouTube/Shorts/Music URL routing.
+   - **Lossless Mirrors & SpotFlac Verification (`SpotiFlac.verifyLosslessPipeline()`)**: Configure **Lossless Provider Priority**, **Solo Primary Mode**, SpotFlac magic-signature verification (`fLaC` / `ftyp` / `<MPD>`), Deezer ARL Blowfish decryption, custom mirror ping, DoH presets, rotating proxies, and PoToken toggles.
 
-### Playing, CODM Music-to-Mic Bridge v3, Pro Audio DSP & Live Game Translation
-- **Organized 7-Tab Settings Studio**: Luminous Material 3 Expressive surfaces with adaptive phone chips / tablet `NavigationRail` (`Style`, `Audio`, `Bridge`, `Translate`, `Turbo`, `System`, `All`), fuzzy search + Quick Jump chips, Winter Noel countdown, custom adaptive launcher artwork, tactile `SoundPool` UI chimes, and `EqualizerProfileStore` JSON slots.
-- **CODM & fOxygen Music-to-Mic Bridge v3 (`Settings -> Bridge` & `SpotUI-CODM-MicBridge-v3.0.zip`)**:
-  - Exports an upgraded **fOxygen (`com.foxygen.manager`) / AxManager (`com.fhrz.axeron`)** plugin (`bridge.dex` v3.0.0) with a background **Watchdog Supervisor** so the daemon stays alive across matches and reboots, plus a 4-tab WebUI (`Dashboard`, `Pro DSP (53)`, `Manual App`, `Logs & Copy`).
-  - **Fixes Pause Mic Drops**: Pumps low-level TPDF-dithered keep-alive frames (`keepalive_silence`) across `r_submix` whenever SpotUI pauses so CODM squad voice never starves or drops the virtual mic HAL.
-  - **Only-When-Mic-Requested + Voice Mixing**: Detects `RECORD_AUDIO` / active capture consumers in CODM/PUBG/Discord/any app without locking the mic at idle, mixes your hardware voice mic with live music (`mic_gain`), auto-ducks music while you speak, ignores VoIP audio-focus steals, and includes **53 configurable engine & DSP parameters** (HPF, LPF, Noise Gate, Voice AGC, Soft Limiter, Presence Boost, Self-Healing Policy Auto-Recover).
-  - **Manual Connect & Installed App Selector**: Manually bind to any installed or custom app package (`CODM Global/Garena`, `PUBG`, `Discord`, or Play-compliant app picker), override host/port (`127.0.0.1:8765`), or copy the manual shell launch command, plus filterable categorized daemon logs (`ALL`, `HAL`, `DSP`, `WATCHER`, `IPC`, `WARN`, `ERR`) with **1-Tap Copy Logs**.
-- **Stationary Advanced 8D, Harmonic/Dynamics & `AudioOffloadMonitor`**: Zero-orbit stationary 8D holographic externalization (`SpatialSoundstagePresets`), soft-knee compressor & warm saturation (`HarmonicAndDynamicsProcessor` with live peak/RMS/gain-reduction telemetry), automatic offload bypass guards during capture/VoIP/DSP/speed changes, DJ Crossfade curves, Finish-Track Sleep timer, Speed/Pitch presets, and per-track Timestamp Bookmarks (`PlaybackAutomationManager`).
-- **Independent In-App Volume (`0–100%`)**: Adjusts internal ExoPlayer PCM gain smoothly without modifying Android system OS media volume.
-- **Home Screen Widgets & Background Mini-Notification**: Add the `2x2` Compact or `4x2` Expanded Glance widgets (`SpotuiCompactWidgetReceiver` / `SpotuiExpandedWidgetReceiver`), connect via **Android Auto**, or enable the broadcast-only Exit Play/Pause Mini-Notification (`ExitPlaybackControlReceiver`).
-- **High-Accuracy Live Game Audio Voice Translator & Accessibility Floater Studio (`MediaAccessibilityService` + `GameVoiceTranslatorEngine`)**:
-  - Uses Jetpack Compose Material 3 Expressive (`TYPE_ACCESSIBILITY_OVERLAY`) + `layout_mini_player.xml` with pinned quick-tabs (`Player`, `Queue`, `EQ`, `3D`, `Tools`, `Translate`), collapsible sidebar rail, corner-drag resizing, edge-docking, and `0–100%` In-App Volume.
-  - **Accuracy Overhaul & Bridge Sync**: Fixes `"und"` language misdetection, upgrades Google GTX (`dj=1&dt=qca`), rejects untranslated echoes (`Smart Echo Guard`), fails over across multiple Lingva mirrors, cleans Vosk/SpeechRecognizer stutters, expands `GamingCalloutLexicon` across 15 gaming languages (including Arabizi/Romanized hints) & 20 selector languages, and auto-unlocks/syncs directly with active `MicBridgeController` CODM/game sessions.
+### Playing, CODM f0xygen Bridge v3.5, True 8D DSP & Live Game Translation
+- **Organized Settings Studio (`Audio`, `Bridge`, `Translate`, `Turbo`, `System`, `Style`, `All`)**: Luminous Material 3 Expressive surfaces with adaptive phone chips / tablet `NavigationRail`, fuzzy search + Quick Jump chips, live telemetry status pills (`DSP: True 8D On`, `f0xygen: Live/Armed/Standby/v3.5`), custom adaptive launcher artwork, tactile `SoundPool` UI chimes, and `EqualizerProfileStore` JSON slots.
+- **CODM & f0xygen Music-to-Mic Bridge v3.5.0 (`Settings -> Bridge` & `SpotUI-CODM-MicBridge-v3.5.zip`)**:
+  - Modularized Java daemon (`MicBridgeDaemon` v3.5.0, `BridgeAudioProbe`, `BridgeDspRack`, `BridgeTranslatorRelay :8766`) plus **6 POSIX `.sh` modules** under `ax_module/modules/` (`env_detect.sh`, `probe_audio.sh`, `ipc_ctl.sh`, `watchdog.sh`, `export_logs.sh`, `nonroot_adb_setup.sh`) and a 4-tab WebUI.
+  - **Full Non-Root & Root Support**: Runs across **Non-Root ADB (`shizuku`/ADB UID `2000` via `nonroot_adb_setup.sh`)**, in-app Companion Fallback (AudioFocus + MediaSession + `AudioRecordingConfiguration` watcher when daemon is offline), f0xygen (`com.foxygen.manager`), AxManager (`com.fhrz.axeron`), KernelSU, and Magisk.
+  - **Fixes Pause Mic Drops & Dual Audio Probe**: Pumps low-level TPDF-dithered `keepalive_silence` frames across `r_submix` on pause so CODM squad voice never starves, monitors both **Mic Held By** (which app opened `RECORD_AUDIO` / `MODE_IN_COMMUNICATION`) and **Actual Audio Outputting?** (real RMS / active playback track telemetry), exposes **57 configurable engine & DSP variables**, supports **1-Tap Manual CODM** connect + installed app picker, and streams `16 kHz` mono PCM to the Translator over `127.0.0.1:8766`.
+- **True 8D Binaural Soundstage, Harmonic/Dynamics & `AudioOffloadMonitor`**:
+  - Select between **`360° Smooth Orbit` (`ORBIT_360`)**, **`Pendulum Stage Sweep` (`PENDULUM_SWEEP`)**, and **`Holographic Static` (`HOLOGRAPHIC_STATIC`)** with adjustable orbit speed (`0.06–0.45 Hz`), real Woodworth spherical-head ITD (`0..0.68 ms`), pinna filtering, M/S + Haas + Schroeder reverb, live `liveAzimuthDeg` radar canvas feedback, soft-knee compressor/warm saturation (`HarmonicAndDynamicsProcessor`), and automatic `AudioOffloadMonitor` bypass guards.
+- **Independent In-App Volume (`0–100%`) & `WindowMetrics`-Clamped Floating Studio (`MediaAccessibilityService`)**:
+  - Adjusts internal ExoPlayer PCM gain without mutating OS media volume.
+  - Jetpack Compose Material 3 Expressive Floating Studio (`TYPE_ACCESSIBILITY_OVERLAY`) with responsive `BoxWithConstraints` header, pinned quick-tabs (`Player`, `Queue`, `EQ`, `3D`, `Tools`, game/capture-unlocked `Translate`), corner-drag resizing, `WindowMetrics` + `WindowInsets` (`systemBars | displayCutout`) safe-bounds clamping across rotations/foldables, and haptic feedback.
+- **High-Accuracy Live Game Audio Voice Translator (`GameVoiceTranslatorEngine` + `MultiEngineTranslationRouter`)**:
+  - **`AUTO_SMART` Capture Pipeline**: Automatically prioritizes **f0xygen PCM Relay (`127.0.0.1:8766`)** -> **MediaProjection (`AudioPlaybackCaptureConfiguration`)** -> Mic fallback without hijacking squad mic.
+  - **Confidence-Gated Accuracy**: Uses `TranslationApi.detectLanguageWithConfidence`, GTX `dj=1&dt=qca` spellcheck, multi-mirror Lingva failover, HTML entity decoding, MyMemory synthetic-warning quality filtering, ASR stutter scrubbing, and a 15-language CODM/Arabizi `GamingCalloutLexicon`.
+- **Home Screen Widgets & Background Mini-Notification**: `2x2` Compact & `4x2` Expanded Glance widgets, **Android Auto**, and broadcast-only Exit Play/Pause Mini-Notification.
 
 ### Downloading & Managing Offline Libraries
-- **Turbo 8x Multi-Track Downloads (`1–10` Songs Simultaneously, `5` Default)**: Adjust active concurrency (`1–10` tracks), parallel HTTP `206` range workers (`1–8` slices kicking in for files >= 512 KiB), and `64 KiB – 1 MiB` (`512 KiB` default) I/O buffers live in **Downloads** or **Settings -> Downloads & MrBean Network**, backed by a `32`-socket keep-alive pool (`128` max requests) and live current/peak MB/s tracking.
-- **Public Music Export (`Music/spotui/`)**: Automatically or manually exports downloaded tracks (FLAC, M4A, Opus, WebM, MP3) via zero-permission `MediaStore` into `Music/spotui/` with **Verify & Repair** container sniffing and local offline playback.
-- **NovaAc v8 Encrypted Archives**: Export playlists or liked songs to tamper-proof Header-Bound AEAD `.novaac` archives with Fast Mode single-pass 4 MiB streaming (`Deflater.NO_COMPRESSION` for compressed audio).
+- **Turbo 8x Multi-Track Downloads (`1–10` Songs Simultaneously, `5` Default)**: Adjust active concurrency (`1–10` tracks), parallel HTTP `206` range workers (`1–8` slices kicking in for files >= 512 KiB), and `64 KiB – 1 MiB` (`512 KiB` default) I/O buffers backed by a `32`-socket keep-alive pool (`128` max requests) and live current/peak MB/s tracking.
+- **Public Music Export (`Music/spotui/`) & NovaAc v8**: Zero-permission `MediaStore` export into `Music/spotui/` with **Verify & Repair** container sniffing, plus tamper-proof Header-Bound AEAD `.novaac` archives (`4 MiB` I/O Fast Mode).
 
 ### In-App Automatic Updates
-- Go to **Settings -> System -> Updates -> Check for Updates** (or wait for the startup **UpdatePrompt**).
-- Toggle **Auto-download updates in-app** to stream the GitHub Release APK directly inside SpotUI via **MrBean HTTP/2 multi-range slices**, inspect live MB/s + ETA + SHA-256 verification, keep a backup copy in `Downloads/SpotUI/`, and install in-place via Android's native **`PackageInstaller` Session API** (with a one-time *Allow from this source* grant and explicit **System Fallback** option if restricted by an OEM).
+- Go to **Settings -> System -> Updates -> Check for Updates** (or wait for startup **UpdatePrompt**).
+- Stream GitHub Release APKs directly via **MrBean HTTP/2 multi-range slices**, verify SHA-256 + signing key metadata, and install in-place via Android's **`PackageInstaller` Session API**.
 
 ---
 
 ## What's New in v2.5.8 (`202611280`)
 
-1. **CODM & fOxygen Music-to-Mic Bridge v3.0 (`bridge.dex` + `SpotUI-CODM-MicBridge-v3.0.zip`)**:
-   - Solved pause-drops-mic `r_submix` starvation via a continuous **Pause Silence Keep-Alive Clock**, prioritized `16 kHz / 48 kHz` VoIP HAL clocks for Call of Duty: Mobile, added **53 live-configurable engine & DSP variables** (Noise Gate, Voice AGC, High/Low-Pass EQ, Duck Depth, Presence Boost, Soft Limiter, Self-Healing Policy Auto-Recover, Dual-Render Monitor), added a background **Watchdog Supervisor** in `service.sh` so the daemon stays alive, and rebuilt the fOxygen WebUI into 4 dedicated tabs.
-   - Added **Manual Connect & Installed App Selector** in both Kotlin UI and WebUI (`MANUAL_CONNECT`, `LIST_PACKAGES`, Play-compliant `<queries>`, custom host/port, copyable start shell script) plus categorized 320-entry daemon logs (`ALL`/`HAL`/`DSP`/`WATCHER`/`IPC`/`WARN`/`ERR`) with **1-Tap Copy Logs** into Android clipboard.
-2. **Translator Accuracy & CODM Bridge Coordination Overhaul**:
-   - Fixed `"und"` -> `"en"` language ID failures, upgraded Google GTX requests with spellcheck/auto-correct (`dj=1&dt=qca`), introduced **Smart Echo Guard** + multi-mirror Lingva failover, scrubbed ASR stutters/fillers, expanded CODM/BR slang & Romanized Arabizi support across 15 lexicon languages / 20 selector languages, and linked `GameTranslatorEngine` directly to `MicBridgeController` live & manual game state.
-3. **Organized 7-Tab Settings Studio & CI Build-Number Automation**:
-   - Promoted CODM & fOxygen Mic Bridge to its own dedicated **`Bridge`** tab (`Style`, `Audio`, `Bridge`, `Translate`, `Turbo`, `System`, `All`) with responsive `FlowRow` phone pills and auto-incrementing CI `versionCode` in `.github/workflows/release-apk.yml`.
+1. **f0xygen & CODM Mic Bridge v3.5.0 (`MicBridgeDaemon`, `BridgeAudioProbe`, `BridgeDspRack`, `BridgeTranslatorRelay` + 6 `.sh` Modules)**:
+   - Modularized Java bridge (`app/src/main/bridge/com/spotui/bridge/`) compiled into `bridge.dex` v3.5.0 with **57 live engine & DSP parameters** and 6 POSIX `.sh` scripts under `ax_module/modules/` (`env_detect.sh`, `probe_audio.sh`, `ipc_ctl.sh`, `watchdog.sh`, `export_logs.sh`, `nonroot_adb_setup.sh`).
+   - Added full **Non-Root ADB (`UID 2000`) & In-App Companion** execution support, dual **Mic Held By + Actual Audio Outputting?** telemetry, 1-Tap **Manual CODM** override & app picker, background **Watchdog Supervisor**, and a `16 kHz` PCM **Translator TCP Relay (`127.0.0.1:8766`)**.
+2. **True 8D Binaural Orbit & Holographic DSP + Responsive Floating Studio**:
+   - Upgraded `SpatialWideningAudioProcessor` with selectable `ORBIT_360`, `PENDULUM_SWEEP`, and `HOLOGRAPHIC_STATIC` motion modes, `0.06–0.45 Hz` speed slider, Woodworth ITD, M/S + Haas + Schroeder reverb, and live `liveAzimuthDeg` radar visualizations in both Settings and the Floating Studio (`FloaterSpatial8dOrbitRadarCanvas`).
+   - Overhauled `MediaAccessibilityService` & `FloaterComposeContent` with `WindowMetrics` + `displayCutout` safe-bounds clamping, responsive `BoxWithConstraints` header bars, live 8D/f0xygen status chips, Manual CODM & Probe buttons, and f0xygen relay status in `Translate`.
+3. **Eclipse MrBean (`org/eclipse/jetty`) + Pure WebView / Cookie Auth, Accurate Translator, Playlist Sync & 12-Channel Logger**:
+   - Embedded 52 `/org/eclipse/jetty/**` assets + `JettyMrbeanRuntime` into SpotUI's WebView / Native WebView (`SpotifyNativeWebActivity`) and Cookie login flows.
+   - Upgraded `GameVoiceTranslatorEngine` (`AUTO_SMART` `f0xygen Relay -> MediaProjection -> Mic`) & `MultiEngineTranslationRouter` (confidence-gated detection, GTX `qca`, HTML entity decoding, MyMemory quality filtering).
+   - Upgraded `YouTubeMusicSync` (`withRetry` backoff, cycle-safe playlist traversal, `OwnLibraryChanges`) & Settings **Spotify + YTM Native Playlist Sync** card (`SpotifyPendingWrites` flush + inline URL import), plus a **12-channel** redacted `DevConsoleManager` logger with 1-tap `Copy Logs`.
 
 ### Earlier v2.5.7 Highlights (`202611270`)
 
@@ -226,44 +228,34 @@ All versions below are defined directly in `gradle/libs.versions.toml` and `app/
 ```text
 SpotUi-Offical/
 ├── app/                                      # Main Android application module (:app)
+│   ├── src/main/bridge/com/spotui/bridge/    # Modular bridge Java daemon compiled to bridge.dex v3.5.0:
+│   │                                         # MicBridgeDaemon, BridgeAudioProbe, BridgeDspRack, BridgeTranslatorRelay (:8766)
+│   ├── src/main/assets/
+│   │   ├── ax_module/                        # SpotUI-CODM-MicBridge-v3.5.zip source (module.prop, service.sh, action.sh, webroot/)
+│   │   │   └── modules/                      # 6 POSIX .sh scripts (env_detect, probe_audio, ipc_ctl, watchdog, export_logs, nonroot_adb_setup)
+│   │   └── org/eclipse/jetty/                # 52 Eclipse Jetty MBean, MIME, Encoding, UA & HTTP assets (Eclipse MrBean)
 │   ├── src/main/java/com/music/spotui/
-│   │   ├── accessibility/                    # MediaAccessibilityService (Compose M3 Expressive Floater Studio, corner resize & haptics),
-│   │   │                                     # GameTranslatorEngine (Game detection + Auto-Detect→English Top-Left Bubble),
-│   │   │                                     # FloaterComposeContent, FloaterPanels, FloaterUiState, OverlayLifecycleOwner
-│   │   ├── audio/                            # SpatialWideningAudioProcessor (v2 Haas/Early Reflections/HRTF/Schroeder/8D),
-│   │   │                                     # SpotuiDspAudioProcessor, CrossfadeFilterAudioProcessor, EqPresetCatalog,
-│   │   │                                     # BiquadFilter, AudioEffectController, BluetoothAudioInspector, UiSoundEngine
+│   │   ├── accessibility/                    # MediaAccessibilityService (WindowMetrics-clamped M3 Floater Studio, corner resize & haptics),
+│   │   │                                     # GameTranslatorEngine, FloaterComposeContent, FloaterPanels, FloaterUiState, OverlayLifecycleOwner
+│   │   ├── audio/                            # SpatialWideningAudioProcessor (True 8D ORBIT_360 / PENDULUM_SWEEP / HOLOGRAPHIC_STATIC + Woodworth ITD),
+│   │   │                                     # SpotuiDspAudioProcessor, HarmonicAndDynamicsProcessor, AudioOffloadMonitor, EqPresetCatalog, BiquadFilter
 │   │   ├── data/
-│   │   │   ├── api/                          # Api, ModuleLibsBridge (all 17 modules), LyricsApi (HTTP/2 pool),
-│   │   │   │                                 # SpotifySession, SpotifySync, TranslationApi (ML Kit), DeepLinkHandler
+│   │   │   ├── api/                          # Api, ModuleLibsBridge (all 17 modules), LyricsApi, SpotifySync, SpotifyPendingWrites, TranslationApi
+│   │   │   ├── bridge/                       # MicBridgeController (IPC + in-app non-root fallback), AxModulePackager (v3.5 zip builder)
 │   │   │   ├── export/                       # NovaAcExportManager (single-pass 4 MiB / 2 MiB AEAD streaming)
-│   │   │   ├── preferences/                  # SettingsPref, ModuleAndExperiencePref (SpotuiModuleId), DownloadPref,
-│   │   │   │                                 # OfflineCollectionsPref
-│   │   │   ├── update/                       # UpdateChecker (HTTP/2 GitHub release + .sha256 metadata),
-│   │   │   │                                 # UpdateDownloader (MrBean multi-range + PackageInstaller Session API),
-│   │   │   │                                 # UpdateInstallReceiver (BroadcastReceiver for session commit callbacks)
-│   │   │   └── youtube/                      # YouTubeMusicSync (Playlists / Liked Music / Albums + OAuth PKCE via HTTP/2)
-│   │   ├── deezer/                           # Direct Deezer ARL Blowfish lossless resolver & HTTP/2 client
-│   │   ├── di/                               # Hilt DI modules & SongPlayer / SpotifyWebPlayer orchestration
-│   │   ├── engine/                           # YtDlpEngine (youtubedl-android 0.18.1 + FFmpeg), PlaybackController,
-│   │   │                                     # MediaNotificationAdapter, AudioFeaturesClient, AdBlockManager, TrueShuffleEngine
+│   │   │   ├── preferences/                  # SettingsPref, ProAudioPreferences, ModuleAndExperiencePref, DownloadPref
+│   │   │   ├── update/                       # UpdateChecker, UpdateDownloader (MrBean multi-range + PackageInstaller), UpdateInstallReceiver
+│   │   │   └── youtube/                      # YouTubeMusicSync (retry backoff, cycle-safe traversal, URL quick import & OAuth PKCE)
+│   │   ├── translator/                       # GameVoiceTranslatorEngine (AUTO_SMART f0xygen Relay -> MediaProjection -> Mic),
+│   │   │                                     # MultiEngineTranslationRouter (GTX qca + Lingva + MyMemory quality filter), GamingCalloutLexicon
 │   │   ├── ui/
-│   │   │   ├── components/                   # PatchNotesDialog, UpdatePrompt, LiveLocationClockCard, SavedInSheet
 │   │   │   ├── navigation/                   # AdaptiveNavigation (BottomBar / Rail / TopTabs / Sidebar), Routes, MyNavHost
-│   │   │   ├── notification/                 # PlaybackService (MediaLibraryService), ExitPlaybackControlReceiver
-│   │   │   ├── screens/
-│   │   │   │   ├── SpotifyLogin/page/        # SpotifyLoginScreen (Sync All), YouTubeMusicWebActivity, DeezerLoginActivity
-│   │   │   │   ├── SpotifyLogin/module/      # SpotifyWebViewAdapter (shield/engine), SpotifyLoginPipeline, SpotifyHashRecovery
-│   │   │   │   ├── SpotifyLogin/helper/      # SpotifyLoginHelpers (credential extractors & session helpers)
-│   │   │   │   └── ...                       # Home, Search, Library, Downloads, Player (+ NewPlayerLayout), Settings, UpdateRoadmap, DevConsole
-│   │   │   └── theme/                        # Material 3 expressive Color, Typography (system SansSerif), ThemePreferences
-│   │   ├── util/                             # DevConsoleManager (8 channels / 2,000 entries), SystemHealthChecker (21 checks),
-│   │   │                                     # ArtworkHelper, BackupHelper
-│   │   └── widget/                           # Glance 2x2 & 4x2 Home Screen Widgets + WidgetKeyRelay
-│   ├── src/main/java/org/eclipse/Mrbean/     # Embedded Eclipse MrBean HTTP/2, WebSocket, Multi-Range Download & NovaAc Engine
-│   │   └── client/                           # MrbeanDownloadClient (32-pool / 128-dispatcher / 8x 206 slicer / peak MB/s),
-│   │                                         # MrbeanMediaDataSource, MrbeanNetworkSettings (1–10 concurrency & 64–1024 KB buffer),
-│   │                                         # MrbeanNovaAcController
+│   │   │   ├── screens/SpotifyLogin/         # Focused WebView / Native WebView (SpotifyNativeWebActivity) & Cookie Auth flow
+│   │   │   └── screens/                      # Home, Search, Library, Downloads, Player, Settings (5-tab/rail), DevConsole
+│   │   └── util/                             # DevConsoleManager (12 redacted channels, 1,500 entries, Copy Logs), SystemHealthChecker
+│   ├── src/main/java/org/eclipse/Mrbean/     # Embedded Eclipse MrBean HTTP/2, Multi-Range Download, NovaAc & Jetty Runtime
+│   │   ├── client/                           # MrbeanDownloadClient, MrbeanMediaDataSource, MrbeanNetworkSettings, MrbeanNovaAcController
+│   │   └── jetty/                            # JettyMrbeanRuntime (52 /org/eclipse/jetty/** asset loader, MBean/MIME/UA/HTTP accelerator)
 │   └── src/main/res/xml/                     # accessibility_service_config.xml, adaptive icon & widget configs
 ├── spotify/ & innertube/                     # Core root Gradle modules (:spotify, :innertube)
 ├── modules/app/libs/                         # Extended submodule suite (betterlyrics, kugou, lastfm, lrclib,
@@ -326,7 +318,7 @@ SpotUI adheres to least-privilege and Google Play Creator Program compliant Andr
 
 | Version | Code | Highlights |
 | :--- | :--- | :--- |
-| **v2.5.8** | `202611280` | **CODM & fOxygen Mic Bridge v3.0 (53 Features), Pause Silence Keep-Alive, Watchdog Supervisor, Manual App Picker, Categorized Logs & High-Accuracy Game Translator**: Solved pause-drops-mic `r_submix` starvation (`keepalive_silence`) & matched CODM `16/48 kHz` VoIP clocks in `MicBridgeDaemon` (`bridge.dex`); upgraded `SpotUI-CODM-MicBridge-v3.0.zip` with background Watchdog Supervisor, non-destructive `action.sh`, and 4-tab WebUI; added Manual Connect + Play-compliant installed app picker + custom host/port + 1-tap shell command + categorized logs with clipboard copy; overhauled Translator accuracy (fixed `"und"`->`"en"` misdetection, GTX `qca` spellcheck, Smart Echo Guard, multi-mirror Lingva, ASR stutter scrub, 15-lang CODM/Arabizi Lexicon, 20 languages, live `MicBridgeController` sync); promoted `Bridge` into an organized 7-tab Settings Studio and automated CI `versionCode` increments. |
+| **v2.5.8** | `202611280` | **f0xygen Mic Bridge v3.5.0 (57 Features, Non-Root UID 2000 & Relay `:8766`), True 8D Orbit DSP, Eclipse MrBean Jetty (`org/eclipse/jetty`), Accurate `AUTO_SMART` Translator, Native Playlist Sync, 12-Channel Redacted Logger & `WindowMetrics` Floating Studio**: Modularized Java daemon (`MicBridgeDaemon`, `BridgeAudioProbe`, `BridgeDspRack`, `BridgeTranslatorRelay :8766`) + 6 POSIX `.sh` scripts under `ax_module/modules/`, dual Mic-Holder & Audio-Outputting probe, pause `keepalive_silence`, 1-tap Manual CODM, and full Non-Root ADB/Companion support; True 8D Binaural DSP (`ORBIT_360` / `PENDULUM_SWEEP` / `HOLOGRAPHIC_STATIC`) with Woodworth ITD & live radar azimuth feedback; bundled 52 `/org/eclipse/jetty/**` assets + `JettyMrbeanRuntime` for Pure WebView / Native WebView / Cookie login; upgraded `AUTO_SMART` Translator (`f0xygen Relay -> MediaProjection -> Mic`, GTX `qca`, Lingva failover, HTML entity decode, MyMemory filter); hardened Spotify (`SpotifyPendingWrites`) & YouTube Music (`withRetry` + URL import) Playlist Sync; 12-channel redacted `DevConsoleManager` with `Copy Logs`; `WindowMetrics`-clamped responsive Floating Studio; removed deprecated broadcast patterns. |
 | **v2.5.7** | `202611270` | **Full Auth Browser Engine + Bookmarks, Live Internal Game Audio Translator, Pro Audio DSP & CI `models/` Fix**: Rebuilt Spotify Login WebView into a multi-tab Auth Browser Engine with omnibox URL/search bar, Back/Forward/Reload/Home, Find-in-Page, User-Agent profiles, Incognito mode, browsing history, live Cookie/Session Inspector, and persistent Bookmarks (1-tap star, pinned quick-bar, folders, custom CRUD, JSON import/export); anchored `/models/` & `vosk-model*/` in `.gitignore` so `:simpmusic`, `:shazamkit`, and `:spotify` models packages always track in git and compile cleanly in GitHub Actions; integrated `MediaProjection` `AudioPlaybackCapture` live game voice translation (Vosk + ML Kit + 7 engines), click-through Floater caption pill with 4s silence auto-hide, pinned Floater tabs (`layout_mini_player.xml`), `AudioOffloadMonitor`, `HarmonicAndDynamicsProcessor`, Custom EQ slots, Playback Diagnostics, and full README overhaul. |
 | **v2.5.6** | `202611260` | **Winter Noel Edition — Stationary Advanced 8D Audio, SpotFlac Verification, In-Game Translator & Adaptive Settings**: Replaced orbiting 8D panning with stationary Advanced 8D Holographic Binaural externalization; added `SpotiFlac` magic-signature verification lab, searchable adaptive rail Settings, Winter Noel Christmas countdown, Cyber Prism launcher icon, tactile `SoundPool` chimes, and exact YouTube URL routing. |
 | **v2.5.5** | `202611245` | **Spotify WebView Anti-Bot Shield, Persistent CI Keystore Auto-Updater, M3 Expressive Floater & Game-Only Translator**: Fixed Spotify WebView `Sec-CH-UA` Client Hints mismatches & prototype tampering triggers, stripped `X-Requested-With` package leaks, wiped stale cookies/`WebStorage` before login, and unified SSO popups into `Spotify.kt` + Library Sync All; fixed `UpdateChecker.extractSigningMetadata` markdown parsing for pre-flight signing compatibility checks; added `tools/setup-keystore.sh` + `tools/verify-keystore.sh`, whitelisted `!debug.keystore.base64` in `.gitignore`, pinned `buildToolsVersion = "36.0.0"`, updated Fastlane metadata, and aligned 17-module / 21-point telemetry. |

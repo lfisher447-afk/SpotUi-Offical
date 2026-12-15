@@ -172,6 +172,15 @@ fun AudioBridgeSettingsCard(
     val policyRebuilds by MicBridgeController.policyRebuilds.collectAsStateWithLifecycle()
     val uptimeSec by MicBridgeController.uptimeSec.collectAsStateWithLifecycle()
 
+    val actualOutputActive by MicBridgeController.actualOutputActive.collectAsStateWithLifecycle()
+    val outputHealthLabel by MicBridgeController.outputHealthLabel.collectAsStateWithLifecycle()
+    val executionPrivilege by MicBridgeController.executionPrivilege.collectAsStateWithLifecycle()
+    val translatorRelayEnabled by MicBridgeController.translatorRelayEnabled.collectAsStateWithLifecycle()
+    val translatorRelayActive by MicBridgeController.translatorRelayActive.collectAsStateWithLifecycle()
+    val translatorRelayPort by MicBridgeController.translatorRelayPort.collectAsStateWithLifecycle()
+    val translatorClientCount by MicBridgeController.translatorClientCount.collectAsStateWithLifecycle()
+    val teammateCaptureActive by MicBridgeController.teammateCaptureActive.collectAsStateWithLifecycle()
+
     val ipcHost by MicBridgeController.ipcHost.collectAsStateWithLifecycle()
     val ipcPort by MicBridgeController.ipcPort.collectAsStateWithLifecycle()
     val selectableApps by MicBridgeController.selectableApps.collectAsStateWithLifecycle()
@@ -276,13 +285,13 @@ fun AudioBridgeSettingsCard(
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "CODM & fOxygen Mic Bridge v3",
+                    text = "CODM & fOxygen Mic Bridge v3.5",
                     color = Color.White,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
                 Text(
-                    text = "$featureCount engine variables · Pause Keep-Alive · 16/48 kHz VoIP · Pro DSP",
+                    text = "$featureCount engine vars · Non-Root UID 2000 · Relay :$translatorRelayPort · Pro DSP",
                     color = Color(0xFFA0A8B8),
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
@@ -385,6 +394,60 @@ fun AudioBridgeSettingsCard(
                     BridgeVuBar("Duck", (duckPct / 100f).coerceIn(0f, 1f), Color(0xFFFF8A65), Modifier.weight(1f))
                 }
 
+                // Dual Live Status Pills: Audio Outputting? + Privilege/Relay + Probe Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        color = if (actualOutputActive) Color(0x281ED760) else Color(0x24FFB74D),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (actualOutputActive) AppPalette.copy(alpha = 0.55f) else Color(0x55FFB74D),
+                        ),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text(
+                            text = "Output: $outputHealthLabel",
+                            color = if (actualOutputActive) Color(0xFF9DF0BD) else Color(0xFFFFD580),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
+                    }
+                    Surface(
+                        color = Color(0xFF1A2233),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFF2D374F)),
+                    ) {
+                        Text(
+                            text = if (executionPrivilege.contains("2000")) "UID 2000 Non-Root"
+                            else if (executionPrivilege.contains("ROOT")) "UID 0 Root"
+                            else "In-App Probe",
+                            color = Color(0xFF90CAF9),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+
+                if (translatorRelayActive) {
+                    Text(
+                        text = "Teammate Translator Relay :$translatorRelayPort ACTIVE · $translatorClientCount client(s)" +
+                            if (teammateCaptureActive) " · Streaming CODM/VoIP voice" else " · Standby",
+                        color = Color(0xFF81D4FA),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
                 Text(
                     text = "HAL ${if (sampleRateHz > 0) "${sampleRateHz / 1000} kHz" else "--"}" +
                         (if (consumerSampleRateHz > 0) " (Game ${consumerSampleRateHz / 1000} kHz)" else "") +
@@ -394,6 +457,46 @@ fun AudioBridgeSettingsCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            MicBridgeController.probeAudioNow(context)
+                            Toast.makeText(context, "Probing active mic apps & real audio output…", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, Color(0xFF33415C)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("mic_bridge_probe_audio_button"),
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Probe live audio", modifier = Modifier.size(16.dp), tint = Color(0xFF81D4FA))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Probe Audio Now", color = Color(0xFFDCE7FF), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val cmd = MicBridgeController.buildNonRootAdbCommand()
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.setPrimaryClip(ClipData.newPlainText("Non-Root ADB Setup", cmd))
+                            Toast.makeText(context, "Copied Non-Root ADB / UID 2000 start command!", Toast.LENGTH_SHORT).show()
+                        },
+                        border = BorderStroke(1.dp, Color(0xFF33415C)),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("mic_bridge_nonroot_cmd_button"),
+                    ) {
+                        Icon(Icons.Default.Terminal, contentDescription = "Copy non-root setup command", modifier = Modifier.size(16.dp), tint = Color(0xFF8EE9C0))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Non-Root Cmd", color = Color(0xFF8EE9C0), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
             }
         }
 
@@ -496,13 +599,13 @@ fun AudioBridgeSettingsCard(
                 } else {
                     Icon(
                         imageVector = Icons.Default.Download,
-                        contentDescription = "Download v3.0 CODM Module ZIP",
+                        contentDescription = "Download v3.5 CODM Module ZIP",
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (isExportingZip) "Packing…" else "Download v3.0 (.ZIP)",
+                    text = if (isExportingZip) "Packing…" else "Download v3.5 (.ZIP)",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                 )
@@ -853,7 +956,7 @@ fun AudioBridgeSettingsCard(
                 if (autoOnMic) "Routes SpotUI live whenever target app opens mic"
                 else "Direct mode: continuously injecting into system mic"
             } else {
-                "Flash & enable v3.0 ZIP in ${installedManagerLabel ?: "fOxygen / AxManager"}"
+                "Flash & enable v3.5 ZIP in ${installedManagerLabel ?: "fOxygen / AxManager"}"
             },
             checked = isRoutingEnabled,
             tag = "mic_bridge_routing_switch",
@@ -1086,6 +1189,13 @@ fun AudioBridgeSettingsCard(
                     checked = translatorCoordEnabled,
                     tag = "mic_bridge_translator_coord_switch",
                     onCheckedChange = { MicBridgeController.setTranslatorCoordEnabled(it) },
+                )
+                BridgeSwitchRow(
+                    title = "Teammate Voice Translator Relay (:$translatorRelayPort)",
+                    subtitle = "Streams 16 kHz mono teammate voice from CODM/VoIP to Translator without root",
+                    checked = translatorRelayEnabled,
+                    tag = "mic_bridge_translator_relay_switch",
+                    onCheckedChange = { MicBridgeController.setTranslatorRelayEnabled(it) },
                 )
                 BridgeSwitchRow(
                     title = "Verbose HAL & Watchdog Tracing",

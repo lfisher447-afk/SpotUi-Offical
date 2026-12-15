@@ -94,9 +94,42 @@ data class TrackBookmark(
     val createdAtMs: Long,
 )
 
+enum class Spatial8dMotionMode(
+    val id: String,
+    val label: String,
+    val shortLabel: String,
+    val subtitle: String,
+) {
+    ORBIT_360(
+        id = "orbit_360",
+        label = "360° Smooth Orbit",
+        shortLabel = "360° Orbit",
+        subtitle = "Full-circle binaural sweep around your head with Woodworth ITD, head-shadow & rear Pinna morph",
+    ),
+    PENDULUM_SWEEP(
+        id = "pendulum",
+        label = "Pendulum Stage Sweep",
+        shortLabel = "Pendulum",
+        subtitle = "Wide L <-> Center <-> R front-stage sweep without rotating behind the head",
+    ),
+    HOLOGRAPHIC_STATIC(
+        id = "static",
+        label = "Holographic Static",
+        shortLabel = "Static Dome",
+        subtitle = "Stationary 8D binaural dome with zero orbital pan motion",
+    );
+
+    companion object {
+        fun fromId(id: String?): Spatial8dMotionMode =
+            entries.firstOrNull { it.id == id } ?: ORBIT_360
+    }
+}
+
 data class ProAudioConfigState(
     val offloadPolicy: OffloadPolicy = OffloadPolicy.AUTO_SAFE,
-    // Extended stationary 8D stage calibration (zero orbit)
+    // Extended 8D spatial stage calibration & selectable motion engine
+    val spatial8dMotionMode: Spatial8dMotionMode = Spatial8dMotionMode.ORBIT_360,
+    val spatial8dSpeedHz: Float = 0.18f,
     val azimuthSpread: Float = 1.0f,
     val reflectionDensity: Float = 1.0f,
     val airShimmer: Float = 0.45f,
@@ -122,6 +155,8 @@ object ProAudioPreferences {
     private const val PREF_NAME = "spotui_pro_audio_prefs"
 
     private const val KEY_OFFLOAD_POLICY = "offload_policy"
+    private const val KEY_SPATIAL_8D_MOTION_MODE = "spatial_8d_motion_mode"
+    private const val KEY_SPATIAL_8D_SPEED_HZ = "spatial_8d_speed_hz"
     private const val KEY_AZIMUTH_SPREAD = "spatial_8d_azimuth_spread"
     private const val KEY_REFLECTION_DENSITY = "spatial_8d_reflection_density"
     private const val KEY_AIR_SHIMMER = "spatial_8d_air_shimmer"
@@ -176,6 +211,10 @@ object ProAudioPreferences {
         val p = prefs(context)
         return ProAudioConfigState(
             offloadPolicy = OffloadPolicy.fromId(p.getString(KEY_OFFLOAD_POLICY, OffloadPolicy.AUTO_SAFE.id)),
+            spatial8dMotionMode = Spatial8dMotionMode.fromId(
+                p.getString(KEY_SPATIAL_8D_MOTION_MODE, Spatial8dMotionMode.ORBIT_360.id),
+            ),
+            spatial8dSpeedHz = p.getFloat(KEY_SPATIAL_8D_SPEED_HZ, 0.18f).coerceIn(0.06f, 0.45f),
             azimuthSpread = p.getFloat(KEY_AZIMUTH_SPREAD, 1.0f).coerceIn(0.4f, 1.5f),
             reflectionDensity = p.getFloat(KEY_REFLECTION_DENSITY, 1.0f).coerceIn(0.2f, 1.5f),
             airShimmer = p.getFloat(KEY_AIR_SHIMMER, 0.45f).coerceIn(0f, 1f),
@@ -214,6 +253,18 @@ object ProAudioPreferences {
         updateAndPersist(context, notifyDsp = true, { putString(KEY_OFFLOAD_POLICY, policy.id) }) {
             it.copy(offloadPolicy = policy)
         }
+
+    fun setSpatial8dMotionMode(context: Context, mode: Spatial8dMotionMode) =
+        updateAndPersist(context, notifyDsp = true, { putString(KEY_SPATIAL_8D_MOTION_MODE, mode.id) }) {
+            it.copy(spatial8dMotionMode = mode, activeSpatialPresetId = "custom")
+        }
+
+    fun setSpatial8dSpeedHz(context: Context, hz: Float) {
+        val c = hz.coerceIn(0.06f, 0.45f)
+        updateAndPersist(context, notifyDsp = true, { putFloat(KEY_SPATIAL_8D_SPEED_HZ, c) }) {
+            it.copy(spatial8dSpeedHz = c, activeSpatialPresetId = "custom")
+        }
+    }
 
     fun setAzimuthSpread(context: Context, value: Float) {
         val c = value.coerceIn(0.4f, 1.5f)

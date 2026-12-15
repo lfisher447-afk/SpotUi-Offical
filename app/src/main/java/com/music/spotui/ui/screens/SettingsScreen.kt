@@ -233,11 +233,11 @@ private enum class SettingsSideTab(
     val searchKeywords: List<String> = emptyList(),
 ) {
     STYLE("Style", "Expressive Style & UI", "Themes, SongPlay shapes, tactile chimes, typography & AI", "M3E", Icons.Rounded.Palette, listOf("theme", "noel", "prism", "color", "sound", "chime", "icon", "font", "ui", "gemini")),
-    AUDIO("Audio", "3D Studio & Quality", "7-Band EQ, Advanced 8D Audio, SpotFlac & Crossfade", "8D", Icons.Rounded.GraphicEq, listOf("eq", "8d", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify")),
-    BRIDGE("Bridge", "CODM & fOxygen Bridge", "Music-to-Mic v3, 53 Engine Vars, Manual Connect & Logs", "CODM", Icons.Rounded.Mic, listOf("codm", "foxygen", "axmanager", "axeron", "bridge", "mic", "keepalive", "dsp", "manual", "zip", "audiopolicy", "logs")),
-    TRANSLATE("Translate", "Game Audio & Floater", "Internal game audio capture, Vosk ASR, 7 engines & Floater overlay", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture", "floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
-    TURBO("Turbo", "NovaAc, MrBean & Net", "Uncapped NovaAc workers, 8x HTTP/2 slices, DoH, YTM & Cache", "MAX", Icons.Rounded.Bolt, listOf("mrbean", "download", "cache", "novaac", "worker", "lightning", "uncapped", "storage", "slice", "chunk", "pool", "dns", "doh", "proxy", "potoken", "youtube", "cookie", "sync", "oauth", "explicit")),
-    SYSTEM("System", "Updates, Backup & OS", "Build-number updater, Backup v2, Settings Export, Modules & Console", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic")),
+    AUDIO("Audio", "3D & True 8D Studio", "7-Band EQ, True 8D Orbit, Woodworth ITD, SpotFlac & Crossfade", "8D", Icons.Rounded.GraphicEq, listOf("eq", "8d", "orbit", "spatial", "spotflac", "lossless", "deezer", "qobuz", "tidal", "crossfade", "volume", "quality", "verify")),
+    BRIDGE("Bridge", "CODM & f0xygen Bridge", "Music-to-Mic v3.5, 57 Engine Vars, Non-Root Companion, Relay :8766 & Logs", "CODM", Icons.Rounded.Mic, listOf("codm", "foxygen", "f0xygen", "axmanager", "axeron", "bridge", "mic", "keepalive", "dsp", "manual", "zip", "audiopolicy", "logs", "non-root", "relay")),
+    TRANSLATE("Translate", "Game Audio & Floater", "f0xygen Relay :8766 + Internal Capture, Vosk ASR, 7 engines & Floater", "LIVE", Icons.Rounded.Translate, listOf("translate", "translation", "vosk", "ml kit", "lingva", "libre", "caption", "game", "voice", "language", "lexicon", "capture", "relay", "floater", "overlay", "bubble", "haptic", "accessibility", "resize")),
+    TURBO("Turbo", "MrBean Jetty, Sync & Net", "Eclipse MrBean Jetty, WebView/Cookie Login, NovaAc, DoH, Spotify & YTM Sync", "MAX", Icons.Rounded.Bolt, listOf("mrbean", "jetty", "webview", "cookie", "download", "cache", "novaac", "worker", "lightning", "uncapped", "storage", "slice", "chunk", "pool", "dns", "doh", "proxy", "potoken", "youtube", "spotify", "sync", "oauth", "explicit")),
+    SYSTEM("System", "Updates, Backup & Console", "Build-number updater, Backup v2, Categorized 12-Channel Logs, Modules & OS", "OS", Icons.Rounded.Tune, listOf("update", "updater", "build", "backup", "restore", "export", "settings", "battery", "permission", "roadmap", "patch", "module", "yt-dlp", "ffmpeg", "innertube", "shazam", "lyrics", "log", "console", "diagnostic")),
     ALL("All", "All SpotUI Settings", "Full scrollable configuration dashboard", "ALL", Icons.Rounded.Apps, emptyList());
 }
 
@@ -248,14 +248,14 @@ private data class SettingsQuickTopic(
 )
 
 private val settingsQuickTopics = listOf(
-    SettingsQuickTopic("Advanced 8D Audio", "8d spatial holographic binaural eq offload harmonic", SettingsSideTab.AUDIO),
-    SettingsQuickTopic("CODM Mic Bridge v3", "codm foxygen axmanager mic bridge keepalive manual connect logs zip", SettingsSideTab.BRIDGE),
+    SettingsQuickTopic("True 8D Orbit & 3D", "8d orbit pendulum spatial holographic binaural eq offload", SettingsSideTab.AUDIO),
+    SettingsQuickTopic("f0xygen Bridge v3.5", "codm f0xygen foxygen axmanager non-root mic bridge keepalive manual connect logs zip", SettingsSideTab.BRIDGE),
     SettingsQuickTopic("SpotFlac Verify", "spotflac lossless verify mirror deezer qobuz", SettingsSideTab.AUDIO),
-    SettingsQuickTopic("Game Translator", "game voice translator vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATE),
-    SettingsQuickTopic("Floater Overlay", "floater accessibility volume resize haptic", SettingsSideTab.TRANSLATE),
-    SettingsQuickTopic("NovaAc Lightning", "novaac mrbean worker uncapped speed lightning export", SettingsSideTab.TURBO),
+    SettingsQuickTopic("Game Translator Relay", "game voice translator f0xygen relay vosk mlkit lingva libre caption", SettingsSideTab.TRANSLATE),
+    SettingsQuickTopic("Floater Studio", "floater accessibility volume resize haptic 8d", SettingsSideTab.TRANSLATE),
+    SettingsQuickTopic("MrBean Jetty & Sync", "mrbean jetty webview cookie novaac spotify ytm playlist sync", SettingsSideTab.TURBO),
     SettingsQuickTopic("Backup & Settings Export", "backup restore export settings json category v2", SettingsSideTab.SYSTEM),
-    SettingsQuickTopic("Updater & Modules", "update build apk patch notes ytdlp modules logs", SettingsSideTab.SYSTEM),
+    SettingsQuickTopic("Updater & 12-Ch Console", "update build apk patch notes ytdlp modules logs console copy", SettingsSideTab.SYSTEM),
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1012,7 +1012,7 @@ fun SettingsScreen(navController: NavController) {
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = { searchQuery = "" },
-                                modifier = Modifier.size(40.dp),
+                                modifier = Modifier.size(48.dp),
                             ) {
                                 Icon(Icons.Rounded.Clear, contentDescription = "Clear search", tint = Color(0xFFB3B3B3), modifier = Modifier.size(16.dp))
                             }
@@ -1093,7 +1093,7 @@ fun SettingsScreen(navController: NavController) {
                     ) {
                         val eightDActive = isEqSpatialEnabled(context) && isSpatial8dEnabled(context)
                         TelemetryStatusPill(
-                            label = if (eightDActive) "DSP: Adv 8D On" else "DSP: Stereo",
+                            label = if (eightDActive) "DSP: True 8D On" else "DSP: Stereo",
                             active = eightDActive,
                             onClick = { activeSideTab = SettingsSideTab.AUDIO },
                         )
@@ -1103,10 +1103,10 @@ fun SettingsScreen(navController: NavController) {
                             onClick = { activeSideTab = SettingsSideTab.AUDIO },
                         )
                         val bridgePillLabel = when {
-                            settingsBridgeRunning && (settingsBridgePhase == "ROUTING" || settingsBridgePhase == "MANUAL_ROUTING") -> "CODM Bridge: Live"
-                            settingsBridgeRunning && settingsBridgePhase == "WAITING_FOR_MIC" -> "CODM Bridge: Armed"
-                            settingsBridgeRunning -> "CODM Bridge: On"
-                            else -> "CODM Bridge v3"
+                            settingsBridgeRunning && (settingsBridgePhase == "ROUTING" || settingsBridgePhase == "MANUAL_ROUTING") -> "f0xygen: Live"
+                            settingsBridgeRunning && settingsBridgePhase == "WAITING_FOR_MIC" -> "f0xygen: Armed"
+                            settingsBridgeRunning -> "f0xygen: Standby"
+                            else -> "f0xygen v3.5"
                         }
                         TelemetryStatusPill(
                             label = bridgePillLabel,
@@ -3193,15 +3193,25 @@ fun SettingsScreen(navController: NavController) {
             }
 
             Spacer(Modifier.height(10.dp))
+            var ytPlaylistImportInput by remember { mutableStateOf("") }
+            var spotifySyncStatus by remember { mutableStateOf("") }
+            val pendingSpotifyWrites = remember(youtubeSyncStatus, spotifySyncStatus) {
+                com.music.spotui.data.api.SpotifyPendingWrites.entries(context).size
+            }
             Column(
                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF1A1A20)).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("YouTube Music Native Playlist & Album Sync", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text("Syncs all your YouTube Music playlists, Liked Music & saved albums directly into SpotUI's Library via signed-in session cookies or official Google OAuth—no need to browse the website to play.", color = Color(0xFFB3B3B3), fontSize = 11.sp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Spotify & YouTube Music Native Playlist Sync", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Syncs YouTube Music playlists, Liked Music & saved albums natively and flushes queued Spotify library/playlist writes.", color = Color(0xFFB3B3B3), fontSize = 11.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     TextButton(
                         enabled = !youtubeSyncBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             if (!youtubeSyncStatus.sessionReady && !youtubeSyncStatus.connected) {
                                 context.startActivity(Intent(context, YouTubeMusicWebActivity::class.java))
@@ -3222,12 +3232,68 @@ fun SettingsScreen(navController: NavController) {
                         Text(
                             when {
                                 youtubeSyncBusy -> "Syncing…"
-                                youtubeSyncStatus.sessionReady || youtubeSyncStatus.connected -> "Sync All YT Playlists Now"
+                                youtubeSyncStatus.sessionReady || youtubeSyncStatus.connected -> "Sync All YT Playlists"
                                 else -> "Sign in to YT Music"
                             },
                             color = AppPalette,
                             fontWeight = FontWeight.Bold,
                         )
+                    }
+                    TextButton(
+                        enabled = !youtubeSyncBusy,
+                        modifier = Modifier.heightIn(min = 48.dp).testTag("settings_flush_spotify_writes_button"),
+                        onClick = {
+                            youtubeSyncBusy = true
+                            scope.launch {
+                                val flushed = com.music.spotui.data.api.SpotifyPendingWrites.flushPendingWrites(context)
+                                val remaining = com.music.spotui.data.api.SpotifyPendingWrites.entries(context).size
+                                spotifySyncStatus = if (flushed > 0) {
+                                    "Flushed $flushed Spotify playlist write(s) ($remaining pending)."
+                                } else {
+                                    "Spotify sync queue clean ($remaining pending)."
+                                }
+                                youtubeSyncBusy = false
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = if (pendingSpotifyWrites > 0) "Flush Spotify ($pendingSpotifyWrites)" else "Verify Spotify Sync",
+                            color = Color(0xFF90CAF9),
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                }
+                if (spotifySyncStatus.isNotBlank()) {
+                    Text(spotifySyncStatus, color = Color(0xFF81C784), fontSize = 11.sp)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = ytPlaylistImportInput,
+                        onValueChange = { ytPlaylistImportInput = it },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true,
+                        label = { Text("Import YT Playlist URL or ID") },
+                        placeholder = { Text("https://music.youtube.com/playlist?list=PL…") },
+                    )
+                    TextButton(
+                        enabled = ytPlaylistImportInput.isNotBlank() && !youtubeSyncBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = {
+                            youtubeSyncBusy = true
+                            val rawUrl = ytPlaylistImportInput
+                            scope.launch {
+                                val res = com.music.spotui.data.youtube.YouTubeMusicSync.importPlaylistUrl(context, rawUrl)
+                                res.onSuccess { ytPlaylistImportInput = "" }
+                                youtubeSyncStatus = com.music.spotui.data.youtube.YouTubeMusicSync.status(context)
+                                youtubeSyncBusy = false
+                            }
+                        },
+                    ) {
+                        Text("Import", color = AppPalette, fontWeight = FontWeight.Bold)
                     }
                 }
                 androidx.compose.material3.OutlinedTextField(
@@ -3239,12 +3305,16 @@ fun SettingsScreen(navController: NavController) {
                     placeholder = { Text("…apps.googleusercontent.com") },
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = {
-                        com.music.spotui.data.youtube.YouTubeMusicSync.setClientId(context, youtubeOAuthClientId)
-                        youtubeSyncStatus = com.music.spotui.data.youtube.YouTubeMusicSync.status(context)
-                    }) { Text("Save client ID", color = AppPalette) }
+                    TextButton(
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        onClick = {
+                            com.music.spotui.data.youtube.YouTubeMusicSync.setClientId(context, youtubeOAuthClientId)
+                            youtubeSyncStatus = com.music.spotui.data.youtube.YouTubeMusicSync.status(context)
+                        },
+                    ) { Text("Save client ID", color = AppPalette) }
                     TextButton(
                         enabled = youtubeOAuthClientId.trim().isNotBlank() && !youtubeSyncBusy,
+                        modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             // Match the direct sign-in experience: save the currently entered
                             // client ID, then immediately launch the user-visible Google consent flow.
@@ -3272,6 +3342,7 @@ fun SettingsScreen(navController: NavController) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         TextButton(
                             enabled = !youtubeSyncBusy,
+                            modifier = Modifier.heightIn(min = 48.dp),
                             onClick = {
                                 youtubeSyncBusy = true
                                 scope.launch {
@@ -3281,10 +3352,13 @@ fun SettingsScreen(navController: NavController) {
                                 }
                             },
                         ) { Text(if (youtubeSyncBusy) "Syncing…" else "Sync now", color = AppPalette) }
-                        TextButton(onClick = {
-                            com.music.spotui.data.youtube.YouTubeMusicSync.revoke(context)
-                            youtubeSyncStatus = com.music.spotui.data.youtube.YouTubeMusicSync.status(context)
-                        }) { Text("Revoke", color = Color(0xFFFF8B94)) }
+                        TextButton(
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            onClick = {
+                                com.music.spotui.data.youtube.YouTubeMusicSync.revoke(context)
+                                youtubeSyncStatus = com.music.spotui.data.youtube.YouTubeMusicSync.status(context)
+                            },
+                        ) { Text("Revoke", color = Color(0xFFFF8B94)) }
                     }
                     SettingsSwitchRow(
                         title = "Automatic YouTube playlist sync",

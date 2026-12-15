@@ -168,7 +168,9 @@ object AppDiagnostics {
 
     private fun sanitize(value: String): String = value
         .replace(Regex("https?://\\S+"), "[redacted-url]")
+        .replace(Regex("(?i)(sp_dc|sp_key|arl|SAPISID|__Secure-3PAPISID)\\s*=\\s*[^;\\s]+"), "$1=[redacted]")
         .replace(Regex("(?i)(token|cookie|authorization|bearer)\\s*[:=]\\s*[^\\s,]+"), "$1=[redacted]")
+        .replace(Regex("AQ[A-Za-z0-9._-]{40,}"), "[redacted-token]")
         .replace(Regex("[\\r\\n]+"), " ")
         .take(2_000)
 }

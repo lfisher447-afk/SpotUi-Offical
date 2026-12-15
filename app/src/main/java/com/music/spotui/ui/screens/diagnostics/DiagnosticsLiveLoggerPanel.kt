@@ -88,6 +88,7 @@ internal fun DiagnosticsLiveLoggerPanel(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     val compiledRegex = remember(searchQuery, useRegex) {
         if (useRegex && searchQuery.isNotBlank()) {
@@ -212,6 +213,25 @@ internal fun DiagnosticsLiveLoggerPanel(
                     label = { Text(label, fontSize = 11.sp) },
                     modifier = Modifier.heightIn(min = 48.dp),
                 )
+            }
+            OutlinedButton(
+                onClick = {
+                    val text = displayEntries.joinToString("\n") { item ->
+                        val e = item.entry
+                        val repeatSuffix = if (item.repeatCount > 1) " (×${item.repeatCount})" else ""
+                        "${e.timestamp} [${e.category.label}/${e.level.name}] ${e.tag}: ${e.message}$repeatSuffix"
+                    }.ifBlank { DevConsoleManager.buildFilteredLogText(selectedCategory) }
+                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("SpotUI Logs", text))
+                    android.widget.Toast.makeText(
+                        context,
+                        "Copied ${displayEntries.size} log line(s)",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                },
+                modifier = Modifier.heightIn(min = 48.dp).testTag("logger_copy_visible_btn"),
+            ) {
+                Text("Copy Logs", color = Color(0xFF1ED760), fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
             OutlinedButton(onClick = onEmitProbeLogs, modifier = Modifier.heightIn(min = 48.dp).testTag("logger_emit_probe_btn")) {
                 Text("Emit Probe", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.Bold)

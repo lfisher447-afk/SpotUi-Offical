@@ -2,6 +2,7 @@ package com.music.spotui.audio
 
 import android.content.Context
 import com.music.spotui.data.preferences.ProAudioPreferences
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
 import com.music.spotui.data.preferences.setEqSpatialEnabled
 import com.music.spotui.data.preferences.setHeadphoneCrossfeedEnabled
@@ -21,6 +22,8 @@ data class SpatialSoundstagePreset(
     val roomDelayMs: Float,
     val advanced8dEnabled: Boolean,
     val advanced8dDepth: Float,
+    val motionMode: Spatial8dMotionMode = Spatial8dMotionMode.ORBIT_360,
+    val orbitSpeedHz: Float = 0.18f,
     val elevationDepth: Float,
     val azimuthSpread: Float,
     val reflectionDensity: Float,
@@ -38,19 +41,21 @@ object SpatialSoundstagePresets {
     val presets: List<SpatialSoundstagePreset> = listOf(
         SpatialSoundstagePreset(
             id = "8d_concert_ref",
-            name = "8D Concert Reference",
-            tagline = "Zero-orbit stationary 8D stage · deep hall reflections & airy shimmer",
+            name = "8D Concert 360° Orbit",
+            tagline = "Full 360° smooth orbit · deep hall reflections & airy Woodworth ITD",
             profile = SpatialProfile.CONCERT_HALL,
-            widthStrength = 820,
+            widthStrength = 850,
             roomDelayMs = 15.5f,
             advanced8dEnabled = true,
-            advanced8dDepth = 1.05f,
-            elevationDepth = 0.78f,
-            azimuthSpread = 1.22f,
+            advanced8dDepth = 1.12f,
+            motionMode = Spatial8dMotionMode.ORBIT_360,
+            orbitSpeedHz = 0.16f,
+            elevationDepth = 0.80f,
+            azimuthSpread = 1.24f,
             reflectionDensity = 1.15f,
-            airShimmer = 0.62f,
+            airShimmer = 0.64f,
             subBassCrossoverHz = 105f,
-            frontRearBalance = 0.60f,
+            frontRearBalance = 0.58f,
             crossfeed = false,
             harmonicEnabled = true,
             tubeWarmth = 0.16f,
@@ -60,14 +65,16 @@ object SpatialSoundstagePresets {
         SpatialSoundstagePreset(
             id = "fps_footsteps",
             name = "FPS Footsteps Clarity",
-            tagline = "Pinpoint Woodworth localization with crisp directional imaging",
+            tagline = "Stationary pinpoint Woodworth localization with crisp directional imaging",
             profile = SpatialProfile.BINAURAL_HEADPHONES,
-            widthStrength = 640,
+            widthStrength = 680,
             roomDelayMs = 5.5f,
             advanced8dEnabled = true,
-            advanced8dDepth = 0.68f,
+            advanced8dDepth = 0.72f,
+            motionMode = Spatial8dMotionMode.HOLOGRAPHIC_STATIC,
+            orbitSpeedHz = 0.14f,
             elevationDepth = 0.85f,
-            azimuthSpread = 1.10f,
+            azimuthSpread = 1.12f,
             reflectionDensity = 0.35f,
             airShimmer = 0.30f,
             subBassCrossoverHz = 135f,
@@ -101,19 +108,21 @@ object SpatialSoundstagePresets {
         ),
         SpatialSoundstagePreset(
             id = "harman_hologram",
-            name = "Harman Wide Hologram",
-            tagline = "Expansive outer-head panorama with anchored sub-bass punch",
+            name = "Harman Pendulum 8D",
+            tagline = "Expansive front L-R pendulum sweep with anchored sub-bass punch",
             profile = SpatialProfile.IMMERSIVE,
-            widthStrength = 760,
+            widthStrength = 800,
             roomDelayMs = 11.0f,
             advanced8dEnabled = true,
-            advanced8dDepth = 0.92f,
-            elevationDepth = 0.72f,
+            advanced8dDepth = 0.98f,
+            motionMode = Spatial8dMotionMode.PENDULUM_SWEEP,
+            orbitSpeedHz = 0.15f,
+            elevationDepth = 0.74f,
             azimuthSpread = 1.32f,
             reflectionDensity = 0.88f,
-            airShimmer = 0.52f,
+            airShimmer = 0.54f,
             subBassCrossoverHz = 110f,
-            frontRearBalance = 0.58f,
+            frontRearBalance = 0.60f,
             crossfeed = false,
             harmonicEnabled = true,
             tubeWarmth = 0.20f,
@@ -154,6 +163,8 @@ object SpatialSoundstagePresets {
         setSpatialElevationDepth(appCtx, preset.elevationDepth)
         setHeadphoneCrossfeedEnabled(appCtx, preset.crossfeed)
 
+        ProAudioPreferences.setSpatial8dMotionMode(appCtx, preset.motionMode)
+        ProAudioPreferences.setSpatial8dSpeedHz(appCtx, preset.orbitSpeedHz)
         ProAudioPreferences.setAzimuthSpread(appCtx, preset.azimuthSpread)
         ProAudioPreferences.setReflectionDensity(appCtx, preset.reflectionDensity)
         ProAudioPreferences.setAirShimmer(appCtx, preset.airShimmer)

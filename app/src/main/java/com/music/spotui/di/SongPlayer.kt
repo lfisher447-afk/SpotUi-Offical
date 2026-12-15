@@ -3093,6 +3093,8 @@ object SongPlayer {
         processor.roomDelayMs = com.music.spotui.data.preferences.getSpatialRoomDelayMs(context)
         processor.advanced8dEnabled = com.music.spotui.data.preferences.isSpatial8dEnabled(context)
         processor.advanced8dDepth = com.music.spotui.data.preferences.getSpatial8dIntensity(context)
+        processor.motionMode = pro.spatial8dMotionMode
+        processor.orbitSpeedHz = pro.spatial8dSpeedHz
         processor.elevationDepth = com.music.spotui.data.preferences.getSpatialElevationDepth(context)
         processor.correlationGuard = com.music.spotui.data.preferences.isSpatialCorrelationGuardEnabled(context)
         processor.azimuthSpread = pro.azimuthSpread

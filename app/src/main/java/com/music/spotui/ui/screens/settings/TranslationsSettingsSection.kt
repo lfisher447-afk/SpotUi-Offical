@@ -122,6 +122,13 @@ fun TranslationsSettingsSection(
     val bridgeActivePkg by MicBridgeController.activeMicPkg.collectAsStateWithLifecycle()
     val bridgeManualPkg by MicBridgeController.manualTargetPkg.collectAsStateWithLifecycle()
     val bridgeActiveLabel by MicBridgeController.activeMicLabel.collectAsStateWithLifecycle()
+    val relayActive by MicBridgeController.translatorRelayActive.collectAsStateWithLifecycle()
+    val relayPort by MicBridgeController.translatorRelayPort.collectAsStateWithLifecycle()
+    val teammateCaptureActive by MicBridgeController.teammateCaptureActive.collectAsStateWithLifecycle()
+    val actualOutputActive by MicBridgeController.actualOutputActive.collectAsStateWithLifecycle()
+    val outputHealthLabel by MicBridgeController.outputHealthLabel.collectAsStateWithLifecycle()
+    val executionPrivilege by MicBridgeController.executionPrivilege.collectAsStateWithLifecycle()
+    val nonRootUid by MicBridgeController.nonRootUid.collectAsStateWithLifecycle()
     val activeGamePkg by GameTranslatorEngine.activeGamePackageFlow.collectAsStateWithLifecycle()
 
     var hasAudioPerm by remember {
@@ -227,34 +234,98 @@ fun TranslationsSettingsSection(
                     ),
                     modifier = Modifier.fillMaxWidth().testTag("translations_bridge_sync_banner"),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Mic,
-                            contentDescription = "MicBridge Coordinator",
-                            tint = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFF66EE99) else Color(0xFF8C97AD),
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            text = when {
-                                !config.bridgeCoordinatorEnabled ->
-                                    "Bridge Coordinator paused — Translator relies on Accessibility game window only"
-                                bridgeRunning && !linkedGamePkg.isNullOrBlank() ->
-                                    "MicBridge Linked: ${bridgeActiveLabel ?: linkedGamePkg}"
-                                bridgeRunning ->
-                                    "MicBridge v3 Online · Ready for CODM mic & game voice sync"
-                                else ->
-                                    "MicBridge Standby · Open Bridge tab to arm fOxygen / Manual Connect"
-                            },
-                            color = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFFA7F3D0) else Color(0xFFB7C0D1),
-                            fontSize = 11.sp,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Mic,
+                                contentDescription = "MicBridge Coordinator",
+                                tint = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFF66EE99) else Color(0xFF8C97AD),
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = when {
+                                    !config.bridgeCoordinatorEnabled ->
+                                        "Bridge Coordinator paused — Translator uses Accessibility / local probes"
+                                    bridgeRunning && !linkedGamePkg.isNullOrBlank() ->
+                                        "f0xygen v3.5 Linked: ${bridgeActiveLabel ?: linkedGamePkg} · Output: $outputHealthLabel"
+                                    bridgeRunning ->
+                                        "f0xygen v3.5 Relay ${if (relayActive) ":$relayPort ON" else "Standby"} · Output: $outputHealthLabel"
+                                    else ->
+                                        "Non-Root Probe ($executionPrivilege) · Output: $outputHealthLabel"
+                                },
+                                color = if (bridgeRunning && config.bridgeCoordinatorEnabled) Color(0xFFA7F3D0) else Color(0xFFB7C0D1),
+                                fontSize = 11.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            OutlinedButton(
+                                onClick = { MicBridgeController.probeAudioNow(context) },
+                                border = BorderStroke(1.dp, AppPalette.copy(alpha = 0.55f)),
+                                shape = RoundedCornerShape(8.dp),
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("translations_probe_audio_btn"),
+                            ) {
+                                Text("Probe", color = AppPalette, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Surface(
+                                color = if (relayActive) Color(0xFF143822) else Color(0xFF202636),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = if (relayActive) "RELAY :$relayPort READY" else "RELAY STANDBY",
+                                    color = if (relayActive) Color(0xFF66EE99) else Color(0xFF9EA8BC),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
+                            Surface(
+                                color = if (actualOutputActive) Color(0xFF143822) else Color(0xFF202636),
+                                shape = RoundedCornerShape(6.dp),
+                            ) {
+                                Text(
+                                    text = if (actualOutputActive) "AUDIO OUTPUT ACTIVE" else "NO ACTIVE AUDIO OUT",
+                                    color = if (actualOutputActive) Color(0xFF66EE99) else Color(0xFFFFB74D),
+                                    fontSize = 9.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                )
+                            }
+                            if (teammateCaptureActive) {
+                                Surface(color = Color(0xFF1B3A4B), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = "TEAMMATE CAPTURE LIVE",
+                                        color = Color(0xFF7DD3FC),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                            if (nonRootUid >= 0) {
+                                Surface(color = Color(0xFF202636), shape = RoundedCornerShape(6.dp)) {
+                                    Text(
+                                        text = "UID $nonRootUid",
+                                        color = Color(0xFF8AB4F8),
+                                        fontSize = 9.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -351,7 +422,7 @@ fun TranslationsSettingsSection(
                     )
                 }
 
-                if (!hasAudioPerm) {
+                if (!hasAudioPerm && config.captureSource != VoiceCaptureSource.FOXYGEN_DAEMON) {
                     Button(
                         onClick = { audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO) },
                         colors = ButtonDefaults.buttonColors(containerColor = AppPalette, contentColor = Color.Black),
@@ -360,7 +431,7 @@ fun TranslationsSettingsSection(
                     ) {
                         Icon(Icons.Rounded.Mic, contentDescription = "Grant audio permission", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Grant Audio API Permission (Required for Game Capture)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text("Grant Audio API Permission (For Projection / Mic Fallback)", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
                 }
 
@@ -368,16 +439,16 @@ fun TranslationsSettingsSection(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    val foxygenReadyRoute = config.captureSource == VoiceCaptureSource.FOXYGEN_DAEMON ||
+                        (config.captureSource == VoiceCaptureSource.AUTO_SMART && bridgeRunning)
                     Button(
                         onClick = {
                             if (captionState.captureActive) {
                                 GameVoiceTranslatorEngine.stopCapture(context)
+                            } else if (foxygenReadyRoute || hasAudioPerm) {
+                                GameVoiceTranslatorEngine.startSmartCapture(context)
                             } else {
-                                if (!hasAudioPerm) {
-                                    audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                } else {
-                                    GameVoiceTranslatorEngine.requestInternalCapture(context)
-                                }
+                                audioPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(
@@ -389,12 +460,16 @@ fun TranslationsSettingsSection(
                     ) {
                         Icon(
                             imageVector = if (captionState.captureActive) Icons.Rounded.Stop else Icons.Rounded.PlayArrow,
-                            contentDescription = if (captionState.captureActive) "Stop internal capture" else "Start internal capture",
+                            contentDescription = if (captionState.captureActive) "Stop teammate capture" else "Start teammate capture",
                             modifier = Modifier.size(18.dp),
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (captionState.captureActive) "Stop Game Capture" else "Capture Team Game Audio",
+                            text = when {
+                                captionState.captureActive -> "Stop Game Capture"
+                                foxygenReadyRoute -> "Capture via f0xygen Relay"
+                                else -> "Capture Team Game Audio"
+                            },
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.ExtraBold,
                         )

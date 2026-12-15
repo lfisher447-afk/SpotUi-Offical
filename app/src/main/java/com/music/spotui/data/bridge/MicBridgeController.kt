@@ -6,7 +6,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioManager
+import android.media.AudioRecordingConfiguration
+import android.media.MediaRecorder
 import android.os.Build
+import android.os.Process
 import com.music.spotui.data.preferences.AudioFocusMode
 import com.music.spotui.data.preferences.getAudioFocusMode
 import com.music.spotui.data.preferences.setAudioFocusMode
@@ -38,6 +43,7 @@ import kotlin.math.roundToInt
 object MicBridgeController {
     private const val DEFAULT_IPC_HOST = "127.0.0.1"
     private const val DEFAULT_IPC_PORT = 8765
+    private const val DEFAULT_TRANSLATOR_PORT = 8766
     private const val SOCKET_TIMEOUT_MS = 1_750
 
     data class SelectableBridgeApp(
@@ -80,10 +86,10 @@ object MicBridgeController {
     private val _isDaemonRunning = MutableStateFlow(false)
     val isDaemonRunning: StateFlow<Boolean> = _isDaemonRunning.asStateFlow()
 
-    private val _daemonVersion = MutableStateFlow("3.0.0")
+    private val _daemonVersion = MutableStateFlow("3.5.0")
     val daemonVersion: StateFlow<String> = _daemonVersion.asStateFlow()
 
-    private val _featureCount = MutableStateFlow(53)
+    private val _featureCount = MutableStateFlow(57)
     val featureCount: StateFlow<Int> = _featureCount.asStateFlow()
 
     private val _isRoutingEnabled = MutableStateFlow(false)
@@ -250,6 +256,42 @@ object MicBridgeController {
     private val _uptimeSec = MutableStateFlow(0L)
     val uptimeSec: StateFlow<Long> = _uptimeSec.asStateFlow()
 
+    private val _actualOutputActive = MutableStateFlow(false)
+    val actualOutputActive: StateFlow<Boolean> = _actualOutputActive.asStateFlow()
+
+    private val _outputHealthLabel = MutableStateFlow("IDLE / NO OUTPUT")
+    val outputHealthLabel: StateFlow<String> = _outputHealthLabel.asStateFlow()
+
+    private val _playbackActiveCount = MutableStateFlow(0)
+    val playbackActiveCount: StateFlow<Int> = _playbackActiveCount.asStateFlow()
+
+    private val _musicStreamActive = MutableStateFlow(false)
+    val musicStreamActive: StateFlow<Boolean> = _musicStreamActive.asStateFlow()
+
+    private val _nonRootUid = MutableStateFlow(-1)
+    val nonRootUid: StateFlow<Int> = _nonRootUid.asStateFlow()
+
+    private val _executionPrivilege = MutableStateFlow("IN_APP_NON_ROOT")
+    val executionPrivilege: StateFlow<String> = _executionPrivilege.asStateFlow()
+
+    private val _translatorRelayEnabled = MutableStateFlow(true)
+    val translatorRelayEnabled: StateFlow<Boolean> = _translatorRelayEnabled.asStateFlow()
+
+    private val _translatorRelayActive = MutableStateFlow(false)
+    val translatorRelayActive: StateFlow<Boolean> = _translatorRelayActive.asStateFlow()
+
+    private val _translatorRelayPort = MutableStateFlow(DEFAULT_TRANSLATOR_PORT)
+    val translatorRelayPort: StateFlow<Int> = _translatorRelayPort.asStateFlow()
+
+    private val _translatorClientCount = MutableStateFlow(0)
+    val translatorClientCount: StateFlow<Int> = _translatorClientCount.asStateFlow()
+
+    private val _teammateCaptureActive = MutableStateFlow(false)
+    val teammateCaptureActive: StateFlow<Boolean> = _teammateCaptureActive.asStateFlow()
+
+    private val _translatorRms = MutableStateFlow(0f)
+    val translatorRms: StateFlow<Float> = _translatorRms.asStateFlow()
+
     private val _lastError = MutableStateFlow<String?>(null)
     val lastError: StateFlow<String?> = _lastError.asStateFlow()
 
@@ -264,6 +306,7 @@ object MicBridgeController {
 
     private var lastMirroredPhase: String = ""
     private var lastMirroredError: String = ""
+    private var lastMirroredOutputHealth: String = ""
 
     fun refreshStatus(context: Context? = null, includeLogs: Boolean = true) {
         if (context != null) {
@@ -286,15 +329,103 @@ object MicBridgeController {
                 _isDaemonRunning.value = false
                 _isPolicyActive.value = false
                 _bridgePhase.value = "OFFLINE"
-                _micInUse.value = false
-                _activeMicPkg.value = null
-                _activeMicLabel.value = null
-                _activeMicSource.value = null
+                _translatorRelayActive.value = false
+                _translatorClientCount.value = 0
+                _teammateCaptureActive.value = false
+                _translatorRms.value = 0f
                 _musicRms.value = 0f
                 _micRms.value = 0f
                 _outPeak.value = 0f
                 _duckPct.value = 0
                 _isModuleInstalled.value = probeModuleInstalledOnDisk()
+                if (context != null) {
+                    probeLocalAudioEnvironment(context)
+                } else {
+                    _micInUse.value = false
+                    _activeMicPkg.value = null
+                    _activeMicLabel.value = null
+                    _activeMicSource.value = null
+                    _actualOutputActive.value = false
+                    _outputHealthLabel.value = "DAEMON OFFLINE"
+                    _executionPrivilege.value = "IN_APP_NON_ROOT"
+                }
+            }
+        }
+    }
+
+    fun probeAudioNow(context: Context) {
+        scope.launch {
+            val reply = sendIpcCommand("DETECT_AUDIO")
+            if (reply != null) {
+                applyStatusJson(reply)
+                sendIpcCommand(if (_logFilter.value == "ALL") "LOGS" else "LOGS ${_logFilter.value}")?.let(::applyLogsJson)
+                DevConsoleManager.logFoxygen(
+                    "Live HAL probe: micInUse=${_micInUse.value} (${_activeMicPkg.value ?: "none"}), output=${_outputHealthLabel.value}",
+                )
+            } else {
+                probeLocalAudioEnvironment(context)
+                DevConsoleManager.logFoxygen(
+                    "Non-root local probe (daemon offline): micInUse=${_micInUse.value} (${_activeMicSource.value ?: "none"}), output=${_outputHealthLabel.value}",
+                )
+            }
+        }
+    }
+
+    private fun probeLocalAudioEnvironment(context: Context) {
+        runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val mode = am?.mode ?: AudioManager.MODE_NORMAL
+            val inVoiceComm = mode == AudioManager.MODE_IN_COMMUNICATION || mode == AudioManager.MODE_IN_CALL
+            var recDetected = false
+            var recSource: String? = null
+            var recPkg: String? = null
+
+            if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                val recs = runCatching { am.activeRecordingConfigurations }.getOrNull().orEmpty()
+                for (cfg in recs) {
+                    if (cfg == null) continue
+                    val src = cfg.clientAudioSource
+                    if (src == MediaRecorder.AudioSource.REMOTE_SUBMIX) continue
+                    recDetected = true
+                    recSource = when (src) {
+                        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
+                        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+                        MediaRecorder.AudioSource.MIC -> "MIC"
+                        else -> "SRC_$src"
+                    }
+                    break
+                }
+            }
+
+            if (recDetected || inVoiceComm) {
+                _micInUse.value = true
+                _activeMicSource.value = recSource ?: if (mode == AudioManager.MODE_IN_CALL) "VOICE_CALL" else "VOICE_COMMUNICATION"
+                val manual = _manualTargetPkg.value
+                _activeMicPkg.value = manual.ifBlank { null }
+                _activeMicLabel.value = _manualTargetLabel.value.ifBlank { if (inVoiceComm) "Active VoIP / Game Chat" else "External Mic App" }
+            } else {
+                _micInUse.value = false
+                _activeMicPkg.value = null
+                _activeMicLabel.value = null
+                _activeMicSource.value = null
+            }
+
+            val musicActive = am?.isMusicActive == true
+            var playbackCount = 0
+            if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                playbackCount = runCatching { am.activePlaybackConfigurations.size }.getOrDefault(0)
+            }
+            val playerPlaying = runCatching { SongPlayer.isPlaying.value }.getOrDefault(false)
+            _musicStreamActive.value = musicActive || playerPlaying
+            _playbackActiveCount.value = playbackCount
+            _actualOutputActive.value = musicActive || playerPlaying || playbackCount > 0
+            _nonRootUid.value = Process.myUid()
+            _executionPrivilege.value = "IN_APP_NON_ROOT (UID ${Process.myUid()})"
+            _outputHealthLabel.value = when {
+                playerPlaying -> "LOCAL SPOTUI PLAYING (BRIDGE OFFLINE)"
+                musicActive -> "LOCAL MEDIA ACTIVE (BRIDGE OFFLINE)"
+                playbackCount > 0 -> "PLAYBACK STREAM ($playbackCount) · BRIDGE OFFLINE"
+                else -> "IDLE / NO OUTPUT"
             }
         }
     }
@@ -477,6 +608,27 @@ object MicBridgeController {
         sendPatch(JSONObject().put("translator_coord_enabled", enabled))
     }
 
+    fun setTranslatorRelayEnabled(enabled: Boolean) {
+        _translatorRelayEnabled.value = enabled
+        scope.launch {
+            val reply = sendIpcCommand("TRANSLATOR_RELAY ${if (enabled) 1 else 0}")
+            if (reply != null) {
+                applyStatusJson(reply)
+                DevConsoleManager.logFoxygen(
+                    "Translator PCM relay ${if (enabled) "ENABLED on :${_translatorRelayPort.value}" else "DISABLED"}",
+                )
+            } else {
+                sendPatch(JSONObject().put("translator_relay_enabled", enabled))
+            }
+        }
+    }
+
+    fun setTranslatorRelayPort(port: Int) {
+        val clamped = port.coerceIn(1024, 65535)
+        _translatorRelayPort.value = clamped
+        sendPatch(JSONObject().put("translator_relay_port", clamped))
+    }
+
     fun setInputDevicePolicy(policy: String) {
         _inputDevicePolicy.value = policy
         sendPatch(JSONObject().put("input_device_policy", policy))
@@ -632,10 +784,14 @@ object MicBridgeController {
             "[ -d \"\$MODDIR\" ] || MODDIR=\"/data/user_de/0/com.android.shell/axeron/plugins/spotui_mic_bridge\"; " +
             "MODPATH=\"\$MODDIR\" sh \"\$MODDIR/service.sh\""
 
+    fun buildNonRootAdbCommand(): String = AxModulePackager.buildNonRootAdbCommand()
+
     fun buildFullBridgeReport(context: Context): String = buildString {
         appendLine("=== SPOTUI x CODM MIC BRIDGE v${_daemonVersion.value} DIAGNOSTICS ===")
-        appendLine("Endpoint: ${_ipcHost.value}:${_ipcPort.value} | DaemonRunning=${_isDaemonRunning.value} (PID=${_daemonPid.value})")
+        appendLine("Endpoint: ${_ipcHost.value}:${_ipcPort.value} | DaemonRunning=${_isDaemonRunning.value} (PID=${_daemonPid.value}) | Privilege=${_executionPrivilege.value}")
         appendLine("Phase=${_bridgePhase.value} | PolicyActive=${_isPolicyActive.value} | Preset=${_preset.value}")
+        appendLine("OutputHealth=${_outputHealthLabel.value} | ActualOutputActive=${_actualOutputActive.value} | PlaybackStreams=${_playbackActiveCount.value}")
+        appendLine("TranslatorRelay=:${_translatorRelayPort.value} (enabled=${_translatorRelayEnabled.value}, active=${_translatorRelayActive.value}, clients=${_translatorClientCount.value}, teammateCapture=${_teammateCaptureActive.value})")
         appendLine("TargetMode=${_targetMode.value} | AutoOnMic=${_autoOnMic.value} | ManualOverride=${_manualOverride.value}")
         if (_manualTargetPkg.value.isNotBlank()) {
             appendLine("ManualTarget=${_manualTargetLabel.value.ifBlank { _manualTargetPkg.value }} (${_manualTargetPkg.value})")
@@ -744,6 +900,21 @@ object MicBridgeController {
             _micRms.value = obj.optDouble("mic_rms", 0.0).toFloat().coerceIn(0f, 1f)
             _outPeak.value = obj.optDouble("out_peak", 0.0).toFloat().coerceIn(0f, 1f)
             _duckPct.value = obj.optInt("duck_pct", 0).coerceIn(0, 100)
+            _actualOutputActive.value = obj.optBoolean("actual_output_active", false)
+            val health = obj.optString("output_health_label", "").ifBlank {
+                if (_actualOutputActive.value) "LIVE OUTPUT" else "IDLE"
+            }
+            _outputHealthLabel.value = health
+            _playbackActiveCount.value = obj.optInt("playback_active_count", 0)
+            _musicStreamActive.value = obj.optBoolean("music_stream_active", false)
+            _nonRootUid.value = obj.optInt("non_root_uid", -1)
+            _executionPrivilege.value = obj.optString("execution_privilege", "SHELL_UID_2000_NON_ROOT")
+            _translatorRelayEnabled.value = obj.optBoolean("translator_relay_enabled", _translatorRelayEnabled.value)
+            _translatorRelayActive.value = obj.optBoolean("translator_relay_active", false)
+            _translatorRelayPort.value = obj.optInt("translator_relay_port", _translatorRelayPort.value)
+            _translatorClientCount.value = obj.optInt("translator_clients", 0)
+            _teammateCaptureActive.value = obj.optBoolean("teammate_capture_active", false)
+            _translatorRms.value = obj.optDouble("translator_rms", 0.0).toFloat().coerceIn(0f, 1f)
             _framesPumped.value = obj.optLong("frames_pumped", 0L)
             _silenceFrames.value = obj.optLong("silence_frames", 0L)
             _underrunCount.value = obj.optLong("underrun_count", 0L)
@@ -755,14 +926,19 @@ object MicBridgeController {
 
             if (newPhase != lastMirroredPhase) {
                 lastMirroredPhase = newPhase
-                DevConsoleManager.logInfo(
-                    "MicBridge",
-                    "Phase -> $newPhase (target=${_activeMicPkg.value ?: _targetMode.value}, sr=${_sampleRateHz.value}Hz)",
+                DevConsoleManager.logFoxygen(
+                    "Phase -> $newPhase (target=${_activeMicPkg.value ?: _targetMode.value}, sr=${_sampleRateHz.value}Hz, out=$health)",
                 )
+            }
+            if (health != lastMirroredOutputHealth) {
+                lastMirroredOutputHealth = health
+                if (_actualOutputActive.value || _micInUse.value) {
+                    DevConsoleManager.logFoxygen("Output health -> $health (mic=${_activeMicPkg.value ?: "none"})")
+                }
             }
             if (errStr.isNotBlank() && errStr != lastMirroredError) {
                 lastMirroredError = errStr
-                DevConsoleManager.logWarning("MicBridge", "HAL error: $errStr")
+                DevConsoleManager.logFoxygen("HAL error: $errStr", DevConsoleManager.LogLevel.WARNING)
             }
         }
     }

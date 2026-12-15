@@ -54,7 +54,14 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.spotui.audio.AudioEffectController
 import com.music.spotui.audio.EqPresetCatalog
+import com.music.spotui.audio.SpatialSoundstagePresets
+import com.music.spotui.audio.SpatialWideningAudioProcessor
+import com.music.spotui.data.preferences.ProAudioPreferences
+import com.music.spotui.data.preferences.Spatial8dMotionMode
 import com.music.spotui.data.preferences.SpatialProfile
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import com.music.spotui.data.preferences.dspSettingsUpdates
 import com.music.spotui.data.preferences.getAudioNormalizerGainMb
 import com.music.spotui.data.preferences.getAudioNormalizerTargetLufs
@@ -176,20 +183,25 @@ fun AudioDspSection(
         }
     }
 
+    val proAudioState by ProAudioPreferences.state.collectAsStateWithLifecycle()
+    val liveAzimuthDeg by SpatialWideningAudioProcessor.liveAzimuthDeg.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) { ProAudioPreferences.hydrateIfNeeded(context) }
+
     val routeInfo by AudioEffectController.routeState.collectAsState()
     val appVolumePercent by SongPlayer.appVolumePercentFlow.collectAsState()
     var lastNonZeroVolume by remember { mutableIntStateOf(if (appVolumePercent > 0) appVolumePercent else 80) }
     var dspTelemetry by remember { mutableStateOf(SongPlayer.dspTelemetrySummary()) }
-    LaunchedEffect(eqEnabled, eqSpatial, spatial8dAdvanced, spatial8dIntensity, headphoneCrossfeed, routeInfo) {
+    LaunchedEffect(eqEnabled, eqSpatial, spatial8dAdvanced, spatial8dIntensity, proAudioState.spatial8dMotionMode, proAudioState.spatial8dSpeedHz, headphoneCrossfeed, routeInfo) {
         while (true) {
             dspTelemetry = SongPlayer.dspTelemetrySummary()
-            delay(1200L)
+            delay(900L)
         }
     }
     val capabilities = remember(
         eqEnabled, eqSubBass, eqBass, eqLowMid, eqVocal, eqHighMid, eqTreble, eqBrilliance,
         preampDb, bassBoostStrength, limiterEnabled, audioNormalizer, eqSpatial, spatialProfile,
         spatialStrength, roomDelayMs, spatialElevationDepth, spatial8dAdvanced, spatial8dIntensity,
+        proAudioState.spatial8dMotionMode, proAudioState.spatial8dSpeedHz,
         spatialCorrelationGuard, headphoneCrossfeed, routeInfo,
     ) {
         AudioEffectController.capabilityReport()
@@ -676,6 +688,81 @@ fun AudioDspSection(
             )
 
             if (eqSpatial) {
+                // Live 3D / 8D Orbit Radar Visualizer
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF151821))
+                        .padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Spatial8dOrbitRadarCanvas(
+                        spatialEnabled = eqSpatial,
+                        advanced8dEnabled = spatial8dAdvanced,
+                        motionMode = proAudioState.spatial8dMotionMode,
+                        azimuthDeg = liveAzimuthDeg,
+                        depthFraction = (spatialStrength / 1000f).coerceIn(0f, 1f),
+                        accentColor = AppPalette,
+                        modifier = Modifier.size(84.dp),
+                    )
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = if (spatial8dAdvanced) {
+                                "8D Engine · ${proAudioState.spatial8dMotionMode.label}"
+                            } else {
+                                "3D Soundstage · ${spatialProfile.label}"
+                            },
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = if (spatial8dAdvanced && proAudioState.spatial8dMotionMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                                "Azimuth ${liveAzimuthDeg.roundToInt()}° · Speed ${String.format("%.2f", proAudioState.spatial8dSpeedHz)} Hz · Woodworth ITD + Pinna"
+                            } else {
+                                "Width ${(spatialStrength / 10f).roundToInt()}% · Early ${roomDelayMs.roundToInt()}ms · Sub <${proAudioState.subBassCrossoverHz.roundToInt()}Hz Mono"
+                            },
+                            color = AppPalette,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+
+                // Quick Pro Soundstage Presets
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SpatialSoundstagePresets.presets.forEach { preset ->
+                        val selected = proAudioState.activeSpatialPresetId == preset.id
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(if (selected) AppPalette.copy(alpha = 0.24f) else Color.White.copy(alpha = 0.06f))
+                                .clickable {
+                                    SpatialSoundstagePresets.apply(context, preset)
+                                    applyLiveDsp()
+                                }
+                                .testTag("spatial_preset_${preset.id}")
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                preset.name,
+                                color = if (selected) AppPalette else Color(0xFFE0E4EE),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -763,8 +850,8 @@ fun AudioDspSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Advanced 8D Holographic Audio", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Stationary multi-band out-of-head binaural field with zero dizzying orbit", color = Color.Gray, fontSize = 11.sp)
+                        Text("Advanced 8D Binaural Engine", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(proAudioState.spatial8dMotionMode.subtitle, color = Color.Gray, fontSize = 11.sp)
                     }
                     Switch(
                         checked = spatial8dAdvanced,
@@ -779,6 +866,37 @@ fun AudioDspSection(
                 }
 
                 if (spatial8dAdvanced) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Spatial8dMotionMode.entries.forEach { mode ->
+                            val selected = proAudioState.spatial8dMotionMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (selected) AppPalette else Color.White.copy(alpha = 0.08f))
+                                    .clickable {
+                                        ProAudioPreferences.setSpatial8dMotionMode(context, mode)
+                                        applyLiveDsp()
+                                    }
+                                    .testTag("spatial_8d_motion_${mode.id}")
+                                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    mode.shortLabel,
+                                    color = if (selected) Color.Black else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
+                        }
+                    }
+
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text("8D Immersion Intensity", color = Color.White, fontSize = 13.sp)
                         Text("${(spatial8dIntensity * 100f).roundToInt()}%", color = AppPalette, fontSize = 13.sp, fontWeight = FontWeight.Bold)
@@ -794,6 +912,23 @@ fun AudioDspSection(
                         modifier = Modifier.testTag("spatial_8d_depth_slider"),
                         colors = SliderDefaults.colors(activeTrackColor = AppPalette, thumbColor = AppPalette),
                     )
+
+                    if (proAudioState.spatial8dMotionMode != Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("8D Sweep / Orbit Speed", color = Color.White, fontSize = 13.sp)
+                            Text("${String.format("%.2f", proAudioState.spatial8dSpeedHz)} Hz", color = AppPalette, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = proAudioState.spatial8dSpeedHz,
+                            onValueChange = {
+                                ProAudioPreferences.setSpatial8dSpeedHz(context, it)
+                                applyLiveDsp()
+                            },
+                            valueRange = 0.06f..0.45f,
+                            modifier = Modifier.testTag("spatial_8d_speed_slider"),
+                            colors = SliderDefaults.colors(activeTrackColor = AppPalette, thumbColor = AppPalette),
+                        )
+                    }
                 }
 
                 Row(
@@ -980,6 +1115,57 @@ private fun EqResponseCurveCanvas(
         )
         pts.forEach { pt ->
             drawCircle(color = lineColor, radius = 5.5f, center = pt)
+        }
+    }
+}
+
+@Composable
+private fun Spatial8dOrbitRadarCanvas(
+    spatialEnabled: Boolean,
+    advanced8dEnabled: Boolean,
+    motionMode: Spatial8dMotionMode,
+    azimuthDeg: Float,
+    depthFraction: Float,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val c = Offset(size.width * 0.5f, size.height * 0.5f)
+        val rMax = (size.minDimension * 0.44f).coerceAtLeast(12f)
+        val ringColor = Color.White.copy(alpha = 0.16f)
+        listOf(0.45f, 0.75f, 1.0f).forEach { factor ->
+            drawCircle(color = ringColor, radius = rMax * factor, center = c, style = Stroke(width = 1.5f))
+        }
+        val activeColor = if (spatialEnabled) accentColor else Color(0xFF6B7280)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(activeColor.copy(alpha = if (spatialEnabled) 0.28f else 0.08f), Color.Transparent),
+                center = c,
+                radius = rMax,
+            ),
+            radius = rMax,
+            center = c,
+        )
+        // Head / listener dot
+        drawCircle(color = activeColor, radius = 5f, center = c)
+
+        if (spatialEnabled && advanced8dEnabled) {
+            if (motionMode == Spatial8dMotionMode.HOLOGRAPHIC_STATIC) {
+                val dist = rMax * (0.45f + 0.45f * depthFraction)
+                for (i in 0 until 8) {
+                    val a = ((2.0 * PI * i) / 8.0 - PI / 2.0)
+                    val pt = Offset(c.x + (cos(a) * dist).toFloat(), c.y + (sin(a) * dist).toFloat())
+                    drawLine(activeColor.copy(alpha = 0.35f), c, pt, strokeWidth = 1.5f)
+                    drawCircle(activeColor, radius = 3.5f, center = pt)
+                }
+            } else {
+                val orbitR = rMax * (0.55f + 0.38f * depthFraction)
+                val rad = (azimuthDeg * PI / 180.0) - (PI / 2.0)
+                val beam = Offset(c.x + (cos(rad) * orbitR).toFloat(), c.y + (sin(rad) * orbitR).toFloat())
+                drawLine(activeColor.copy(alpha = 0.60f), c, beam, strokeWidth = 2.5f)
+                drawCircle(activeColor.copy(alpha = 0.28f), radius = 10f, center = beam)
+                drawCircle(Color.White, radius = 4.5f, center = beam)
+            }
         }
     }
 }

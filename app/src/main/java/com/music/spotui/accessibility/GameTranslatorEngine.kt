@@ -106,8 +106,9 @@ internal object GameTranslatorEngine {
 
     private var speechRecognizer: SpeechRecognizer? = null
     private var bridgeSyncJob: Job? = null
-    private var lastSubmittedPartial: String = ""
-    private var translateJob: Job? = null
+    private var lastSubmittedPartialKey: String = ""
+    private var partialTranslateJob: Job? = null
+    private var finalTranslateJob: Job? = null
     private var forceDefaultLocaleOnce: Boolean = false
     @Volatile
     private var cachedAppContext: Context? = null
@@ -229,8 +230,7 @@ internal object GameTranslatorEngine {
                         _activeGamePackage.value = pkg
                         _activeGameLabel.value = snap.activeLbl?.takeIf { it.isNotBlank() } ?: lbl
                         _isGameActive.value = true
-                        DevConsoleManager.logInfo(
-                            TAG,
+                        DevConsoleManager.logTranslator(
                             "MicBridge synced active game (${_activeGameLabel.value} / $pkg) to Game Translator",
                         )
                     }
@@ -363,7 +363,7 @@ internal object GameTranslatorEngine {
                     statusHint = "Offline pack ready: ${normalized.uppercase(Locale.US)}",
                 )
             }.onFailure { err ->
-                DevConsoleManager.log(DevConsoleManager.LogLevel.WARNING, TAG, "Pack download failed ($normalized): ${err.message}")
+                DevConsoleManager.logTranslator("Pack download failed ($normalized): ${err.message}", DevConsoleManager.LogLevel.WARNING)
             }
             _modelDownloadBusy.value = null
             refreshTranslatorReadiness(context)
@@ -443,9 +443,7 @@ internal object GameTranslatorEngine {
         _isGameActive.value = isGame
 
         if (prevIsGame != isGame) {
-            DevConsoleManager.log(
-                DevConsoleManager.LogLevel.INFO,
-                TAG,
+            DevConsoleManager.logTranslator(
                 if (isGame) "Game detected: $appLabel ($pkg / $cls) — Translation tab unlocked"
                 else "Non-game app foreground ($pkg) — Game Mode exited",
             )
@@ -575,6 +573,14 @@ internal object GameTranslatorEngine {
         val app = context.applicationContext
         cachedAppContext = app
         val config = TranslationEnginePreferences.hydrateIfNeeded(app)
+        val daemonRunning = com.music.spotui.data.bridge.MicBridgeController.isDaemonRunning.value
+
+        if (config.captureSource == VoiceCaptureSource.FOXYGEN_DAEMON ||
+            (config.captureSource == VoiceCaptureSource.AUTO_SMART && daemonRunning)
+        ) {
+            GameVoiceTranslatorEngine.startWithFoxygenRelay(app)
+            return
+        }
 
         // Zero-mic-locking Internal Game Audio path when enabled on Android 10+
         if (config.captureSource != VoiceCaptureSource.MICROPHONE_FALLBACK &&
@@ -734,7 +740,7 @@ internal object GameTranslatorEngine {
                 val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val phrase = matches?.firstOrNull()?.trim().orEmpty()
                 if (phrase.isNotEmpty()) {
-                    lastSubmittedPartial = phrase
+                    lastSubmittedPartialKey = com.music.spotui.translator.GamingCalloutLexicon.normalizeComparisonKey(phrase)
                     translateTextNow(phrase, recordHistory = true)
                 }
                 if (_continuousListen.value) {
@@ -749,8 +755,9 @@ internal object GameTranslatorEngine {
                 val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                 val rawPartial = matches?.firstOrNull()?.trim().orEmpty()
                 val partial = com.music.spotui.translator.GamingCalloutLexicon.cleanAsrTranscript(rawPartial)
-                if ((partial.length >= 6 || ' ' in partial) && partial != lastSubmittedPartial) {
-                    lastSubmittedPartial = partial
+                val normKey = com.music.spotui.translator.GamingCalloutLexicon.normalizeComparisonKey(partial)
+                if ((partial.length >= 5 || ' ' in partial) && normKey != lastSubmittedPartialKey) {
+                    lastSubmittedPartialKey = normKey
                     translateTextNow(partial, recordHistory = false)
                 }
             }
@@ -801,8 +808,11 @@ internal object GameTranslatorEngine {
             statusHint = "Detecting & translating → $targetLabel…",
         )
 
-        translateJob?.cancel()
-        translateJob = engineScope.launch {
+        val targetJob = engineScope.launch {
+            if (!recordHistory) {
+                kotlinx.coroutines.delay(140L)
+                if (finalTranslateJob?.isActive == true) return@launch
+            }
             val appCtx = cachedAppContext
             if (appCtx != null) {
                 runCatching {
@@ -852,12 +862,21 @@ internal object GameTranslatorEngine {
                 }
             }
         }
+        if (recordHistory) {
+            partialTranslateJob?.cancel()
+            finalTranslateJob?.cancel()
+            finalTranslateJob = targetJob
+        } else {
+            partialTranslateJob?.cancel()
+            partialTranslateJob = targetJob
+        }
     }
 
     fun destroy() {
         stopListening()
         bridgeSyncJob?.cancel()
-        translateJob?.cancel()
+        partialTranslateJob?.cancel()
+        finalTranslateJob?.cancel()
         engineScope.cancel()
     }
 

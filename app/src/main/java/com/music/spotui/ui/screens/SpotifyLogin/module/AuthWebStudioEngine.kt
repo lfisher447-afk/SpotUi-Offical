@@ -122,6 +122,7 @@ internal object AuthWebStudioEngine {
     val state: StateFlow<StudioState> = _state.asStateFlow()
 
     fun initAdBlocker(context: Context) {
+        org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.ensureInitialized(context.applicationContext)
         AdvancedAdBlocker.init(context.applicationContext)
     }
 
@@ -251,17 +252,50 @@ internal object AuthWebStudioEngine {
         appendConsole("> $cmd")
         when {
             cmd == "/help" -> {
-                appendConsole("Commands: /status | /adblock | /threads | /whitelist <host> | /block <host> | /cookies | /eval <js> | /clear")
+                appendConsole("Commands: /status | /mrbean | /jetty | /mbeans [q] | /mime <ext> | /ua | /adblock | /threads | /whitelist <host> | /block <host> | /cookies | /eval <js> | /clear")
             }
             cmd == "/clear" -> {
                 _state.value = _state.value.copy(terminalLines = listOf("Console cleared."))
             }
+            cmd == "/mrbean" || cmd == "/jetty" -> {
+                val js = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.snapshot.value
+                appendConsole(
+                    "Eclipse MrBean Jetty: init=${js.initialized}, mbeans=${js.mbeanCount}, mime=${js.mimeRuleCount}, " +
+                        "enc=${js.encodingRuleCount}, uas=${js.userAgentCount}, h2Accel=${js.h2AcceleratedSubresources} " +
+                        "(${js.bytesAccelerated / 1024L} KB), proto=${js.activeProtocolsSummary}",
+                )
+            }
+            cmd == "/mbeans" || cmd.startsWith("/mbeans ") -> {
+                val q = cmd.removePrefix("/mbeans").trim()
+                val matches = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.findMBean(q)
+                appendConsole("Jetty MBeans (${matches.size}): " + matches.take(8).joinToString { "${it.component}[${it.attributes.size}]" })
+            }
+            cmd.startsWith("/mime ") -> {
+                val ext = cmd.removePrefix("/mime ").trim()
+                val mime = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.resolveMimeType(ext) ?: "unknown"
+                val enc = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.resolveEncoding(mime)
+                appendConsole("Jetty MIME($ext) -> $mime (charset=$enc)")
+            }
+            cmd == "/ua" -> {
+                val uas = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.allUserAgents()
+                appendConsole("Jetty User-Agents (${uas.size}): " + uas.keys.sorted().joinToString())
+            }
+            cmd.startsWith("/setmbean ") -> {
+                val parts = cmd.removePrefix("/setmbean ").trim().split(" ", limit = 3)
+                if (parts.size == 3) {
+                    val res = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.setMBeanAttribute(parts[0], parts[1], parts[2])
+                    appendConsole("MBean updated: $res")
+                } else {
+                    appendConsole("Usage: /setmbean <Component> <Attribute> <Value>")
+                }
+            }
             cmd == "/status" -> {
                 val st = _state.value
+                val js = org.eclipse.Mrbean.jetty.JettyMrbeanRuntime.snapshot.value
                 val uptimeSec = ((System.currentTimeMillis() - st.startedAtMs) / 1000L).coerceAtLeast(1L)
                 appendConsole(
                     "Status: tabs=${st.activeTabCount}, requests=${st.totalRequests}, blocked=${st.blockedRequests}, " +
-                        "certs=${st.sslCerts.size}, lastLoad=${st.lastLoadMs}ms, uptime=${uptimeSec}s",
+                        "certs=${st.sslCerts.size}, mbeans=${js.mbeanCount}, h2Hits=${js.h2AcceleratedSubresources}, lastLoad=${st.lastLoadMs}ms, uptime=${uptimeSec}s",
                 )
             }
             cmd == "/adblock" -> {
