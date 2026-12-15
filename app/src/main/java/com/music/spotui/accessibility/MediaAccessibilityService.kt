@@ -1433,9 +1433,10 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
     override fun onToggleManualBridgeCodm() {
         resetAutoDismissTimer()
         if (MicBridgeController.manualOverride.value) {
-            MicBridgeController.disableManualConnect()
+            MicBridgeController.setManualOverride(false)
         } else {
-            MicBridgeController.manualConnectPackage(
+            MicBridgeController.manualConnect(
+                applicationContext,
                 "com.activision.callofduty.shooter",
                 "Call of Duty: Mobile",
             )
@@ -1445,7 +1446,7 @@ class MediaAccessibilityService : AccessibilityService(), FloaterCallbacks {
 
     override fun onProbeMicOutput() {
         resetAutoDismissTimer()
-        MicBridgeController.probeLocalMicAndAudio(applicationContext)
+        MicBridgeController.probeAudioNow(applicationContext)
         MicBridgeController.refreshStatus(applicationContext, includeLogs = false)
         refreshUiState()
     }

@@ -24,7 +24,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Supplies:
  * - MIME & Charset resolution (`http/mime.properties`, `http/encoding.properties`)
  * - User-Agent registry (`http/useragents`)
- * - Interactive JMX MBean descriptors across Jetty modules (`* /*-mbean.properties`)
+ * - Interactive JMX MBean descriptors across Jetty modules (`*-mbean.properties`)
  * - Optional HTTP/2 sub-resource acceleration via [MrbeanDownloadClient.webViewOkHttpClient]
  */
 object JettyMrbeanRuntime {

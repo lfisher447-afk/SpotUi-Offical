@@ -92,7 +92,7 @@ enum class VoiceCaptureSource(
     ),
     MICROPHONE_FALLBACK(
         id = "microphone_fallback",
-        label: "Mic Speech Fallback",
+        label = "Mic Speech Fallback",
         subtitle = "Uses Android SpeechRecognizer when game audio projection and f0xygen relay are off",
     );
 

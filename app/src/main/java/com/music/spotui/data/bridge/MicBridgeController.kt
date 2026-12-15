@@ -415,7 +415,7 @@ object MicBridgeController {
             if (am != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 playbackCount = runCatching { am.activePlaybackConfigurations.size }.getOrDefault(0)
             }
-            val playerPlaying = runCatching { SongPlayer.isPlaying.value }.getOrDefault(false)
+            val playerPlaying = runCatching { SongPlayer.isPlaying() }.getOrDefault(false)
             _musicStreamActive.value = musicActive || playerPlaying
             _playbackActiveCount.value = playbackCount
             _actualOutputActive.value = musicActive || playerPlaying || playbackCount > 0

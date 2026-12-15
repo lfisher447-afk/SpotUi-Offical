@@ -115,18 +115,22 @@ object SpotifyPendingWrites {
                         Spotify.addTracksToPlaylist(entry.target, listOf(uri)).getOrThrow()
                         DevConsoleManager.logPlaylistSync("Added track $tr to Spotify playlist ${entry.target}")
                     } else {
-                        val page = Spotify.playlist(entry.target).getOrNull()
-                        val uidMatches = page?.tracks?.items
-                            ?.filter { item ->
+                        val uidMatches = mutableListOf<Spotify.PlaylistItemRef>()
+                        var offset = 0
+                        while (true) {
+                            val page = Spotify.playlistTracks(entry.target, limit = 100, offset = offset).getOrThrow()
+                            page.items.forEach { item ->
                                 val itemId = item.track?.id?.let(SpotifySync::cleanTrackId)
                                 val itemUriId = item.track?.uri?.let(SpotifySync::cleanTrackId)
-                                (itemId == tr || itemUriId == tr) && !item.uid.isNullOrBlank()
+                                val uid = item.uid?.takeIf { it.isNotBlank() }
+                                if ((itemId == tr || itemUriId == tr) && uid != null) {
+                                    uidMatches += Spotify.PlaylistItemRef(uri = uri, uid = uid)
+                                }
                             }
-                            ?.mapNotNull { item ->
-                                val uid = item.uid?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                                Spotify.PlaylistItemRef(uri = uri, uid = uid)
-                            }
-                            .orEmpty()
+                            val next = page.offset + page.limit.coerceAtLeast(1)
+                            if (next <= offset || next >= page.total) break
+                            offset = next
+                        }
                         if (uidMatches.isNotEmpty()) {
                             Spotify.removeTracksFromPlaylist(entry.target, uidMatches).getOrThrow()
                             DevConsoleManager.logPlaylistSync("Removed track $tr (${uidMatches.size} ref) from playlist ${entry.target}")
