@@ -70,14 +70,45 @@ if [ ! -f "$DEX_FILE" ]; then
     exit 1
 fi
 
+ensure_readonly_dex() {
+    chmod 0444 "$DEX_FILE" 2>/dev/null || chmod a-w "$DEX_FILE" 2>/dev/null
+    if [ ! -w "$DEX_FILE" ]; then
+        printf '%s' "$DEX_FILE"
+        return 0
+    fi
+    # Fallback if overlay/storage mount keeps $MODDIR writable on Android 14+
+    RO_DIR="/data/local/tmp"
+    RO_DEX="$RO_DIR/spotui_mic_bridge.dex"
+    if cp -f "$DEX_FILE" "$RO_DEX" 2>/dev/null; then
+        chmod 0444 "$RO_DEX" 2>/dev/null || chmod a-w "$RO_DEX" 2>/dev/null
+        if [ ! -w "$RO_DEX" ]; then
+            printf '%s' "$RO_DEX"
+            return 0
+        fi
+    fi
+    printf '%s' "$DEX_FILE"
+}
+
+get_ipc_port_hex() {
+    P_DEC="$(sed -n 's/.*"ipc_port":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -n 1)"
+    case "$P_DEC" in
+        ''|*[!0-9]*) P_DEC=8765 ;;
+    esac
+    printf '%04X' "$P_DEC" 2>/dev/null || echo "223D"
+}
+
 launch_daemon() {
     rotate_log_if_needed
-    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)][HAL] Starting MicBridgeDaemon v3.0.0 (UID=$(id -u 2>/dev/null), MODDIR=$MODDIR)" >> "$LOG_FILE"
+    RUN_DEX="$(ensure_readonly_dex)"
+    if [ -w "$RUN_DEX" ]; then
+        echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)][WARN] DEX still writable at $RUN_DEX; Android 14+ app_process may warn." >> "$LOG_FILE"
+    fi
+    echo "[$(date '+%Y-%m-%d %H:%M:%S' 2>/dev/null)][HAL] Starting MicBridgeDaemon v3.0.0 (UID=$(id -u 2>/dev/null), DEX=$RUN_DEX, MODDIR=$MODDIR)" >> "$LOG_FILE"
     trap '' HUP
     if command -v nohup >/dev/null 2>&1; then
-        CLASSPATH="$DEX_FILE" nohup app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR" </dev/null >> "$LOG_FILE" 2>&1 &
+        CLASSPATH="$RUN_DEX" nohup app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR" </dev/null >> "$LOG_FILE" 2>&1 &
     else
-        CLASSPATH="$DEX_FILE" app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR" </dev/null >> "$LOG_FILE" 2>&1 &
+        CLASSPATH="$RUN_DEX" app_process /system/bin com.spotui.bridge.MicBridgeDaemon "$MODDIR" </dev/null >> "$LOG_FILE" 2>&1 &
     fi
     D_PID=$!
     echo "$D_PID" > "$PID_FILE"
@@ -87,10 +118,11 @@ launch_daemon() {
 
 launch_daemon
 
-# Wait briefly for IPC socket (8765 / hex 223D) readiness
+# Wait briefly for configured IPC socket readiness (default 8765 / 223D)
+PORT_HEX="$(get_ipc_port_hex)"
 READY_WAIT=0
-while [ "$READY_WAIT" -lt 10 ]; do
-    if grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+while [ "$READY_WAIT" -lt 12 ]; do
+    if grep -qi ":${PORT_HEX} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
         break
     fi
     sleep 0.25 2>/dev/null || sleep 1
@@ -105,10 +137,11 @@ trap '' HUP
         sleep 12
         [ -f "$STOP_FLAG" ] && break
 
+        PORT_HEX="$(get_ipc_port_hex)"
         D_PID="$(cat "$PID_FILE" 2>/dev/null | tr -dc '0-9')"
         NEED_RECOVER=0
         if [ -z "$D_PID" ] || ! kill -0 "$D_PID" 2>/dev/null; then
-            if ! grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+            if ! grep -qi ":${PORT_HEX} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
                 NEED_RECOVER=1
             fi
         fi

@@ -195,9 +195,14 @@ public final class MicBridgeDaemon {
     private volatile boolean policyActive = false;
     private volatile int resolvedTargetUid = -1;
     private volatile int activeSampleRate = 0;
+    private volatile int activeConsumerSampleRate = 0;
     private volatile int activeCaptureChannels = 1;
     private volatile int activeInjectChannels = 1;
     private volatile String activeInputDeviceName = "";
+    private volatile boolean realMicSilenced = false;
+    private volatile boolean silencedWarnLogged = false;
+    private volatile String shellRecordAudioOp = "";
+    private volatile String commDeviceDesc = "";
     private volatile String lastError = "";
 
     private volatile boolean externalMicActive = false;
@@ -554,6 +559,27 @@ public final class MicBridgeDaemon {
             AudioManager.AudioRecordingCallback cb = new AudioManager.AudioRecordingCallback() {
                 @Override
                 public void onRecordingConfigChanged(List<AudioRecordingConfiguration> configs) {
+                    if (configs != null && myRealMicSessionId > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        for (AudioRecordingConfiguration cfg : configs) {
+                            if (cfg != null && cfg.getClientAudioSessionId() == myRealMicSessionId) {
+                                boolean silenced = false;
+                                try {
+                                    silenced = cfg.isClientSilenced();
+                                } catch (Throwable ignored) {
+                                }
+                                realMicSilenced = silenced;
+                                if (silenced && !silencedWarnLogged) {
+                                    silencedWarnLogged = true;
+                                    logCat("WARN", "Android silenced shell hardware mic (RECORD_AUDIO AppOp="
+                                            + (shellRecordAudioOp.isEmpty() ? "foreground?" : shellRecordAudioOp)
+                                            + "). Run 'cmd appops set com.android.shell RECORD_AUDIO allow' if teammates cannot hear voice.");
+                                } else if (!silenced) {
+                                    silencedWarnLogged = false;
+                                }
+                                break;
+                            }
+                        }
+                    }
                     synchronized (micWatchLock) {
                         micWatchLock.notifyAll();
                     }
@@ -1032,13 +1058,18 @@ public final class MicBridgeDaemon {
             activeMicPkg = consumer.pkg;
             activeMicLabel = consumer.label;
             activeMicSource = consumer.sourceName;
+            if (consumer.sampleRate == 16000 || consumer.sampleRate == 44100 || consumer.sampleRate == 48000) {
+                activeConsumerSampleRate = consumer.sampleRate;
+            }
 
             if (!previouslyDetected || !safeEq(activeMicPkg, prevPkg)) {
                 String who = !activeMicLabel.isEmpty() ? activeMicLabel + " (" + activeMicPkg + ")"
                         : (!activeMicPkg.isEmpty() ? activeMicPkg
                         : (activeMicUid > 0 ? "UID " + activeMicUid : "External App"));
                 logCat("WATCHER", "Mic consumer detected: " + who
-                        + " [src=" + activeMicSource + ", mode=" + audioModeLabel(currentAudioMode) + "]");
+                        + " [src=" + activeMicSource
+                        + (consumer.sampleRate > 0 ? ", sr=" + consumer.sampleRate + "Hz" : "")
+                        + ", mode=" + audioModeLabel(currentAudioMode) + "]");
                 writeLiveStatusSnapshot();
             }
         } else {
@@ -1048,6 +1079,7 @@ public final class MicBridgeDaemon {
                     logCat("WATCHER", "External app released microphone — returning bridge to standby.");
                 }
                 clearActiveMicState();
+                activeConsumerSampleRate = 0;
                 if (previouslyDetected) {
                     writeLiveStatusSnapshot();
                 }
@@ -1058,6 +1090,14 @@ public final class MicBridgeDaemon {
 
         if (shouldRouteNow) {
             boolean pumpDead = !policyActive || audioPumpThread == null || !audioPumpThread.isAlive();
+            if (!pumpDead && preferredSampleRate == 0 && activeConsumerSampleRate > 0
+                    && activeSampleRate > 0 && activeConsumerSampleRate != activeSampleRate) {
+                logCat("HAL", "Consumer capture stream is " + activeConsumerSampleRate
+                        + " Hz (bridge was " + activeSampleRate + " Hz) — rebuilding AudioPolicy to match HAL 1:1.");
+                lastWorkingConfig = null;
+                stopAudioPipeline();
+                pumpDead = true;
+            }
             if (pumpDead) {
                 if (consecutiveRecoverFailures > 0 && (!autoRecoverPolicy || consecutiveRecoverFailures >= maxRecoverAttempts)) {
                     return;
@@ -1153,8 +1193,16 @@ public final class MicBridgeDaemon {
                     for (AudioRecordingConfiguration cfg : configs) {
                         if (cfg == null) continue;
                         int sessionId = cfg.getClientAudioSessionId();
-                        if ((myLoopbackSessionId > 0 && sessionId == myLoopbackSessionId)
-                                || (myRealMicSessionId > 0 && sessionId == myRealMicSessionId)) {
+                        if (myRealMicSessionId > 0 && sessionId == myRealMicSessionId) {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                try {
+                                    realMicSilenced = cfg.isClientSilenced();
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                            continue;
+                        }
+                        if (myLoopbackSessionId > 0 && sessionId == myLoopbackSessionId) {
                             continue;
                         }
 
@@ -1356,10 +1404,21 @@ public final class MicBridgeDaemon {
         if (preferredSampleRate == 44100) return new int[]{44100, 48000, 16000};
         if (preferredSampleRate == 48000) return new int[]{48000, 16000, 44100};
 
+        if (activeConsumerSampleRate == 48000) return new int[]{48000, 16000, 44100};
+        if (activeConsumerSampleRate == 16000) return new int[]{16000, 48000, 44100};
+        if (activeConsumerSampleRate == 44100) return new int[]{44100, 48000, 16000};
+
         boolean voipPriority = preferVoipRate
                 && ("codm".equals(targetMode) || "comms".equals(targetMode) || "manual".equals(targetMode)
                 || currentAudioMode == AudioManager.MODE_IN_COMMUNICATION);
-        return voipPriority ? new int[]{16000, 48000, 44100} : new int[]{48000, 44100, 16000};
+        if (voipPriority) {
+            // Android 14+ (especially Samsung / Snapdragon VoIP HALs with 48 kHz communication profiles)
+            // cleanly binds 48000 Hz first when live consumer rate isn't reported yet.
+            return Build.VERSION.SDK_INT >= 34
+                    ? new int[]{48000, 16000, 44100}
+                    : new int[]{16000, 48000, 44100};
+        }
+        return new int[]{48000, 44100, 16000};
     }
 
     private int[][] resolveMaskPairs() {
@@ -1467,10 +1526,7 @@ public final class MicBridgeDaemon {
         lastError = "";
         policyActive = true;
         audioStartRequested.set(true);
-
-        if (mixRealMic) {
-            openRealMicIfPermitted(activeSampleRate);
-        }
+        probeHalEnvironmentSummary();
 
         final int pumpRate = activeSampleRate;
         final int capCh = activeCaptureChannels;
@@ -1478,11 +1534,22 @@ public final class MicBridgeDaemon {
         audioPumpThread = new Thread(() -> runPcmPumpLoop(pumpRate, capCh, injCh), "MicBridgeAudioPump");
         audioPumpThread.setPriority(Thread.MAX_PRIORITY);
         audioPumpThread.start();
+
+        if (mixRealMic) {
+            // Brief settle pause so target app's own VOICE_COMMUNICATION stream initializes cleanly first
+            try {
+                Thread.sleep(35L);
+            } catch (InterruptedException ignored) {
+            }
+            openRealMicIfPermitted(activeSampleRate);
+        }
+
         String targetDesc = !activeMicPkg.isEmpty() ? " -> " + activeMicPkg
                 : (!manualTargetPkg.isEmpty() ? " -> " + manualTargetPkg + " (manual)" : "");
         logCat("HAL", "Audio bridge ACTIVE at " + activeSampleRate + " Hz (" + capCh + "ch->" + injCh + "ch"
                 + ", spotuiUid=" + resolvedTargetUid + ", keepalive=" + keepaliveSilence
                 + ", preroll=" + prerollMs + "ms, hp=" + musicHpHz + "Hz, gate=" + micNoiseGateEnabled
+                + (!commDeviceDesc.isEmpty() ? ", comm=" + commDeviceDesc : "")
                 + targetDesc + ")");
     }
 
@@ -1656,6 +1723,7 @@ public final class MicBridgeDaemon {
     ) throws Exception {
         Object captureRuleBuilder = mixingRuleBuilderClass.getDeclaredConstructor().newInstance();
         invokeIfPresent(mixingRuleBuilderClass, captureRuleBuilder, "setTargetMixRole", new Class[]{int.class}, MIX_ROLE_PLAYERS);
+        invokeIfPresentBool(mixingRuleBuilderClass, captureRuleBuilder, "allowPrivilegedMediaPlaybackCapture", new Class[]{boolean.class}, true);
 
         AudioAttributes mediaAttr = new AudioAttributes.Builder()
                 .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -1705,6 +1773,7 @@ public final class MicBridgeDaemon {
         if (!includeMic && !includeVoiceComm) {
             includeVoiceComm = true;
         }
+        final boolean reserveVoiceRecognitionForMic = excludeSelfUidFlag && "voice_recognition".equals(micSourcePreference);
         if (includeMic) {
             int[] micSources = new int[]{
                     MediaRecorder.AudioSource.DEFAULT,
@@ -1715,6 +1784,9 @@ public final class MicBridgeDaemon {
                     10 // VOICE_PERFORMANCE
             };
             for (int src : micSources) {
+                if (reserveVoiceRecognitionForMic && src == MediaRecorder.AudioSource.VOICE_RECOGNITION) {
+                    continue;
+                }
                 AudioAttributes attr = buildCaptureAttr(src);
                 if (attr != null) {
                     try {
@@ -1735,13 +1807,14 @@ public final class MicBridgeDaemon {
             boolean excluded = invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
                     new Class[]{int.class, Object.class}, RULE_MATCH_UID, Process.myUid());
             if (!excluded) {
-                invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
+                excluded = invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeMixRule",
                         new Class[]{int.class, Object.class}, RULE_MATCH_UID, Integer.valueOf(Process.myUid()));
             }
-            AudioAttributes recAttr = buildCaptureAttr(MediaRecorder.AudioSource.VOICE_RECOGNITION);
-            if (recAttr != null && "voice_recognition".equals(micSourcePreference)) {
-                invokeIfPresentBool(mixingRuleBuilderClass, injectRuleBuilder, "excludeRule",
-                        new Class[]{AudioAttributes.class, int.class}, recAttr, RULE_MATCH_ATTRIBUTE_CAPTURE_PRESET);
+            if (!excluded) {
+                try {
+                    // RULE_EXCLUSION_MASK = 0x8000 in AOSP AudioMixingRule
+                    invokeAddMixRule(mixingRuleBuilderClass, injectRuleBuilder, RULE_MATCH_UID | 0x8000, Process.myUid());
+                } catch (Throwable ignored) {}
             }
         }
 
@@ -2264,9 +2337,39 @@ public final class MicBridgeDaemon {
         };
     }
 
+    private void probeHalEnvironmentSummary() {
+        try {
+            if (audioManager != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                AudioDeviceInfo comm = audioManager.getCommunicationDevice();
+                if (comm != null) {
+                    int[] rates = comm.getSampleRates();
+                    commDeviceDesc = (comm.getProductName() != null ? comm.getProductName().toString() : "CommDev")
+                            + "(type=" + comm.getType()
+                            + (rates != null && rates.length > 0 ? ", rates=" + Arrays.toString(rates) : "")
+                            + ")";
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        try {
+            java.lang.Process p = new ProcessBuilder("cmd", "appops", "get", SHELL_PACKAGE, "RECORD_AUDIO").start();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                String line = br.readLine();
+                if (line != null) {
+                    shellRecordAudioOp = line.trim();
+                }
+            } finally {
+                p.destroy();
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     @SuppressLint("MissingPermission")
     private void openRealMicIfPermitted(int sampleRate) {
         closeRealMic();
+        realMicSilenced = false;
+        silencedWarnLogged = false;
         AudioDeviceInfo preferredMic = findPhysicalInputDevice();
         int[] sources = resolveRealMicSources();
         for (int src : sources) {
@@ -2295,7 +2398,9 @@ public final class MicBridgeDaemon {
                     activeInputDeviceName = preferredMic != null && preferredMic.getProductName() != null
                             ? preferredMic.getProductName().toString()
                             : "Default Mic";
-                    logCat("DSP", "Hardware voice mic opened (" + audioSourceLabel(src) + ", " + sampleRate + " Hz, " + activeInputDeviceName + ")");
+                    logCat("DSP", "Hardware voice mic opened (" + audioSourceLabel(src) + ", " + sampleRate + " Hz, "
+                            + activeInputDeviceName
+                            + (!shellRecordAudioOp.isEmpty() ? ", appop=" + shellRecordAudioOp : "") + ")");
                     return;
                 } else {
                     rec.release();
@@ -2312,6 +2417,8 @@ public final class MicBridgeDaemon {
         AudioRecord rec = realMicRecord;
         realMicRecord = null;
         myRealMicSessionId = -1;
+        realMicSilenced = false;
+        silencedWarnLogged = false;
         activeInputDeviceName = "";
         if (rec != null) {
             try { rec.stop(); } catch (Throwable ignored) {}
@@ -2323,8 +2430,13 @@ public final class MicBridgeDaemon {
         final int stepMs = clampInt(chunkMs, 10, 40);
         final int framesPerChunk = Math.max(160, (sampleRate * stepMs) / 1000);
         final short[] musicBuf = new short[framesPerChunk * captureChannels];
-        final short[] micBuf = new short[framesPerChunk];
-        final short[] outBuf = new short[framesPerChunk * injectChannels];
+        final short[] micScratch = new short[framesPerChunk * 2];
+        final short[] micRing = new short[Math.max(4096, framesPerChunk * 8)];
+        int micRingHead = 0;
+        int micRingTail = 0;
+        int micRingCount = 0;
+        final short[] micBuf = new short[framesPerChunk * 2];
+        final short[] outBuf = new short[framesPerChunk * injectChannels * 2];
 
         boolean loggedFirstFrame = false;
         float voiceDuckEnv = 1.0f;
@@ -2354,10 +2466,38 @@ public final class MicBridgeDaemon {
                 break;
             }
 
+            // Drain real mic into circular jitter ring so voice never gets chopped with zero-padding
+            AudioRecord mic = (mixRealMic && !muteVoice) ? realMicRecord : null;
+            if (mic != null) {
+                try {
+                    int nMic = mic.read(micScratch, 0, micScratch.length, AudioRecord.READ_NON_BLOCKING);
+                    for (int k = 0; k < nMic; k++) {
+                        if (micRingCount == micRing.length) {
+                            micRingHead = (micRingHead + 1) % micRing.length;
+                            micRingCount--;
+                        }
+                        micRing[micRingTail] = micScratch[k];
+                        micRingTail = (micRingTail + 1) % micRing.length;
+                        micRingCount++;
+                    }
+                } catch (Throwable ignored) {
+                }
+            } else {
+                micRingHead = 0;
+                micRingTail = 0;
+                micRingCount = 0;
+            }
+
             float vGain = (mixRealMic && !muteVoice) ? micGain : 0f;
             boolean hasMusic = readMusicShorts > 0;
-            int framesToWrite = hasMusic ? (readMusicShorts / captureChannels) : framesPerChunk;
-            if (framesToWrite <= 0) framesToWrite = framesPerChunk;
+            int framesToWrite;
+            if (hasMusic) {
+                framesToWrite = Math.max(1, readMusicShorts / captureChannels);
+            } else if (micRingCount > 0) {
+                framesToWrite = Math.min(framesPerChunk, micRingCount);
+            } else {
+                framesToWrite = 0;
+            }
 
             if (hasMusic && !loggedFirstFrame) {
                 loggedFirstFrame = true;
@@ -2365,14 +2505,11 @@ public final class MicBridgeDaemon {
                         + framesToWrite + " frames/" + stepMs + "ms, keepalive=" + keepaliveSilence + ")");
             }
 
-            AudioRecord mic = (mixRealMic && !muteVoice) ? realMicRecord : null;
-            int readMic = 0;
-            if (mic != null) {
-                try {
-                    readMic = mic.read(micBuf, 0, Math.min(framesToWrite, micBuf.length), AudioRecord.READ_NON_BLOCKING);
-                } catch (Throwable ignored) {
-                    readMic = 0;
-                }
+            int readMic = Math.min(framesToWrite, micRingCount);
+            for (int k = 0; k < readMic; k++) {
+                micBuf[k] = micRing[micRingHead];
+                micRingHead = (micRingHead + 1) % micRing.length;
+                micRingCount--;
             }
 
             if (!hasMusic && readMic <= 0) {
@@ -2395,7 +2532,7 @@ public final class MicBridgeDaemon {
                     }
                     silenceFramesPumped += framesPerChunk;
                     framesPumped += framesPerChunk;
-                    // Pace precisely against real-time audio clock
+                    // Pace smoothly without double-sleeping when blocking inject.write already blocked
                     nextClockNs += chunkDurationNs;
                     long sleepNs = nextClockNs - System.nanoTime();
                     if (sleepNs > 500_000L && sleepNs < 80_000_000L) {
@@ -2404,7 +2541,7 @@ public final class MicBridgeDaemon {
                         } catch (InterruptedException ignored) {
                             if (!running.get()) break;
                         }
-                    } else if (sleepNs < -100_000_000L) {
+                    } else if (sleepNs < -chunkDurationNs * 2L) {
                         nextClockNs = System.nanoTime();
                     }
                 } else {
@@ -2809,9 +2946,13 @@ public final class MicBridgeDaemon {
             obj.put("active_mic_uid", activeMicUid);
             obj.put("active_mic_source", activeMicSource == null ? "" : activeMicSource);
             obj.put("active_input_device", activeInputDeviceName == null ? "" : activeInputDeviceName);
+            obj.put("real_mic_silenced", realMicSilenced);
+            obj.put("shell_record_op", shellRecordAudioOp == null ? "" : shellRecordAudioOp);
+            obj.put("comm_device", commDeviceDesc == null ? "" : commDeviceDesc);
             obj.put("audio_mode", currentAudioMode);
             obj.put("spotui_uid", resolvedTargetUid);
             obj.put("sample_rate", activeSampleRate);
+            obj.put("consumer_sample_rate", activeConsumerSampleRate);
             obj.put("capture_channels", activeCaptureChannels);
             obj.put("inject_channels", activeInjectChannels);
             obj.put("music_rms", Math.round(liveMusicRms * 1000.0) / 1000.0);

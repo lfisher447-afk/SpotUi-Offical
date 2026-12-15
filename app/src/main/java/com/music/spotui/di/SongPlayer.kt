@@ -2880,6 +2880,7 @@ object SongPlayer {
         androidx.media3.common.AudioAttributes.Builder()
             .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_MUSIC)
             .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+            .setAllowedCapturePolicy(androidx.media3.common.C.ALLOW_CAPTURE_BY_ALL)
             .build()
 
     /**
@@ -2972,6 +2973,11 @@ object SongPlayer {
     }
 
     private fun shouldBypassOffloadForSoftwareDsp(context: Context): Boolean {
+        if (com.music.spotui.data.bridge.MicBridgeController.isRoutingEnabled.value ||
+            com.music.spotui.data.bridge.MicBridgeController.isPolicyActive.value
+        ) {
+            return true
+        }
         val pro = com.music.spotui.data.preferences.ProAudioPreferences.hydrateIfNeeded(context)
         if (pro.harmonicEnabled) return true
         if (com.music.spotui.data.preferences.isEqSpatialEnabled(context)) return true

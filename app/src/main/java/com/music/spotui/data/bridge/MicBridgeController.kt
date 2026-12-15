@@ -205,6 +205,18 @@ object MicBridgeController {
     private val _sampleRateHz = MutableStateFlow(0)
     val sampleRateHz: StateFlow<Int> = _sampleRateHz.asStateFlow()
 
+    private val _consumerSampleRateHz = MutableStateFlow(0)
+    val consumerSampleRateHz: StateFlow<Int> = _consumerSampleRateHz.asStateFlow()
+
+    private val _realMicSilenced = MutableStateFlow(false)
+    val realMicSilenced: StateFlow<Boolean> = _realMicSilenced.asStateFlow()
+
+    private val _shellRecordOp = MutableStateFlow("")
+    val shellRecordOp: StateFlow<String> = _shellRecordOp.asStateFlow()
+
+    private val _commDevice = MutableStateFlow("")
+    val commDevice: StateFlow<String> = _commDevice.asStateFlow()
+
     private val _spotuiUid = MutableStateFlow(-1)
     val spotuiUid: StateFlow<Int> = _spotuiUid.asStateFlow()
 
@@ -475,6 +487,7 @@ object MicBridgeController {
         setAudioFocusMode(context, mode)
         _keepPlayingInVoiceChat.value = keepPlaying
         SongPlayer.refreshAudioFocusPolicy(context)
+        SongPlayer.refreshAudioOffloadPolicy(context)
     }
 
     fun applyCodmPreset(context: Context) {
@@ -628,7 +641,8 @@ object MicBridgeController {
             appendLine("ManualTarget=${_manualTargetLabel.value.ifBlank { _manualTargetPkg.value }} (${_manualTargetPkg.value})")
         }
         appendLine("ActiveMic=${_activeMicLabel.value ?: "none"} (${_activeMicPkg.value ?: "-"}) [${_activeMicSource.value ?: "-"}]")
-        appendLine("HAL=${_sampleRateHz.value}Hz | InputDevice=${_activeInputDevice.value.ifBlank { _inputDevicePolicy.value }}")
+        appendLine("HAL=${_sampleRateHz.value}Hz (Consumer=${_consumerSampleRateHz.value}Hz) | CommDev=${_commDevice.value.ifBlank { "auto" }} | InputDevice=${_activeInputDevice.value.ifBlank { _inputDevicePolicy.value }}")
+        appendLine("RealMicSilenced=${_realMicSilenced.value} | ShellRecordAudioOp=${_shellRecordOp.value.ifBlank { "unknown" }}")
         appendLine("KeepAliveSilence=${_keepAliveSilence.value} | PreferVoipRate=${_preferVoipRate.value} | ForceMono=${_forceMonoInject.value} | DualRender=${_dualRenderSpeaker.value}")
         appendLine("DSP: music=${(_musicGain.value * 100).roundToInt()}% mic=${(_voiceMicGain.value * 100).roundToInt()}% duck=${_duckOnVoice.value}(${(_duckDepth.value * 100).roundToInt()}%) gate=${_micNoiseGateEnabled.value}(${_micNoiseGateThreshold.value.roundToInt()}) hp=${_musicHpHz.value}Hz lp=${_musicLpHz.value}Hz agc=${_agcVoiceEnabled.value} limiter=${_limiterEnabled.value}")
         appendLine("Telemetry: frames=${_framesPumped.value} silence=${_silenceFrames.value} rebuilds=${_policyRebuilds.value} underruns=${_underrunCount.value} uptime=${_uptimeSec.value}s")
@@ -718,7 +732,11 @@ object MicBridgeController {
             _activeMicLabel.value = obj.optString("active_mic_label", "").ifBlank { null }
             _activeMicSource.value = obj.optString("active_mic_source", "").ifBlank { null }
             _activeInputDevice.value = obj.optString("active_input_device", "")
+            _realMicSilenced.value = obj.optBoolean("real_mic_silenced", false)
+            _shellRecordOp.value = obj.optString("shell_record_op", "")
+            _commDevice.value = obj.optString("comm_device", "")
             _sampleRateHz.value = obj.optInt("sample_rate", 0)
+            _consumerSampleRateHz.value = obj.optInt("consumer_sample_rate", 0)
             _spotuiUid.value = obj.optInt("spotui_uid", -1)
             _daemonPid.value = obj.optInt("pid", 0)
 

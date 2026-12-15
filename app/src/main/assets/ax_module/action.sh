@@ -46,9 +46,14 @@ else
 fi
 chmod 0666 "$STATE_FILE" 2>/dev/null
 
-# Ensure daemon is alive (check IPC socket or PID)
+# Ensure daemon is alive (check configured IPC socket or PID)
+PORT_DEC="$(sed -n 's/.*"ipc_port":\([0-9]*\).*/\1/p' "$STATE_FILE" 2>/dev/null | head -n 1)"
+case "$PORT_DEC" in
+    ''|*[!0-9]*) PORT_DEC=8765 ;;
+esac
+PORT_HEX="$(printf '%04X' "$PORT_DEC" 2>/dev/null || echo "223D")"
 NEED_START=0
-if ! grep -qi ":223D " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+if ! grep -qi ":${PORT_HEX} " /proc/net/tcp /proc/net/tcp6 2>/dev/null; then
     D_PID="$(cat "$PID_FILE" 2>/dev/null | tr -dc '0-9')"
     if [ -z "$D_PID" ] || ! kill -0 "$D_PID" 2>/dev/null; then
         NEED_START=1

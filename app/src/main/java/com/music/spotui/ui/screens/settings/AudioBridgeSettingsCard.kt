@@ -154,6 +154,9 @@ fun AudioBridgeSettingsCard(
     val activeMicSource by MicBridgeController.activeMicSource.collectAsStateWithLifecycle()
     val activeInputDevice by MicBridgeController.activeInputDevice.collectAsStateWithLifecycle()
     val sampleRateHz by MicBridgeController.sampleRateHz.collectAsStateWithLifecycle()
+    val consumerSampleRateHz by MicBridgeController.consumerSampleRateHz.collectAsStateWithLifecycle()
+    val realMicSilenced by MicBridgeController.realMicSilenced.collectAsStateWithLifecycle()
+    val shellRecordOp by MicBridgeController.shellRecordOp.collectAsStateWithLifecycle()
     val daemonPid by MicBridgeController.daemonPid.collectAsStateWithLifecycle()
     val lastError by MicBridgeController.lastError.collectAsStateWithLifecycle()
     val recentLogs by MicBridgeController.recentLogs.collectAsStateWithLifecycle()
@@ -383,7 +386,9 @@ fun AudioBridgeSettingsCard(
                 }
 
                 Text(
-                    text = "HAL ${if (sampleRateHz > 0) "${sampleRateHz / 1000} kHz" else "--"} · Frames $framesPumped · KeepAlive $silenceFrames · Rebuilds $policyRebuilds · Underruns $underrunCount",
+                    text = "HAL ${if (sampleRateHz > 0) "${sampleRateHz / 1000} kHz" else "--"}" +
+                        (if (consumerSampleRateHz > 0) " (Game ${consumerSampleRateHz / 1000} kHz)" else "") +
+                        " · Frames $framesPumped · KeepAlive $silenceFrames · Rebuilds $policyRebuilds · Underruns $underrunCount",
                     color = Color(0xFF8892A6),
                     fontSize = 10.sp,
                     maxLines = 1,
@@ -852,7 +857,10 @@ fun AudioBridgeSettingsCard(
             },
             checked = isRoutingEnabled,
             tag = "mic_bridge_routing_switch",
-            onCheckedChange = { MicBridgeController.setRoutingEnabled(it) },
+            onCheckedChange = {
+                MicBridgeController.setRoutingEnabled(it)
+                com.music.spotui.di.SongPlayer.refreshAudioOffloadPolicy(context)
+            },
         )
 
         BridgeSwitchRow(
@@ -1253,6 +1261,25 @@ fun AudioBridgeSettingsCard(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (realMicSilenced) {
+                    Surface(
+                        color = Color(0x28FFB74D),
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0x55FFCA7A)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = "Android background mic policy silenced shell mic" +
+                                (if (shellRecordOp.isNotBlank()) " ($shellRecordOp)" else "") +
+                                ". Music still injects cleanly; for voice overlay run: cmd appops set com.android.shell RECORD_AUDIO allow",
+                            color = Color(0xFFFFCA7A),
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 14.sp,
+                            modifier = Modifier.padding(8.dp),
+                        )
+                    }
+                }
                 lastError?.let { err ->
                     Surface(
                         color = Color(0x28FF5252),

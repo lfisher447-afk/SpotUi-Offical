@@ -34,5 +34,5 @@ if command -v pkill >/dev/null 2>&1; then
     pkill -f "com\.spotui\.bridge\.MicBridgeDaemon" 2>/dev/null
 fi
 
-rm -f "$PID_FILE" "$WATCHDOG_PID_FILE" "$STOP_FLAG" "$MODDIR/bridge.log" "$MODDIR/bridge.log.tmp"
+rm -f "$PID_FILE" "$WATCHDOG_PID_FILE" "$STOP_FLAG" "$MODDIR/bridge.log" "$MODDIR/bridge.log.tmp" "/data/local/tmp/spotui_mic_bridge.dex"
 rm -rf "$MODDIR/config"

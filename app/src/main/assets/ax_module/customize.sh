@@ -37,8 +37,8 @@ fi
 log_msg "- Setting executable & asset permissions..."
 chmod 0755 "$MODPATH/service.sh" "$MODPATH/action.sh" "$MODPATH/uninstall.sh" 2>/dev/null
 if [ -f "$MODPATH/bridge.dex" ]; then
-    chmod 0644 "$MODPATH/bridge.dex" 2>/dev/null
-    log_msg "- Verified bridge.dex ($(wc -c < "$MODPATH/bridge.dex" 2>/dev/null | tr -dc '0-9') bytes)"
+    chmod 0444 "$MODPATH/bridge.dex" 2>/dev/null || chmod a-w "$MODPATH/bridge.dex" 2>/dev/null
+    log_msg "- Verified read-only bridge.dex ($(wc -c < "$MODPATH/bridge.dex" 2>/dev/null | tr -dc '0-9') bytes)"
 else
     log_msg "! Error: bridge.dex missing from archive!"
 fi
