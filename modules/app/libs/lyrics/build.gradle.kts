@@ -33,7 +33,7 @@ dependencies {
     implementation(project(":kugou"))
     implementation(project(":simpmusic"))
     implementation(project(":paxsenix"))
-    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.android)
     implementation(libs.ktor.client.core)
     implementation(libs.ktor.client.okhttp)
     implementation(libs.ktor.serialization.json)
