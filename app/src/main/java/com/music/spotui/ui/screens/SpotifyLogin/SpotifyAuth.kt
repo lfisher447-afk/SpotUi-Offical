@@ -10,7 +10,8 @@
 
 package com.music.spotui.ui.screens.SpotifyLogin
 
-import com.music.spotui.spotify.models.SpotifyInternalToken
+import com.metrolist.spotify.Spotify
+import com.metrolist.spotify.models.SpotifyInternalToken
 import java.net.HttpURLConnection
 import java.net.URL
 import javax.crypto.Mac

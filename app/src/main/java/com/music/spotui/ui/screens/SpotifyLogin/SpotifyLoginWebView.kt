@@ -24,7 +24,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
-import com.music.spotui.spotify.SpotifyAuth
+import com.metrolist.spotify.SpotifyAuth
 
 internal fun createSpotifyLoginWebView(
   container: FrameLayout,
@@ -58,9 +58,49 @@ internal fun createSpotifyLoginWebView(
         onActiveWebViewChanged = onActiveWebViewChanged,
       )
     onActiveWebViewChanged(this)
-    cookieManager.removeAllCookies(null)
-    cookieManager.flush()
-    loadUrl(SpotifyAuth.LOGIN_URL)
+    // Start from a clean Spotify login, without touching other sites' cookies (e.g. YouTube Music).
+    clearSpotifyWebCookies()
+    loadUrl(SPOTIFY_LOGIN_URL)
+  }
+}
+
+/** Land on open.spotify.com after login so the web player also sets its own cookies. */
+private val SPOTIFY_LOGIN_URL = "${SpotifyAuth.LOGIN_URL}?continue=https%3A%2F%2Fopen.spotify.com%2F"
+
+private val SPOTIFY_COOKIE_URLS =
+  listOf(
+    "https://open.spotify.com",
+    "https://accounts.spotify.com",
+    "https://www.spotify.com",
+    "https://spotify.com",
+  )
+
+/**
+ * Expires every Spotify cookie in the shared WebView cookie jar. Unlike
+ * [CookieManager.removeAllCookies] this leaves other sites' sessions alone. Call on the main thread.
+ */
+internal fun clearSpotifyWebCookies() {
+  val cookieManager = CookieManager.getInstance()
+  for (url in SPOTIFY_COOKIE_URLS) {
+    val names =
+      cookieManager
+        .getCookie(url)
+        ?.split(";")
+        ?.mapNotNull { part -> part.substringBefore('=').trim().takeIf(String::isNotBlank) }
+        .orEmpty()
+    for (name in names) {
+      val expired = "$name=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/"
+      cookieManager.setCookie(url, expired)
+      cookieManager.setCookie(url, "$expired; Domain=.spotify.com")
+    }
+  }
+  cookieManager.flush()
+}
+
+/** Destroys the login WebView and any popup WebViews still attached to [this] container. */
+internal fun FrameLayout.destroySpotifyLoginWebViews() {
+  for (index in childCount - 1 downTo 0) {
+    (getChildAt(index) as? WebView)?.destroySpotifyLoginWebView()
   }
 }
 
