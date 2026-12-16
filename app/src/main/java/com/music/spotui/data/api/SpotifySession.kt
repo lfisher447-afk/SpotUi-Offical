@@ -31,11 +31,14 @@ object SpotifySession {
 
     fun setSpDc(context: Context, value: String, spKey: String = "") {
         val cleanedDc = value.trim()
-        val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val previousDc = prefs.getString(KEY_SP_DC, null).orEmpty()
+        val editor = prefs.edit()
         editor.putString(KEY_SP_DC, cleanedDc)
         if (spKey.isNotBlank()) {
             editor.putString(KEY_SP_KEY, spKey.trim())
-        } else if (cleanedDc.isBlank()) {
+        } else if (cleanedDc.isBlank() || cleanedDc != previousDc) {
+            // Logged out, or a different account: the old sp_key belongs to someone else.
             editor.remove(KEY_SP_KEY)
         }
         editor.apply()
