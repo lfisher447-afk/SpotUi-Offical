@@ -144,7 +144,7 @@ fun SpotifyImportScreen(navController: NavController) {
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
-                                    painter = painterResource(R.drawable.ic_echo_login),
+                                    painter = painterResource(R.drawable.login),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                 )

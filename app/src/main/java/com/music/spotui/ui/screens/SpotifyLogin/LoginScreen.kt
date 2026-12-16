@@ -56,7 +56,7 @@ fun LoginScreen(navController: NavController) {
     val coroutineScope = rememberCoroutineScope()
 
     var visitorData by remember { mutableStateOf(LoginPreferenceKeys.getString(context, LoginPreferenceKeys.VISITOR_DATA_KEY)) }
-    var dataSyncId by remember { mutableStateOf(LoginPreferenceKeys.getString(context, LoginPreferenceKeys.DATA_SYNC_ID_KEY)) }
+    var dataSyncId by remember { mutableStateOf("") }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var hasCompletedLogin by remember { mutableStateOf(false) }
 
@@ -80,7 +80,7 @@ fun LoginScreen(navController: NavController) {
                 setYoutubeCookie(context, rawCookie)
                 YouTube.cookie = rawCookie
                 if (visitorData.isNotBlank()) YouTube.visitorData = visitorData
-                if (dataSyncId.isNotBlank()) YouTube.dataSyncId = dataSyncId
+                YouTube.dataSyncId = dataSyncId.ifBlank { null }
             }
 
             val accountInfo = withContext(Dispatchers.IO) {
@@ -158,6 +158,22 @@ fun LoginScreen(navController: NavController) {
                         }
 
                         override fun onPageFinished(view: WebView, url: String?) {
+                            fun completeLoginIfReady() {
+                                val musicCookie = CookieManager.getInstance().getCookie("https://music.youtube.com")
+                                val currentCookie = if (!url.isNullOrEmpty()) CookieManager.getInstance().getCookie(url) else null
+                                val effectiveCookie = musicCookie ?: currentCookie
+                                val isYouTubeMusic = url?.startsWith("https://music.youtube.com") == true
+                                val hasAuthToken = effectiveCookie?.contains("SAPISID") == true ||
+                                    effectiveCookie?.contains("__Secure-3PSID") == true ||
+                                    effectiveCookie?.contains("LOGIN_INFO") == true
+                                if ((isYouTubeMusic || (url?.contains("youtube.com") == true && hasAuthToken)) &&
+                                    !hasCompletedLogin &&
+                                    effectiveCookie != null
+                                ) {
+                                    processSuccessfulAuth(effectiveCookie)
+                                }
+                            }
+
                             if (url?.contains("youtube.com") == true) {
                                 evaluateJavascript(
                                     "(function() { return (window.yt && window.yt.config_) ? window.yt.config_.VISITOR_DATA : ''; })();",
@@ -174,20 +190,8 @@ fun LoginScreen(navController: NavController) {
                                     if (!unquoted.isNullOrEmpty() && unquoted != "null") {
                                         dataSyncId = unquoted.substringBefore("||")
                                     }
+                                    completeLoginIfReady()
                                 }
-                            }
-                            val musicCookie = CookieManager.getInstance().getCookie("https://music.youtube.com")
-                            val currentCookie = if (!url.isNullOrEmpty()) CookieManager.getInstance().getCookie(url) else null
-                            val effectiveCookie = musicCookie ?: currentCookie
-                            val isYouTubeMusic = url?.startsWith("https://music.youtube.com") == true
-                            val hasAuthToken = effectiveCookie?.contains("SAPISID") == true ||
-                                effectiveCookie?.contains("__Secure-3PSID") == true ||
-                                effectiveCookie?.contains("LOGIN_INFO") == true
-                            if ((isYouTubeMusic || (url?.contains("youtube.com") == true && hasAuthToken)) &&
-                                !hasCompletedLogin &&
-                                effectiveCookie != null
-                            ) {
-                                processSuccessfulAuth(effectiveCookie)
                             }
                         }
                     }
