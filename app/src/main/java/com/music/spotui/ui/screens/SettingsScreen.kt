@@ -120,7 +120,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavController
-import com.music.spotui.ui.screens.SpotifyLogin.page.YouTubeMusicWebActivity
 import com.music.spotui.data.BatteryOptimizationHelper
 import com.music.spotui.data.preferences.CROSSFADE_MAX_MS
 import com.music.spotui.data.preferences.StreamQuality
@@ -2046,7 +2045,7 @@ fun SettingsScreen(navController: NavController) {
                                     .heightIn(min = 48.dp)
                                     .testTag("yt_session_signin_button"),
                                 onClick = {
-                                    context.startActivity(Intent(context, YouTubeMusicWebActivity::class.java))
+                                    navController.navigate(Routes.YouTubeLogin.route)
                                 },
                             ) {
                                 Text(
@@ -3187,7 +3186,7 @@ fun SettingsScreen(navController: NavController) {
             if (youtubeMusicWeb) {
                 Row(
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF1A1A20))
-                        .clickable { context.startActivity(Intent(context, YouTubeMusicWebActivity::class.java)) }
+                        .clickable { navController.navigate(Routes.YouTubeLogin.route) }
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -3221,7 +3220,7 @@ fun SettingsScreen(navController: NavController) {
                         modifier = Modifier.heightIn(min = 48.dp),
                         onClick = {
                             if (!youtubeSyncStatus.sessionReady && !youtubeSyncStatus.connected) {
-                                context.startActivity(Intent(context, YouTubeMusicWebActivity::class.java))
+                                navController.navigate(Routes.YouTubeLogin.route)
                             } else {
                                 youtubeSyncBusy = true
                                 scope.launch {

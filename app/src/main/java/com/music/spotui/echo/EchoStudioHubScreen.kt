@@ -392,6 +392,23 @@ fun EchoStudioHubScreen(
             ),
             EchoHubEntry(
                 category = "RECOGNITION & SONG TOOLS",
+                title = "Spotify Playlist & Liked Import",
+                subtitle = "Import Spotify playlists, Liked Songs & links directly into SpotUI",
+                keywords = "spotify import playlists liked songs link connect login",
+                icon = Icons.Rounded.UploadFile,
+                route = Routes.SpotifyImport.route,
+                badge = "SPOTIFY",
+            ),
+            EchoHubEntry(
+                category = "RECOGNITION & SONG TOOLS",
+                title = "YouTube Music Account Login",
+                subtitle = "Sign in to YouTube Music WebView to capture session cookies & sync",
+                keywords = "youtube music login google account sign in cookie sync",
+                icon = Icons.Rounded.Public,
+                route = Routes.YouTubeLogin.route,
+            ),
+            EchoHubEntry(
+                category = "RECOGNITION & SONG TOOLS",
                 title = "CSV & M3U Playlist Importer",
                 subtitle = "Import Exportify CSV or M3U/M3U8 playlists with column mapping",
                 keywords = "csv m3u m3u8 import playlist exportify",

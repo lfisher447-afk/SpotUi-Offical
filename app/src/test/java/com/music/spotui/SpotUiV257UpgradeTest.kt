@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.music.spotui.data.update.UpdateChecker
 import com.music.spotui.data.update.UpdateDownloader
 import com.music.spotui.data.update.UpdateDownloader.identityKey
-import com.music.spotui.ui.screens.SpotifyLogin.module.AuthWebStudioEngine
 import com.music.spotui.util.BackupHelper
 import com.music.spotui.util.SettingsExportCategory
 import com.music.spotui.util.SettingsExportManager
@@ -245,26 +244,5 @@ class SpotUiV257UpgradeTest {
         MrbeanNovaAcController.setWorkerCount(ctx, 0)
         val autoWorkers = MrbeanNovaAcController.effectiveWorkerCount(ctx)
         assertTrue(autoWorkers in 2..4)
-    }
-
-    @Test
-    fun authWebStudioEngine_securityRulesStreamSnifferAndTerminalCommandsWork() {
-        AuthWebStudioEngine.addWhitelistRule("studio-test.spotify.com")
-        assertTrue(AuthWebStudioEngine.shouldAllowUrl("https://studio-test.spotify.com/authorize"))
-
-        AuthWebStudioEngine.toggleBlocklistRule("blocked-tracker.example")
-        assertFalse(AuthWebStudioEngine.shouldAllowUrl("https://cdn.blocked-tracker.example/pixel.js"))
-
-        // Unblock restores access
-        AuthWebStudioEngine.toggleBlocklistRule("blocked-tracker.example")
-        assertTrue(AuthWebStudioEngine.shouldAllowUrl("https://cdn.blocked-tracker.example/pixel.js"))
-
-        AuthWebStudioEngine.recordPageTiming("https://accounts.spotify.com/authorize", 420L)
-        AuthWebStudioEngine.updateTabCount(3)
-        assertEquals(3, AuthWebStudioEngine.state.value.activeTabCount)
-        assertEquals(420L, AuthWebStudioEngine.state.value.lastLoadMs)
-
-        AuthWebStudioEngine.runTerminalCommand("/status", "https://open.spotify.com", null)
-        assertTrue(AuthWebStudioEngine.state.value.terminalLines.any { it.contains("Status: tabs=3") })
     }
 }

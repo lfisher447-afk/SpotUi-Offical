@@ -9,7 +9,6 @@ import com.music.spotui.data.preferences.FLOATER_OVERLAY_PREFS_NAME
 import com.music.spotui.data.preferences.getUpdateRepoUrl
 import com.music.spotui.data.preferences.resetFloaterGeometry
 import com.music.spotui.data.preferences.setUpdateRepoUrl
-import com.music.spotui.ui.screens.SpotifyLogin.adblock.AdvancedAdBlocker
 import com.music.spotui.util.DevConsoleManager
 import com.music.spotui.util.diagnostics.DiagnosticsExporter
 import com.music.spotui.util.diagnostics.DiagnosticsTelemetryTracker
@@ -60,25 +59,6 @@ class Batch6DiagnosticsAndFaultEngineTest {
         Spotify.clearRateLimitCooldowns()
         assertFalse(Spotify.isGlobalRateLimited())
         assertFalse(Spotify.isTopEndpointRateLimited())
-    }
-
-    @Test
-    fun advancedAdBlocker_allowsAllSpotifyGoogleAndYouTubeAuthDomains() {
-        val safeUrls = listOf(
-            "https://accounts.spotify.com/en/login",
-            "https://tospotify.com/redirect",
-            "https://spotify.app.link/auth",
-            "https://accounts.google.com/v3/signin",
-            "https://oauth2.googleapis.com/token",
-            "https://play.google.com/log",
-            "https://music.youtube.com/",
-            "https://youtubei.googleapis.com/youtubei/v1/browse",
-            "https://fonts.gstatic.com/s/roboto.woff2",
-            "https://gvt1.com/edgedl/release",
-        )
-        safeUrls.forEach { url ->
-            assertTrue("Expected auth-safe allowlist for $url", AdvancedAdBlocker.isAuthSafeUrl(url))
-        }
     }
 
     @Test

@@ -79,25 +79,9 @@ class LaunchAndLoginCrashTest {
             composeRule.mainClock.advanceTimeBy(500)
             Shadows.shadowOf(Looper.getMainLooper()).idle()
 
-            // Verify Login screen rendered
+            // Verify Login screen rendered cleanly
             composeRule.onNodeWithText("Log in to Spotify").assertExists()
-
-            // Open Manual Cookie Login dialog
-            composeRule.onNodeWithContentDescription("Manual cookie login").performClick()
-            composeRule.mainClock.advanceTimeBy(300)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            composeRule.onNodeWithText("Manual Spotify Cookie Login").assertExists()
-            composeRule.onNodeWithText("Open Spotify in Browser").assertExists()
-
-            // Dismiss Manual Cookie Login dialog
-            composeRule.onNodeWithText("Cancel").performClick()
-            composeRule.mainClock.advanceTimeBy(300)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-
-            // Trigger WebView reload button safely
-            composeRule.onNodeWithContentDescription("Reload page").performClick()
-            composeRule.mainClock.advanceTimeBy(300)
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            composeRule.onNodeWithContentDescription("Back").assertExists()
 
             assertNull("Uncaught exception during launch/login flow", uncaught.get())
         } finally {

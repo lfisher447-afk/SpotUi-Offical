@@ -1,7 +1,5 @@
 package com.music.spotui.ui.screens
 
-import com.music.spotui.ui.screens.SpotifyLogin.page.YouTubeMusicWebActivity
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -959,7 +957,7 @@ fun SumUpLibraryScreen(
                         Button(
                             onClick = {
                                 if (!ytStatus.sessionReady && !ytStatus.connected) {
-                                    libraryContext.startActivity(android.content.Intent(libraryContext, YouTubeMusicWebActivity::class.java))
+                                    navController.navigate(Routes.YouTubeLogin.route)
                                 } else {
                                     ytSyncBusy = true
                                     ytSyncScope.launch {
@@ -1013,7 +1011,7 @@ fun SumUpLibraryScreen(
                         }
                         OutlinedButton(
                             onClick = {
-                                libraryContext.startActivity(android.content.Intent(libraryContext, YouTubeMusicWebActivity::class.java))
+                                navController.navigate(Routes.YouTubeLogin.route)
                             },
                             modifier = Modifier
                                 .heightIn(min = 48.dp)

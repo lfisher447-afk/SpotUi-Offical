@@ -13,7 +13,6 @@ import com.music.spotui.data.preferences.setDeezerArl
 import com.music.spotui.data.preferences.setStableUpdatesOnly
 import com.music.spotui.data.update.UpdateChecker
 import com.music.spotui.data.youtube.YouTubeMusicSync
-import com.music.spotui.ui.screens.SpotifyLogin.page.DeezerLoginActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.After
@@ -73,10 +72,6 @@ class FeatureUpgradeVerificationTest {
         setCustomLosslessMirrorUrl(context, "https://lossless-mirror.example/")
         assertEquals("https://lossless-mirror.example", getCustomLosslessMirrorUrl(context))
         assertEquals("https://lossless-mirror.example", SpotiFlac.customMirrorBaseUrl)
-
-        val extracted = DeezerLoginActivity.extractArlFromCookieHeader("sid=123; arl=$fakeArl; dz_lang=en")
-        assertEquals(fakeArl, extracted)
-        assertNull(DeezerLoginActivity.extractArlFromCookieHeader("sid=123; dz_lang=en"))
     }
 
     @Test

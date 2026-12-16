@@ -113,6 +113,12 @@ fun MyNavHost(
         composable(Routes.Login.route){
             SpotifyLoginScreen(navHostController)
         }
+        composable(Routes.YouTubeLogin.route){
+            com.music.spotui.ui.screens.SpotifyLogin.LoginScreen(navHostController)
+        }
+        composable(Routes.SpotifyImport.route){
+            com.music.spotui.ui.screens.SpotifyLogin.SpotifyImportScreen(navHostController)
+        }
         composable(Routes.Home.route){
             HomeScreen(navHostController)
         }
