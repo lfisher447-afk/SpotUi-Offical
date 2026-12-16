@@ -189,7 +189,12 @@ private const val KEY_YT_COOKIE = "youtube_cookie"
 fun getYoutubeCookie(c: Context): String = prefs(c).getString(KEY_YT_COOKIE, "").orEmpty()
 fun setYoutubeCookie(c: Context, v: String) {
     prefs(c).edit().putString(KEY_YT_COOKIE, v).apply()
-    com.metrolist.innertube.network.AuthSessionStore.updateFromWebViewCookies(v.ifBlank { null })
+    if (v.isBlank()) {
+        com.metrolist.innertube.network.AuthSessionStore.cookie = null
+        com.metrolist.innertube.network.AuthSessionStore.dataSyncId = null
+    } else {
+        com.metrolist.innertube.network.AuthSessionStore.updateFromWebViewCookies(v)
+    }
 }
 fun isYoutubeLoggedIn(c: Context): Boolean =
     com.metrolist.innertube.utils.hasYouTubeLoginCookie(getYoutubeCookie(c))
