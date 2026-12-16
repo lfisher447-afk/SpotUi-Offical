@@ -34,6 +34,8 @@ object AudioModule {
         val crossfadeProcessor = CrossfadeFilterAudioProcessor()
         val spatialProcessor = SpatialWideningAudioProcessor()
         AudioEffectController.bindSoftwareProcessors(context, dspProcessor, spatialProcessor)
+        val echoProcessors = com.music.spotui.echo.audio.EchoAudioEngineHolder.dspController.getAudioProcessors()
+        val combinedProcessors = (listOf(dspProcessor, crossfadeProcessor, spatialProcessor) + echoProcessors).toTypedArray()
         val renderersFactory = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context,
@@ -43,7 +45,7 @@ object AudioModule {
                 .setEnableFloatOutput(true)
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .setAudioProcessorChain(
-                    DefaultAudioSink.DefaultAudioProcessorChain(dspProcessor, crossfadeProcessor, spatialProcessor),
+                    DefaultAudioSink.DefaultAudioProcessorChain(*combinedProcessors),
                 )
                 .build()
         }

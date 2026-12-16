@@ -10,6 +10,7 @@ import com.music.spotui.data.db.SearchHistoryDao
 import com.music.spotui.data.db.SpotUIDatabase
 import com.music.spotui.data.db.TrackDao
 import com.music.spotui.data.db.UserDao
+import com.music.spotui.echo.taste.EchoTasteDao
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -43,4 +44,7 @@ object DataModule {
 
     /** Provides user-profile access. */
     @Provides @Singleton fun provideUserDao(database: SpotUIDatabase): UserDao = database.userDao()
+
+    /** Provides Echo Taste, Podcasts, Exclusions, and Recognition history access. */
+    @Provides @Singleton fun provideEchoTasteDao(database: SpotUIDatabase): EchoTasteDao = database.echoTasteDao()
 }

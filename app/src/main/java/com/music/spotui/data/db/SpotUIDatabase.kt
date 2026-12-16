@@ -16,6 +16,12 @@ import com.music.spotui.data.models.PlaylistModel
 import com.music.spotui.data.models.SearchHistoryModel
 import com.music.spotui.data.models.TrackModel
 import com.music.spotui.data.models.UserModel
+import com.music.spotui.echo.taste.EchoTasteDao
+import com.music.spotui.echo.taste.PodcastProgressEntity
+import com.music.spotui.echo.taste.RecognitionHistoryEntity
+import com.music.spotui.echo.taste.RecommendationExclusionEntity
+import com.music.spotui.echo.taste.SongPlayStatsEntity
+import com.music.spotui.echo.taste.TasteProfileEntity
 import com.music.spotui.util.Constants
 
 /** The single Room database that owns SpotUI's new persisted application state. */
@@ -30,8 +36,13 @@ import com.music.spotui.util.Constants
         TrackModel::class,
         TrashBinEntity::class,
         UserModel::class,
+        SongPlayStatsEntity::class,
+        RecommendationExclusionEntity::class,
+        TasteProfileEntity::class,
+        PodcastProgressEntity::class,
+        RecognitionHistoryEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 @TypeConverters(RoomConverters::class)
@@ -62,6 +73,9 @@ abstract class SpotUIDatabase : RoomDatabase() {
 
     /** Returns user-profile access. */
     abstract fun userDao(): UserDao
+
+    /** Returns Echo Brain taste stats, exclusions, podcast progress, and recognition history access. */
+    abstract fun echoTasteDao(): EchoTasteDao
 
     companion object {
         @Volatile

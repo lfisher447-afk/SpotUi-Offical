@@ -11,17 +11,21 @@ data class Runs(
 data class Run(
     val text: String,
     val navigationEndpoint: NavigationEndpoint?,
-)
+) {
+    val cleanText: String
+        get() = com.music.echo.metadata.cleaner.ApiText.clean(text)
+}
 
 fun List<Run>.splitBySeparator(): List<List<Run>> {
     val res = mutableListOf<List<Run>>()
     var tmp = mutableListOf<Run>()
     forEach { run ->
-        if (run.text.trim() == "•") {
+        val cleaned = run.cleanText
+        if (cleaned == "•") {
             res.add(tmp)
             tmp = mutableListOf()
         } else {
-            tmp.add(run)
+            tmp.add(run.copy(text = cleaned))
         }
     }
     res.add(tmp)
@@ -37,20 +41,26 @@ fun List<Run>.splitArtistsByConjunction(): List<Run> {
         RegexOption.IGNORE_CASE
     )
     forEach { run ->
-        val text = run.text
+        val text = run.cleanText
+        if (text.isBlank() ||
+            text.equals("amp;", ignoreCase = true) ||
+            text.equals("&", ignoreCase = true) ||
+            text == "•" ||
+            text == "," ||
+            words.any { text.equals(it, ignoreCase = true) }
+        ) {
+            return@forEach
+        }
         if (text.contains(conjunctionPattern)) {
             val parts = text.split(conjunctionPattern)
             parts.forEachIndexed { index, part ->
-                if (part.isNotBlank()) {
-                    result.add(Run(part.trim(), if (index == 0) run.navigationEndpoint else null))
+                val p = com.music.echo.metadata.cleaner.ApiText.clean(part)
+                if (p.isNotBlank() && !p.equals("amp;", ignoreCase = true)) {
+                    result.add(Run(p, if (index == 0) run.navigationEndpoint else null))
                 }
             }
-        } else if (text.trim().equals("&", ignoreCase = true) ||
-                text.trim().equals("•") ||
-                words.any { text.trim().equals(it, ignoreCase = true) }
-        ) {
         } else {
-            result.add(run)
+            result.add(run.copy(text = text))
         }
     }
     return result

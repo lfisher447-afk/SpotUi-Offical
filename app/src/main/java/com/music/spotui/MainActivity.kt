@@ -99,6 +99,7 @@ class MainActivity : ComponentActivity() {
             .onFailure { AppDiagnostics.warning("DeepLink", "Initial deep-link handling failed", it) }
 
         handleMicPermissionExtra(intent)
+        handleEchoDeepLinkIntent(intent)
     }
 
     override fun onStart() {
@@ -163,6 +164,13 @@ class MainActivity : ComponentActivity() {
         runCatching { com.music.spotui.util.DeepLinkHandler.handleIntent(intent) }
             .onFailure { AppDiagnostics.warning("DeepLink", "New deep-link handling failed", it) }
         handleMicPermissionExtra(intent)
+        handleEchoDeepLinkIntent(intent)
+    }
+
+    private fun handleEchoDeepLinkIntent(intent: Intent?) {
+        if (intent?.action == com.music.spotui.echo.recognition.MusicRecognizerTileService.ACTION_OPEN_ECHO_FIND) {
+            com.music.spotui.echo.EchoDeepLinkRouter.openRoute(com.music.spotui.ui.navigation.Routes.EchoFind.route)
+        }
     }
 
     override fun onStop() {

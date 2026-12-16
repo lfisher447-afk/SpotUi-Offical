@@ -88,15 +88,51 @@ fun SpotuiTheme(
         }
     }
 
-    CompositionLocalProvider(LocalDensity provides scaledDensity) {
+    val isNothing = spec.preset == ExpressiveThemePreset.NOTHING_DARK || spec.preset == ExpressiveThemePreset.NOTHING_LIGHT
+    val nothingConfig = remember(isNothing, spec.dark) {
+        com.music.spotui.echo.theme.NothingThemeConfig(enabled = isNothing, isDark = spec.dark)
+    }
+    val glassConfig = remember(themeRevision) {
+        com.music.spotui.echo.theme.GlassPreferences.load(context)
+    }
+    val chosenFont = remember(themeRevision, isNothing) {
+        if (isNothing) com.music.spotui.echo.theme.NothingTokens.InterFont
+        else com.music.spotui.echo.theme.EchoFontPreferences.currentFont(context).fontFamily
+    }
+    val activeTypography = remember(chosenFont, isNothing) {
+        val displayFam = if (isNothing) com.music.spotui.echo.theme.NothingTokens.DotMatrixFont else chosenFont
+        Typography.copy(
+            displayLarge = Typography.displayLarge.copy(fontFamily = displayFam),
+            displayMedium = Typography.displayMedium.copy(fontFamily = displayFam),
+            displaySmall = Typography.displaySmall.copy(fontFamily = displayFam),
+            headlineLarge = Typography.headlineLarge.copy(fontFamily = displayFam),
+            headlineMedium = Typography.headlineMedium.copy(fontFamily = displayFam),
+            headlineSmall = Typography.headlineSmall.copy(fontFamily = displayFam),
+            titleLarge = Typography.titleLarge.copy(fontFamily = chosenFont),
+            titleMedium = Typography.titleMedium.copy(fontFamily = chosenFont),
+            titleSmall = Typography.titleSmall.copy(fontFamily = chosenFont),
+            bodyLarge = Typography.bodyLarge.copy(fontFamily = chosenFont),
+            bodyMedium = Typography.bodyMedium.copy(fontFamily = chosenFont),
+            bodySmall = Typography.bodySmall.copy(fontFamily = chosenFont),
+            labelLarge = Typography.labelLarge.copy(fontFamily = chosenFont),
+            labelMedium = Typography.labelMedium.copy(fontFamily = chosenFont),
+            labelSmall = Typography.labelSmall.copy(fontFamily = chosenFont),
+        )
+    }
+
+    CompositionLocalProvider(
+        LocalDensity provides scaledDensity,
+        com.music.spotui.echo.theme.LocalNothingTheme provides nothingConfig,
+        com.music.spotui.echo.theme.LocalGlassConfig provides glassConfig,
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
             shapes = ExpressiveShapes,
-            typography = Typography,
+            typography = activeTypography,
         ) {
             ProvideTextStyle(
                 value = androidx.compose.material3.LocalTextStyle.current.copy(
-                    fontFamily = Montserrat,
+                    fontFamily = chosenFont,
                     letterSpacing = (-0.2).sp,
                 ),
                 content = content,

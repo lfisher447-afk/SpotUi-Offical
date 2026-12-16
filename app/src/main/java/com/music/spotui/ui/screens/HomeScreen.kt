@@ -226,6 +226,11 @@ fun HomeFeedContent(navController: NavController, feed: HomeFeedModel) {
             HomeHeaderRow(navController)
         }
         item {
+            com.music.spotui.echo.EchoHomeQuickStrip(
+                onNavigate = { route -> navController.navigate(route) },
+            )
+        }
+        item {
             LiveLocationClockCard()
         }
         item {
@@ -496,6 +501,9 @@ fun SumUpHomeScreen(navController : NavController, albums: List<AlbumsModel>, ar
     ){
 
         GreetingSection()
+        com.music.spotui.echo.EchoHomeQuickStrip(
+            onNavigate = { route -> navController.navigate(route) },
+        )
         LiveLocationClockCard()
         ChristmasCountdownBanner(
             onHolidayMixClick = {

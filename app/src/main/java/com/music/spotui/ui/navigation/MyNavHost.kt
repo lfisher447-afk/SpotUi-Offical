@@ -91,6 +91,15 @@ fun MyNavHost(
         }
     }
 
+    LaunchedEffect(navHostController) {
+        com.music.spotui.echo.EchoDeepLinkRouter.pendingRoute.collect { route ->
+            if (!route.isNullOrBlank()) {
+                com.music.spotui.echo.EchoDeepLinkRouter.consume()
+                runCatching { navHostController.navigate(route) }
+            }
+        }
+    }
+
     NavHost(
         navController = navHostController,
         startDestination = startDestination,
@@ -207,6 +216,242 @@ fun MyNavHost(
             aId?.let { aid->
                 ArtistScreen(navHostController, aid, artistId)
             }
+        }
+
+        // ── Echo Music Suite Navigation Graph ───────────────────────────
+        composable(Routes.EchoHub.route) {
+            com.music.spotui.echo.EchoStudioHubScreen(
+                onBack = { navHostController.popBackStack() },
+                onNavigate = { route -> navHostController.navigate(route) },
+            )
+        }
+        composable(Routes.EchoAppearance.route) {
+            com.music.spotui.echo.theme.EchoAppearanceHubScreen(
+                onBack = { navHostController.popBackStack() },
+                onOpenGlass = { navHostController.navigate(Routes.EchoGlass.route) },
+                onOpenFonts = { navHostController.navigate(Routes.EchoFonts.route) },
+                onOpenIcons = { navHostController.navigate(Routes.EchoAppIcons.route) },
+                onOpenHaptics = { navHostController.navigate(Routes.EchoHaptics.route) },
+                onOpenAmbient = { navHostController.navigate(Routes.EchoAmbientSettings.route) },
+            )
+        }
+        composable(Routes.EchoGlass.route) {
+            com.music.spotui.echo.theme.GlassEffectSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoFonts.route) {
+            com.music.spotui.echo.theme.FontSelectionScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoAppIcons.route) {
+            com.music.spotui.echo.theme.AppIconSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoHaptics.route) {
+            com.music.spotui.echo.theme.HapticsSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoAmbientSettings.route) {
+            com.music.spotui.echo.theme.AmbientSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+                onLaunchAmbient = { navHostController.navigate(Routes.EchoAmbient.route) },
+            )
+        }
+        composable(Routes.EchoAmbient.route) {
+            com.music.spotui.echo.theme.AmbientModeScreen(
+                onClose = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoAudioLab.route) {
+            com.music.spotui.echo.audio.AudioLabScreen(
+                onBack = { navHostController.popBackStack() },
+                onOpenAxionEq = { navHostController.navigate(Routes.EchoAxionEq.route) },
+                onOpenTransitions = { navHostController.navigate(Routes.EchoTransitions.route) },
+            )
+        }
+        composable(Routes.EchoAxionEq.route) {
+            com.music.spotui.echo.audio.AxionEqScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoTransitions.route) {
+            com.music.spotui.echo.audio.TransitionsSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoTasteGenerate.route) {
+            com.music.spotui.echo.taste.EchoTasteGenerateScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoMusicFlow.route) {
+            com.music.spotui.echo.flow.MusicFlowScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoCharts.route) {
+            com.music.spotui.echo.discover.EchoChartsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoMoodsGenres.route) {
+            com.music.spotui.echo.discover.MoodAndGenresScreen(
+                onBack = { navHostController.popBackStack() },
+                onOpenCategory = { genre, title ->
+                    navHostController.navigate(categoryRoute(genre, title))
+                },
+            )
+        }
+        composable(Routes.EchoPodcasts.route) {
+            com.music.spotui.echo.discover.PodcastsHubScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoWrapped.route) {
+            com.music.spotui.echo.wrapped.EchoWrappedScreen(
+                onClose = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoListeningSummary.route) {
+            com.music.spotui.echo.wrapped.ListeningSummaryScreen(
+                onBack = { navHostController.popBackStack() },
+                onOpenWrapped = { navHostController.navigate(Routes.EchoWrapped.route) },
+            )
+        }
+        composable(Routes.EchoFind.route) {
+            com.music.spotui.echo.recognition.EchoFindScreen(
+                onBack = { navHostController.popBackStack() },
+                onSearchMatchedSong = { query ->
+                    navHostController.navigate(categoryRoute(query, query))
+                },
+            )
+        }
+        composable(Routes.EchoConnect.route) {
+            com.music.spotui.echo.connect.EchoConnectSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoListenTogether.route) {
+            com.music.spotui.echo.connect.ListenTogetherScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoDiscordLb.route) {
+            com.music.spotui.echo.integrations.DiscordAndListenBrainzSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoCloudServers.route) {
+            com.music.spotui.echo.cloud.CloudServersScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoSongEditor.route) {
+            com.music.spotui.echo.tools.SongEditorScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoRingtoneTrimmer.route) {
+            com.music.spotui.echo.tools.RingtoneTrimmerScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoSongDna.route) {
+            com.music.spotui.echo.tools.SongDnaScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoCsvM3uImport.route) {
+            com.music.spotui.echo.tools.CsvM3uImportScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoBlockedContent.route) {
+            com.music.spotui.echo.tools.BlockedContentScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoUptime.route) {
+            com.music.spotui.echo.tools.UptimeMonitorScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoLocalMedia.route) {
+            com.music.spotui.echo.discover.LocalMediaScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoCanvasStudio.route) {
+            com.music.spotui.echo.discover.CanvasStudioScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoMusicFlowSettings.route) {
+            com.music.spotui.echo.settings.MusicFlowSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoLastFm.route) {
+            com.music.spotui.echo.settings.LastFmSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoAutoAndCache.route) {
+            com.music.spotui.echo.settings.EchoExtensionAndAutoSettingsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoBackup.route) {
+            com.music.spotui.echo.settings.EchoBackupAndDriveScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoDetailedHistory.route) {
+            com.music.spotui.echo.discover.DetailedListeningHistoryScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoComments.route) {
+            com.music.spotui.echo.discover.EchoCommentsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoLyricsSuite.route) {
+            com.music.spotui.echo.lyrics.EchoLyricsSuiteScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoNewReleases.route) {
+            com.music.spotui.echo.discover.NewReleasesScreen(
+                onBack = { navHostController.popBackStack() },
+                onOpenCategory = { genre, title ->
+                    navHostController.navigate(categoryRoute(genre, title))
+                },
+            )
+        }
+        composable(Routes.EchoSmartAutoPlaylists.route) {
+            com.music.spotui.echo.discover.SmartAutoPlaylistsScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoPlayerStyle.route) {
+            com.music.spotui.echo.theme.EchoPlayerStyleScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoHomeLibraryStyle.route) {
+            com.music.spotui.echo.theme.EchoHomeAndLibraryStyleScreen(
+                onBack = { navHostController.popBackStack() },
+            )
+        }
+        composable(Routes.EchoPrivacyStorage.route) {
+            com.music.spotui.echo.settings.EchoPrivacyStorageChangelogScreen(
+                onBack = { navHostController.popBackStack() },
+            )
         }
     }
 }

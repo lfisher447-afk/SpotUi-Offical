@@ -998,6 +998,13 @@ fun SettingsScreen(navController: NavController) {
                 }
                 }
 
+                // Echo Music Studio Suite Hub & Quick Shortcuts
+                item(key = "echo_studio_suite") {
+                    com.music.spotui.echo.EchoSettingsSuiteCard(
+                        onNavigate = { route -> navController.navigate(route) },
+                    )
+                }
+
                 // Live Settings Search & Quick-Jump Bar + Studio Telemetry Ribbon
                 item(key = "search_telemetry_bar") {
                 Column(modifier = Modifier.fillMaxWidth()) {

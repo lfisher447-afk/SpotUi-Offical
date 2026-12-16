@@ -316,6 +316,33 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/spotui_expanded_widget_info" />
         </receiver>
+
+        <!-- Echo Find Quick Settings Tile -->
+        <service
+            android:name=".echo.recognition.MusicRecognizerTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_search_big"
+            android:label="Echo Find"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Echo Adaptive Player Widget (Binder-safe artwork & live metadata refresh) -->
+        <receiver
+            android:name=".echo.widget.EchoAdaptivePlayerWidget"
+            android:exported="true"
+            android:label="Echo Adaptive Player">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.music.spotui.echo.widget.ACTION_TOGGLE_PLAY" />
+                <action android:name="com.music.spotui.echo.widget.ACTION_REFRESH" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/echo_adaptive_widget_info" />
+        </receiver>
     </application>
 
 </manifest>

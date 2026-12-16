@@ -27,9 +27,28 @@ android {
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
         }
-        externalNativeBuild {
-            cmake {
-                cppFlags += "-std=c++20"
+        val detectedCmake = run {
+            val sdkRoot = System.getenv("ANDROID_SDK_ROOT")
+                ?: System.getenv("ANDROID_HOME")
+            val cmakeRoot = sdkRoot?.let { File(it, "cmake") }
+            val installed = cmakeRoot
+                ?.listFiles { f ->
+                    f.isDirectory && (File(f, "bin/cmake").exists() || File(f, "bin/cmake.exe").exists())
+                }
+                ?.map { it.name }
+                ?.sortedDescending()
+                .orEmpty()
+            when {
+                "3.31.6" in installed -> "3.31.6"
+                installed.isNotEmpty() -> installed.first()
+                else -> null
+            }
+        }
+        if (detectedCmake != null) {
+            externalNativeBuild {
+                cmake {
+                    cppFlags += "-std=c++20"
+                }
             }
         }
 
@@ -39,10 +58,29 @@ android {
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
     }
 
-    externalNativeBuild {
-        cmake {
-            path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.31.6"
+    val hostCmakeVersion = run {
+        val sdkRoot = System.getenv("ANDROID_SDK_ROOT")
+            ?: System.getenv("ANDROID_HOME")
+        val cmakeRoot = sdkRoot?.let { File(it, "cmake") }
+        val installed = cmakeRoot
+            ?.listFiles { f ->
+                f.isDirectory && (File(f, "bin/cmake").exists() || File(f, "bin/cmake.exe").exists())
+            }
+            ?.map { it.name }
+            ?.sortedDescending()
+            .orEmpty()
+        when {
+            "3.31.6" in installed -> "3.31.6"
+            installed.isNotEmpty() -> installed.first()
+            else -> null
+        }
+    }
+    if (hostCmakeVersion != null) {
+        externalNativeBuild {
+            cmake {
+                path = file("src/main/cpp/CMakeLists.txt")
+                version = hostCmakeVersion
+            }
         }
     }
 
@@ -130,6 +168,19 @@ dependencies {
     implementation(project(":paxsenix"))
     implementation(project(":shazamkit"))
     implementation(project(":simpmusic"))
+    // Echo Music Extended Modules Suite
+    implementation(project(":metadata"))
+    implementation(project(":dsp-core"))
+    implementation(project(":audio-dsp"))
+    implementation(project(":domain"))
+    implementation(project(":youlyplus"))
+    implementation(project(":unison"))
+    implementation(project(":canvas"))
+    implementation(project(":applecanvas"))
+    implementation(project(":echomusiccanvas"))
+    implementation(project(":artistvideo"))
+    implementation(project(":usbaudio"))
+    implementation(project(":lyrics"))
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core.ktx)

@@ -26,6 +26,8 @@ enum class ExpressiveThemePreset(
     SUNSET("Sunset", "Warm coral and amber with soft dark surfaces", 0xFFFF6F61.toInt()),
     FOREST("Forest", "Deep emerald and mint for a calm listening environment", 0xFF46B989.toInt()),
     MONOCHROME("Monochrome", "Minimal neutral palette with a precise electric accent", 0xFFB8C1FF.toInt()),
+    NOTHING_DARK("Nothing OS 5 Dark", "True OLED #000000 with Nothing Red #D71921 & dot-matrix typography", 0xFFD71921.toInt()),
+    NOTHING_LIGHT("Nothing OS 5 Light", "Crisp #F4F4F4 gallery canvas with Nothing Red #D71921 accents", 0xFFD71921.toInt()),
     SYSTEM("System dynamic", "Android 12+ wallpaper colors when available", 0xFF38BDF8.toInt()),
     CUSTOM_JSON("Custom JSON", "Validated user-imported Material role colors", 0xFF38BDF8.toInt()),
     IMAGE_DERIVED("Image derived", "Palette generated locally from a selected image", 0xFF38BDF8.toInt()),
@@ -276,6 +278,32 @@ object ThemePreferences {
             secondaryOverride = 0xFF9EE8C9.toInt(),
             tertiaryOverride = 0xFF87BFFF.toInt(),
             description = preset.description,
+        )
+        ExpressiveThemePreset.NOTHING_DARK -> SpotuiThemeSpec(
+            name = "Nothing OS 5 Dark",
+            preset = preset,
+            primaryArgb = 0xFFD71921.toInt(),
+            secondaryArgb = 0xFFFFFFFF.toInt(),
+            tertiaryArgb = 0xFF9E9E9E.toInt(),
+            backgroundArgb = 0xFF000000.toInt(),
+            surfaceArgb = 0xFF0D0D0D.toInt(),
+            onPrimaryArgb = 0xFFFFFFFF.toInt(),
+            onBackgroundArgb = 0xFFFFFFFF.toInt(),
+            dark = true,
+            sourceDescription = preset.description,
+        )
+        ExpressiveThemePreset.NOTHING_LIGHT -> SpotuiThemeSpec(
+            name = "Nothing OS 5 Light",
+            preset = preset,
+            primaryArgb = 0xFFD71921.toInt(),
+            secondaryArgb = 0xFF111111.toInt(),
+            tertiaryArgb = 0xFF5F5F5F.toInt(),
+            backgroundArgb = 0xFFF4F4F4.toInt(),
+            surfaceArgb = 0xFFFFFFFF.toInt(),
+            onPrimaryArgb = 0xFFFFFFFF.toInt(),
+            onBackgroundArgb = 0xFF111111.toInt(),
+            dark = false,
+            sourceDescription = preset.description,
         )
         ExpressiveThemePreset.MONOCHROME -> fromSeed(
             name = "Monochrome",
