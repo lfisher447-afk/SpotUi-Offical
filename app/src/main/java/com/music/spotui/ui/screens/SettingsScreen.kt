@@ -190,6 +190,7 @@ import com.music.spotui.data.preferences.isAdvancedSettingsEnabled
 import com.music.spotui.data.preferences.setAdvancedSettingsEnabled
 import com.music.spotui.data.update.UpdateChecker
 import com.music.spotui.ui.components.DefaultAppPrompt
+import com.music.spotui.ui.navigation.Routes
 import com.music.spotui.util.DefaultLinkHelper
 import com.music.spotui.util.PermissionHelper
 import com.music.spotui.ui.theme.AppBackground
